@@ -17,7 +17,7 @@ class GpuLaserTintTest {
     @BeforeAll
     static void types() { EquipmentType.initializeTypes(); }
 
-    private static com.badlogic.gdx.graphics.Color tint(String internalName) {
+    private static org.megamek.render.math.Color tint(String internalName) {
         return GpuAttackEffects.laserTint((WeaponType) EquipmentType.get(internalName), false);
     }
 

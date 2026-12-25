@@ -15,13 +15,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
@@ -31,6 +26,11 @@ import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.TilesetScenery;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** CPU placements on the same prepared terrain as the board. The owner can reuse one collector across its chunks. */
 final class VulkanProps {
@@ -53,6 +53,7 @@ final class VulkanProps {
         void beginStructure(BoardScene.Feature feature);
         void endStructure(Coords owner);
         default void light(Coords at, String asset, BoundingBox placed) { }
+        default void nightLights(Coords at, Matrix4 transform, List<RigidGlb.NightLight> lamps) { }
         void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox bounds);
     }
 
@@ -104,6 +105,7 @@ final class VulkanProps {
     private record Pending(Coords at, BoardScene.Feature feature) { }
     private sealed interface Structure { Coords at(); }
     private record Entrance(Coords at) implements Structure { }
+    private record Fitted(Coords at, BoardScene.Feature feature, float x, float y, float base) implements Structure { }
     private record Modular(Coords at, BoardScene.Feature feature, Matrix4 pose, KitDoors.Layout doors)
           implements Structure { }
 
@@ -118,7 +120,7 @@ final class VulkanProps {
                 if (structure instanceof Modular item) {
                     var doors = item.doors();
                     size += 224L + 64L * doors.doors().size() + 32L * doors.blocks().size();
-                } else { size += 32L; }
+                } else { size += structure instanceof Fitted ? 48L : 32L; }
             }
             return size;
         }
@@ -131,6 +133,10 @@ final class VulkanProps {
                 world.set(item.pose());
                 sink.feature(tile, item.feature());
                 modular(scene, tile, item.feature(), item.doors(), null);
+                sink.feature(tile, null);
+            } else if (structure instanceof Fitted item) {
+                sink.feature(tile, item.feature());
+                rigid(tile, item);
                 sink.feature(tile, null);
             } else {
                 tunnels(scene, tile, assets, null);
@@ -221,7 +227,7 @@ final class VulkanProps {
             if (bounds != null) {
                 placed.min.set(bounds[0], bounds[1], bounds[2]);
                 placed.max.set(bounds[3], bounds[4], bounds[5]);
-                VulkanModel.transformBounds(placed.set(placed.min, placed.max), pose);
+                placed.mul(pose);
                 sink.light(at, asset, placed);
                 if (BoardFungus.COVER.contains(asset)) { fungus(at, asset, pose, placed); }
             }
@@ -259,6 +265,7 @@ final class VulkanProps {
           Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings) {
         if (deferred.isEmpty()) { return; }
         var supports = supports(buildings);
+        var lamps = new HashMap<String, List<RigidGlb.NightLight>>();
         for (var chunk : deferred) {
             sink.beginObjects();
             for (var item : chunk) {
@@ -310,16 +317,17 @@ final class VulkanProps {
                       && key.label().isEmpty() && key.parts() == 0 && GpuTreeInstances.placeable(pose)) {
                     var plant = trees.computeIfAbsent(key.path(), this::tree);
                     if (plant != null) {
-                        sink.tree(at, key.path(), plant.levels(), pose, VulkanModel.transformBounds(placed.set(plant.bounds()), pose));
+                        sink.tree(at, key.path(), plant.levels(), pose, placed.set(plant.bounds()).mul(pose));
                         continue;
                     }
                 }
                 var levels = objects.computeIfAbsent(key, this::object);
                 var near = (RigidGlb.Data) levels.getFirst();
                 boolean measured = object != null && !BoardRail.route(feature) && !key.path().startsWith(GpuGeysers.GEYSERS)
-                      && !near.meshes.isEmpty() && near.nodes.size > 0 && !foliage(near);
+                      && !near.meshes.isEmpty() && near.nodes.size() > 0 && !foliage(near);
                 int last = measured ? measure(object, near, pose) : 2;
                 emit(at, key.path(), levels, pose, false, last);
+                sink.nightLights(at, pose, lamps.computeIfAbsent(key.path(), this::nightLights));
             }
             sink.endObjects();
         }
@@ -330,7 +338,7 @@ final class VulkanProps {
 
     /** Register the near mesh's world dimensions and return the coarsest level its size allows. */
     private int measure(BoardDecoration object, RigidGlb.Data near, Matrix4 pose) {
-        var bounds = VulkanModel.transformBounds(placed.set(sink.localBounds(near)), pose);
+        var bounds = placed.set(sink.localBounds(near)).mul(pose);
         boolean small = TreeLod.small(bounds);
         sink.placed(object.id(), TreeLod.propSide(bounds, true), small);
         return small ? 3 : 2;
@@ -346,7 +354,7 @@ final class VulkanProps {
         for (int level = 0; level <= last; ) {
             int end = endLevel(levels, level, last);
             var mesh = (RigidGlb.Data) levels.get(level);
-            if (!mesh.meshes.isEmpty() && mesh.nodes.size > 0) {
+            if (!mesh.meshes.isEmpty() && !mesh.nodes.isEmpty()) {
                 sink.add(at, mesh, pose, baked, levelMask(level, end, last));
                 if (level == 0) { source(at, path, mesh, pose); }
             }
@@ -354,17 +362,23 @@ final class VulkanProps {
         }
     }
 
+    private static Fitted fit(BoardScene.Tile tile, BoardScene.Feature feature, BoardSurface surface) {
+        var owner = tile.coords();
+        float x = BoardGeometry.centerX(owner) + feature.x() * BoardGeometry.hexScale();
+        float y = BoardGeometry.centerY(owner) + feature.y() * BoardGeometry.hexScale();
+        return new Fitted(owner, feature, x, y, surface.height(x, y));
+    }
+
     /** File-backed structures and props use the drawn near mesh for scale, without a second glTF decode. */
-    private void rigid(BoardScene.Tile tile, BoardScene.Feature feature, BoardSurface surface) {
+    private void rigid(BoardScene.Tile tile, Fitted point) {
+        var feature = point.feature();
         var key = new Asset(feature.asset(), BoardGroundCut.colours(tile, feature), BoardFeatures.label(tile, feature),
               feature.parts());
         var levels = objects.computeIfAbsent(key, this::object);
         if (levels.isEmpty() || levels.getFirst().nodes.isEmpty() || levels.getFirst().meshes.isEmpty()) { return; }
         var bounds = sink.localBounds((RigidGlb.Data) levels.getFirst());
         var at = tile.coords();
-        float x = BoardGeometry.centerX(at) + feature.x() * BoardGeometry.hexScale();
-        float y = BoardGeometry.centerY(at) + feature.y() * BoardGeometry.hexScale();
-        float base = surface.height(x, y);
+        float x = point.x(), y = point.y(), base = point.base();
         if (feature.kind() == BoardScene.FeatureKind.LIMB) {
             BoardPropPlacement.placeLimb(world, feature, x, y, base, bounds);
         } else {
@@ -410,6 +424,11 @@ final class VulkanProps {
         return marker;
     }
 
+    /** The lamps a placed model's file lights after dusk; a model that is missing has none. */
+    private List<RigidGlb.NightLight> nightLights(String path) {
+        return missing.containsKey(path) ? List.of() : RigidGlb.nightLights(RigidGlb.source(root, path).file());
+    }
+
     private List<ModelData> load(Asset asset, RigidGlb.Source source) {
         var textureRoot = asset.path().startsWith("buildings/") ? root.getParentFile() : root;
         var levels = RigidGlb.loadLods(source, textureRoot.toPath());
@@ -422,9 +441,9 @@ final class VulkanProps {
             GpuTrafficSignal.mark(asset.path(), (RigidGlb.Data) model);
             if (!asset.label().isEmpty()) { RigidGlb.label(model, asset.label()); }
             if (asset.parts() != 0) {
-                for (int i = model.nodes.size - 1; i >= 0; i--) {
+                for (int i = model.nodes.size() - 1; i >= 0; i--) {
                     if (!BoardGroundCut.shown(RigidGlb.part(model.nodes.get(i).id), asset.parts())) {
-                        model.nodes.removeIndex(i);
+                        model.nodes.remove(i);
                     }
                 }
             }
@@ -497,6 +516,7 @@ final class VulkanProps {
     private final File root = new File(Configuration.dataDir(), "models/board");
     private final Models previous;
     private final Map<String, Tree> trees = new LinkedHashMap<>();
+    private final Map<String, FloatArray> rubble = new HashMap<>();
     private final Map<String, BoardPlantColony.Roots> roots = new HashMap<>();
     private final Map<BoardRail.Layout, RigidGlb.Data> rails = new HashMap<>();
     private final Map<PieceKey, RigidGlb.Data> machines = new HashMap<>();
@@ -510,7 +530,8 @@ final class VulkanProps {
         this.previous = previous == null ? new Models() : previous;
     }
 
-    Models retain(long room) {
+    /** Remove the models we keep from the set of picks that need standalone positions. */
+    Models retain(long room, Set<VulkanModel> standalone) {
         var retained = new Models();
         // A city's floor outlines cost far more to intersect than an equivalent amount of static mesh
         // data costs to decode. Keep those and the clipped facades before larger interchangeable assets.
@@ -523,7 +544,10 @@ final class VulkanProps {
                     if (size <= room) {
                         var kit = retained.kits.computeIfAbsent(entry.getKey(),
                               key -> new KitModels(building.kit, new HashMap<>()));
-                        kit.parts().put(item.getKey(), item.getValue());
+                        var part = item.getValue();
+                        kit.parts().put(item.getKey(), part);
+                        standalone.remove(part.shape());
+                        standalone.remove(part.support());
                         room -= size;
                     }
                 }
@@ -533,6 +557,7 @@ final class VulkanProps {
             long size = entry.getValue().bytes();
             if (size <= room) {
                 retained.trees.put(entry.getKey(), entry.getValue());
+                for (var model : entry.getValue().levels()) { standalone.remove(model); }
                 room -= size;
             }
         }
@@ -563,9 +588,9 @@ final class VulkanProps {
             }
         }
         if (assets != null) {
-            for (int i = 0; i < model.materials.size; i++) {
+            for (int i = 0; i < model.materials.size(); i++) {
                 if ("tunnel-floor".equals(model.materials.get(i).id)) {
-                    model.materials.removeIndex(i);
+                    model.materials.remove(i);
                     RigidGlb.boardMaterial(model, "tunnel-floor", key.road());
                     model.boardUVs.put("tunnel-floor", BoardRelief.detailMetres(1) * assets.roadCoverage(key.road()));
                     break;
@@ -609,7 +634,7 @@ final class VulkanProps {
         List<Pending> pending = null;
         for (Coords owner : owners) {
             var surface = prepared.surfaces().get(owner);
-            if (surface == null || prepared.reused().contains(owner)) { continue; }
+            if (surface == null) { continue; }
             var tile = scene.tile(owner);
             // Match the wall cut exactly, including raised bridge decks and widened road/rail corridors.
             if (tile.roadExits() != 0 || tile.deckRoadExits() != 0) {
@@ -637,7 +662,8 @@ final class VulkanProps {
                 }
             }
             BoardPlantColony colony = null;
-            for (var feature : routes ? BoardFeatures.fittedControls(scene, tile) : planting.features(tile)) {
+            var features = routes ? tile.features() : planting.features(tile);
+            for (var feature : BoardFeatures.fittedControls(scene, tile, features)) {
                 if (routes && !TerrainRoutes.routeFeature(tile, feature)) { continue; }
                 if (feature.decoration() != null && feature.decoration().kind().equals("decal")) { continue; }
                 if (surface.columns() && !BoardFeatures.columnFeature(tile, feature, this::foliage)) { continue; }
@@ -654,7 +680,7 @@ final class VulkanProps {
                     if (BoardRail.route(feature)) {
                         complete = false;
                         var layout = BoardRail.layout(scene, tile, feature, surface, prepared.bridgeShapes()::get);
-                        var model = rails.computeIfAbsent(layout, VulkanRails::model);
+                        var model = rails.computeIfAbsent(layout, BoardRail::model);
                         if (model != null) {
                             // The layout includes the grade, bridge approaches and inset road crossings.
                             float scale = BoardGeometry.hexScale();
@@ -668,15 +694,15 @@ final class VulkanProps {
                     pending.add(new Pending(owner, feature));
                     continue;
                 }
+                boolean scatter = feature.kind() == BoardScene.FeatureKind.SCATTER;
+                if (scatter && !BoardScatter.plantable(tile, surface, feature)) { continue; }
                 if (feature.buildingRubble()) {
                     place(owner, feature, surface, 1, true);
                     modular(scene, tile, feature, KitDoors.Layout.NONE, section);
-                } else if (feature.kind() == BoardScene.FeatureKind.SCATTER && feature.asset().equals("scatter-plant")) {
-                    if (!tile.liquid().present() && surface.ramps == 0) {
-                        var support = prepared.plantSupports().getOrDefault(owner, surface);
-                        var transform = GpuScatter.bush(tile, support, feature);
-                        if (transform != null) { complete &= plant(owner, BoardScatter.plantAsset(tile.surface()), transform); }
-                    }
+                } else if (scatter && feature.asset().equals("scatter-plant")) {
+                    var support = prepared.plantSupports().getOrDefault(owner, surface);
+                    var transform = GpuScatter.bush(tile, support, feature);
+                    if (transform != null) { complete &= plant(owner, BoardScatter.plantAsset(tile.surface()), transform); }
                 } else if (BoardIndustrial.supports(feature)) {
                     complete = false;
                     sink.beginStructure(feature);
@@ -695,7 +721,8 @@ final class VulkanProps {
                     complete = false;
                     sink.beginStructure(feature);
                     place(owner, feature, surface, 1, true);
-                    multiHex(owner, BoardMultiHexBuilding.layout(scene, tile, feature));
+                    var layout = BoardMultiHexBuilding.layout(scene, tile, feature);
+                    multiHex(owner, layout, !surface.columns() && !feature.ruined());
                     sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && GpuBuilding.kitAsset(feature.asset())
                       && TilesetScenery.customBuildingFile(feature.asset()).isFile()) {
@@ -705,18 +732,14 @@ final class VulkanProps {
                       || feature.kind() == BoardScene.FeatureKind.FUEL_TANK
                       || feature.kind() == BoardScene.FeatureKind.INDUSTRIAL || BoardFeatures.mobileGear(feature.asset())) {
                     complete = false;
-                    rigid(tile, feature, surface);
+                    rigid(tile, fit(tile, feature, surface));
                 } else if (!surface.columns() && (feature.kind() == BoardScene.FeatureKind.LIMB
                       || feature.kind() == BoardScene.FeatureKind.METAL
                       && BoardMetalDeposits.accepts(scene, tile, surface, feature))) {
-                    complete = false;
-                    rigid(tile, feature, surface);
-                } else if (feature.kind() == BoardScene.FeatureKind.TREE
-                      || (feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset()))) {
-                    boolean scatter = feature.kind() == BoardScene.FeatureKind.SCATTER;
-                    if (scatter && (!BoardScatter.allowed(tile) || tile.liquid().present() || surface.ramps != 0)) {
-                        continue;
-                    }
+                    var point = fit(tile, feature, surface);
+                    if (section != null) { section.structures.add(point); }
+                    rigid(tile, point);
+                } else if (feature.kind() == BoardScene.FeatureKind.TREE || scatter) {
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
                     if (tree == null) { complete = false; continue; }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);
@@ -733,7 +756,7 @@ final class VulkanProps {
                     } else {
                         place(owner, feature, support, tree.bounds().getDepth(), false);
                     }
-                    VulkanModel.transformBounds(placed.set(tree.bounds()), world);
+                    placed.set(tree.bounds()).mul(world);
                     if (scatter) {
                         var base = world.getTranslation(new Vector3());
                         if (surface.relief.obstructed(base, Math.max(placed.getWidth(), placed.getHeight()) * .5f,
@@ -846,12 +869,8 @@ final class VulkanProps {
         }
 
         private static RigidGlb.Data material() {
-            var material = new ModelMaterial();
-            material.id = "floors";
-            material.diffuse = new Color(.58f, .56f, .52f, 1);
             var source = new RigidGlb.Data();
-            source.materials.add(material);
-            source.surfaces.put(material.id, new RigidGlb.Surface(.85f, 0, null));
+            RigidGlb.plainMaterial(source, "floors", new Color(.58f, .56f, .52f, 1), .85f);
             return source;
         }
 
@@ -888,7 +907,7 @@ final class VulkanProps {
         return mask;
     }
 
-    private void multiHex(Coords owner, BoardMultiHexBuilding.Layout layout) {
+    private void multiHex(Coords owner, BoardMultiHexBuilding.Layout layout, boolean garden) {
         int last = BoardMultiHexBuilding.LODS - 1;
         var near = BoardMultiHexBuilding.near(layout);
         var glass = near.glass();
@@ -896,7 +915,18 @@ final class VulkanProps {
         for (int lod = 1; lod <= last; lod++) {
             sink.unique(owner, BoardMultiHexBuilding.model(layout, lod), world, levelMask(lod, lod, last));
         }
-        if (glass != null) { sink.glass(owner, glass, world); }
+        if (glass == null) { return; }
+        sink.glass(owner, glass, world);
+        if (!garden) { return; }
+        // The dome owns these trees. Anchor them to its deck so the outdoor terrain cannot move them.
+        for (var tree : BoardMultiHexBuilding.gardenTrees(owner, layout)) {
+            var plant = trees.computeIfAbsent(tree.species(), this::tree);
+            if (plant == null) { continue; }
+            module.set(world).translate(tree.x(), tree.y(), tree.z()).rotate(Vector3.Z, tree.rotation())
+                  .scale(tree.scale(), tree.scale(), tree.height() / plant.bounds().getDepth())
+                  .translate(0, 0, -plant.bounds().min.z);
+            sink.tree(owner, tree.species(), plant.levels(), module, placed.set(plant.bounds()).mul(module));
+        }
     }
 
     private void industrial(Coords owner, BoardIndustrial.Layout layout) {
@@ -931,7 +961,7 @@ final class VulkanProps {
     boolean plant(Coords owner, String asset, Matrix4 transform) {
         var plant = trees.computeIfAbsent(asset, this::tree);
         if (plant == null) { return false; }
-        sink.tree(owner, asset, plant.levels(), transform, VulkanModel.transformBounds(placed.set(plant.bounds()), transform));
+        sink.tree(owner, asset, plant.levels(), transform, placed.set(plant.bounds()).mul(transform));
         return true;
     }
 
@@ -1049,9 +1079,11 @@ final class VulkanProps {
                 var saved = retained.get(component);
                 if (saved != null) { return saved; }
                 if (component instanceof RuinKey ruin) {
-                    return new VulkanModel.Parts(VulkanModel.rubble(ruin.layout(), ruin.level()), null);
+                    var mesh = new GeneratedMesh(ruin.level(), rubble);
+                    return new VulkanModel.Parts(VulkanModel.rubble(ruin.layout(), mesh), null);
                 }
                 if (component instanceof SlabKey slab) { return interior(slab).models(); }
+                if (component instanceof DoorKey door) { return VulkanModel.Parts.of(walls(door)); }
                 var source = build(component);
                 return source == null ? null : VulkanModel.Parts.of(source, new Matrix4());
             });
@@ -1063,10 +1095,13 @@ final class VulkanProps {
                 case RuinKey ruin -> ruin.layout().model(ruin.level());
                 case SlabKey slab -> interior(slab).data();
                 case PieceKey part -> piece(part);
-                case DoorKey door -> KitDoors.model(kit, door.level(),
-                      GpuBuilding.placements(kit, door.recipe(), door.level()), door.recipe().doors(),
-                      kit.lods().getFirst().id + "-doored-lod" + door.level());
+                case DoorKey door -> walls(door).bake();
             };
+        }
+
+        private GeneratedMesh.Assembly walls(DoorKey door) {
+            return KitDoors.assemble(kit, door.level(), GpuBuilding.placements(kit, door.recipe(), door.level()),
+                  door.recipe().doors(), kit.lods().getFirst().id + "-doored-lod" + door.level());
         }
 
         /** Borrow the selected node and its mesh buffers. The model loader applies the authored node frame. */

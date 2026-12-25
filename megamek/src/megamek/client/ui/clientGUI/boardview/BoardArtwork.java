@@ -59,7 +59,7 @@ public final class BoardArtwork implements AutoCloseable {
     private Image hexMask;
     private static final Font LABEL_FONT = new Font(MMConstants.FONT_SANS_SERIF, Font.PLAIN, 10);
 
-    /** Printable whole-board image, independent of either viewport, its zoom, or a live GL context. */
+    /** Printable whole-board image, independent of either viewport, its zoom, or a running renderer. */
     public static BufferedImage printable(Board board, TilesetManager tileset,
           Function<Coords, BufferedImage> overlay) {
         int width = board.getWidth() * HEX_W * 3 / 4 + HEX_W / 4;

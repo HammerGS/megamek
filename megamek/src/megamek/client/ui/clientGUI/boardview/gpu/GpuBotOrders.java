@@ -53,7 +53,7 @@ import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
 
 /**
- * The bot sheet's commands. Each is called on the GL thread, runs on the EDT through {@link GpuBoardSource#command}
+ * The bot sheet's commands. Each is called on the render thread, runs on the EDT through {@link GpuBoardSource#command}
  * and goes to the bot as a typed message, never as chat; it carries only the value the player changed. The control
  * then shows as sending ({@link GpuBots#sending}) until the bot reports.
  */

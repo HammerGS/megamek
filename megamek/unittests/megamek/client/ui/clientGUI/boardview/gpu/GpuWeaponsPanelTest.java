@@ -22,25 +22,26 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.clientGUI.ClientGUI;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The weapons panel and the solution card in the slots the HUD gives them: what they show of the orders, the commands
@@ -105,8 +106,12 @@ class GpuWeaponsPanelTest {
         /** One frame: the status through the HUD state's rules, then the menu, the panel and the card. */
         Column update(GpuHudTestStage hud, GpuBattleStatus.Snapshot status, GpuFireOrders.Snapshot fire) {
             state.update(status, GpuUnitRecord.Snapshot.EMPTY, false);
-            GpuHud.Inputs inputs = new GpuHud.Inputs(GpuHudFixtures.frame(status, GpuHudFixtures.panels(
-                  GpuMovePlan.Snapshot.EMPTY, fire, GpuPhysicalOptions.Snapshot.EMPTY, GpuUnitRecord.Snapshot.EMPTY)),
+            var frame = GpuHudFixtures.frame(status, GpuHudFixtures.panels(
+                  GpuMovePlan.Snapshot.EMPTY, fire, GpuPhysicalOptions.Snapshot.EMPTY, GpuUnitRecord.Snapshot.EMPTY));
+            var save = new BoardScene.Command(ClientGUI.FIRE_SAVE_WEAPON_ORDER + ":Save", true,
+                  () -> { throw new AssertionError("Do not save the hidden display's entity"); });
+            GpuHud.Inputs inputs = new GpuHud.Inputs(
+                  GpuHudFixtures.with(frame, Map.of("globalCommands", List.of(save))),
                   GpuHud.HudView.EMPTY, null, GpuHudFixtures.preferences(),
                   GpuHud.Metrics.of(hud.width(), hud.height()), List.of());
             menu.update(inputs);
@@ -169,11 +174,15 @@ class GpuWeaponsPanelTest {
             GpuBoardSource source = mock(GpuBoardSource.class);
             GpuFireOrders fire = mock(GpuFireOrders.class);
             when(source.fire()).thenReturn(fire);
+            GpuUnitRecord records = mock(GpuUnitRecord.class);
+            when(source.record()).thenReturn(records);
             Column column = new Column(hud, source);
             Consumer<GpuFireOrders.Snapshot> show = orders -> column.update(hud, firing(), orders).place(hud,
                   COLUMN_X, COLUMN_TOP, 310, -1);
             show.accept(twoTargets());
-            assertEquals(List.of("WEAPONS", "5 / 7 queued"), column.texts("weapons-header"));
+            assertEquals(List.of("WEAPONS", "5 / 7 queued", "SAVE AS DEFAULT"), column.texts("weapons-header"));
+            hud.click(column.find(ClientGUI.FIRE_SAVE_WEAPON_ORDER));
+            verify(records).saveWeaponOrder(ATLAS);
             assertEquals(List.of("A", "Timber Wolf", "B", "BattleMaster"), column.texts("weapons-pills"));
             assertEquals("Assign weapon → A · Timber Wolf", String.join(" ", column.texts("weapons-assign")));
             assertEquals(List.of("AC/20", "RT · 20 dmg · 7 heat", "[RT] AC/20  (8)", "7+", "58%", "A"),

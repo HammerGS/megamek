@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /** One unit's pose and paint. The unit library owns the shared meshes, and the view owns the playback clock. */
 final class VulkanRig {
@@ -26,9 +26,9 @@ final class VulkanRig {
     /** Replace only the materials and part visibility. The animator keeps its eased joint angles. */
     void dress(GpuUnitModel visual, BoardScene.Unit unit, BoardScene.LocationDamage damage) {
         instance = new GpuUnitInstance(visual);
-        UnitDamageDisplay.show(instance.pose(), damage);
+        UnitDamageDisplay.show(instance, damage);
         var appearance = unit.model().state().appearance();
-        if (appearance != null) { visual.showEquipment(instance.pose(), appearance); }
+        if (appearance != null) { visual.showEquipment(instance, appearance); }
     }
 
     /** {@code door} is the carrier's while the unit goes into or comes out of its bay, else null. */
@@ -46,19 +46,22 @@ final class VulkanRig {
             var bay = playback.attachment();
             animator.bay(door, bay.progress(), bay.embarking());
         }
-        animator.apply(visual, instance.pose(), unit, sample, clock, seconds, instant, turn.degrees(),
+        animator.apply(visual, instance, unit, sample, clock, seconds, instant, turn.degrees(),
               UnitScreenScale.growth(placement, growth));
         var attacks = playback.attacks();
-        animator.attacks(visual, unit, attacks);
+        // After contact the casualty pass owns the collapse. Another shot in this volley can still need the ghost.
+        var death = playback.death(unit);
+        animator.attacks(visual, unit, death != null && death.seconds >= 0
+              ? attacks.stream().filter(attack -> attack != death).toList() : attacks);
         animator.conversion(playback.conversion(), unit);
         if (visual.infantry()) { animator.previewCasualties(loss); }
         // The animator restores each shoulder from the rest pose before applying the gait.
         var pose = unit.model().state().pose();
         if (visual.flipsArms()) {
             flip.advance(pose != null && pose.armsFlipped(), duration);
-            if (flip.degrees() != 0) { visual.flipArms(instance.pose(), flip.degrees()); }
+            if (flip.degrees() != 0) { visual.flipArms(instance, flip.degrees()); }
         }
-        var anchor = visual.place(instance.pose(), camera.camera.up,
+        var anchor = visual.place(instance, camera.camera.up,
               travel.position(), travel.facing() - turn.targetDegrees(), placement);
         UnitScreenScale.grow(placement, instance.transform, anchor, growth);
         var board = scene.get();

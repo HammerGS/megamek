@@ -4,11 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.awt.event.InputEvent;
 import java.util.List;
 
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Ray;
 
 /** Resolve a primary board click against the presented frame. The source owns command execution on Swing. */
 final class GpuBoardClicks {
@@ -84,7 +83,7 @@ final class GpuBoardClicks {
 
     /** Two plain left clicks on the same hex of the same board form a pair. A third starts a new pair. */
     boolean doubleClick(Coords coords, boolean plain, long boardGeneration) {
-        return doubleClick(coords, plain, boardGeneration, TimeUtils.millis());
+        return doubleClick(coords, plain, boardGeneration, System.currentTimeMillis());
     }
 
     boolean doubleClick(Coords coords, boolean plain, long boardGeneration, long now) {
@@ -297,10 +296,18 @@ final class GpuBoardClicks {
             if (unit != null) {
                 select(frame, unit.id());
             }
+        } else if (phase.isMovement() && data.move().active() && data.move().traits().flight() != null
+              && data.move().traits().flight().actions().run() != null) {
+            source.click(coords, false, 0);
         } else if (phase.isMovement() && shift && data.move().active() && data.move().traits().flight() != null) {
             // A flight turns toward the hex at its route's end, a spheroid in atmosphere too, whose MegaMek Turn (and
             // so its Shift+click) is disabled though it turns free.
             source.moves().faceToward(coords, frame.scene().boardId());
+        } else if (phase.isMovement() && modifiers == 0 && own && clicked != status.actorId()
+              && data.move().active() && data.move().traits().flight() != null && !data.move().traits().entering()
+              && !data.move().cancellable()) {
+            // An idle flight has no ground planner. Select before the synthetic drag starts a path to the unit.
+            select(frame, clicked);
         } else {
             // Deployment, the targeting display's phases (D1), non-planner movement and every other tool of the turn.
             if (unit != null && !own) { state.inspected = unit.id(); }

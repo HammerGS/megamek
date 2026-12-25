@@ -74,7 +74,7 @@ import megamek.server.commands.ClientServerCommand;
  * The lobby's native views that the battle's menus open over the battle window, instead of their Swing dialogs: the
  * game options to read, the player settings, the Game Master's random reinforcements and the Requisition, and the
  * help. They show as the
- * battle's own cards ({@link GpuBattleView#cards}) on its HUD, which takes no board input meanwhile.
+ * battle's own cards on its HUD, which takes no board input meanwhile.
  * <p>
  * Swing thread unless a method says otherwise.
  */

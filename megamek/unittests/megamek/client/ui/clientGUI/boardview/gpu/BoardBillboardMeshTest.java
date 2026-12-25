@@ -3,24 +3,19 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /** Sizing changes the panel, never the members: they keep their section and repeat. */
 class BoardBillboardMeshTest {
     private static final float METRE = BoardBillboard.UNITS_PER_METRE;
 
-    // A board material's finish reads its emission map, to tell a uniform one.
-    @BeforeAll static void natives() { com.badlogic.gdx.utils.GdxNativesLoader.load(); }
-
     /** Each material of a level is one mesh of three vertices a triangle ({@link GeneratedMesh#data}). */
     private static ModelMesh mesh(RigidGlb.Data data, String material) {
         for (var node : data.nodes) {
             if (node.parts[0].materialId.equals(material)) {
-                for (var mesh : data.meshes) { if (mesh.id.equals(node.meshId)) { return mesh; } }
+                for (var mesh : data.meshes) { if (mesh.parts[0].id.equals(node.parts[0].meshPartId)) { return mesh; } }
             }
         }
         return null;
@@ -132,16 +127,16 @@ class BoardBillboardMeshTest {
     @Test void printedPanelUsesOnlyItsOwnArtwork() {
         String art = "decal/billboards/3_1/test-card";
         var data = BoardBillboardMesh.data(BoardBillboard.DEFAULT.with("decal0", art), 18, 0);
-        var picture = data.materials.select(found -> found.id.equals("billboard-picture:" + art)).iterator().next();
+        var picture = data.materials.stream().filter(found -> found.id.equals("billboard-picture:" + art)).findFirst().orElseThrow();
         assertNull(data.surfaces.get(picture.id).board());
-        assertEquals(2, picture.textures.size);
-        assertEquals(picture.textures.first().fileName, picture.textures.peek().fileName);
+        assertEquals(2, picture.textures.size());
+        assertEquals(picture.textures.getFirst().fileName, picture.textures.getLast().fileName);
         assertEquals(RigidGlb.Emission.NIGHT, data.emissions.get(picture.id));
     }
 
     @Test void nightEmissionTakesAnyColourOnOneLayout() {
         var warm = BoardBillboardMesh.data(BoardBillboard.DEFAULT, 18, 0);
-        var material = warm.materials.select(found -> found.id.equals("billboard-lens")).iterator().next();
+        var material = warm.materials.stream().filter(found -> found.id.equals("billboard-lens")).findFirst().orElseThrow();
         assertNull(warm.surfaces.get(material.id).board());
         assertEquals(RigidGlb.Emission.NIGHT, warm.emissions.get("billboard-lens"));
         assertNull(material.emissive, "A colour attribute would select another program");

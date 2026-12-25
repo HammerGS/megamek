@@ -37,7 +37,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** The native lobby's unit and formation actions, without OpenGL or Swing: what each drop sends, and what it refuses. */
+/** The native lobby's unit and formation actions, without rendering or Swing: what each drop sends, and what it refuses. */
 class LobbyForcesControllerTest {
     private Game game;
     private Client client;

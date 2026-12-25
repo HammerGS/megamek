@@ -189,6 +189,8 @@ record TWPhaseEndManager(TWGameManager gameManager) {
             case FIRING:
                 // write Ranged Attack Phase header
                 gameManager.addReport(new Report(3000, Report.PUBLIC));
+                // No remaining firing turns: changePhase skips executeCurrentPhase, not combat resolution.
+                gameManager.queueMovementAttacks();
                 // Add ghost target reports (resolved during PRE_FIRING, displayed here)
                 gameManager.addGhostTargetReports();
                 gameManager.resolveWhatPlayersCanSeeWhatUnits();

@@ -5,12 +5,35 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 class TreeLodTest {
+    @Test
+    void fastZoomCompletesADissolveInEitherDirection() {
+        var clock = new TreeLod.ZoomClock();
+        assertEquals(1, clock.update(1, 120));
+        clock.update(1.02f, 100);
+        assertEquals(1 + TreeLod.DISSOLVE, clock.update(1.04f, 80), .00001f);
+        assertEquals(1 + 2 * TreeLod.DISSOLVE, clock.update(1.06f, 120), .00001f);
+        assertEquals(1.1f + 2 * TreeLod.DISSOLVE, clock.update(1.16f, 120), .00001f);
+    }
+
+    @Test
+    void slowZoomFrozenTimeRewindAndPerspectiveFollowSceneTime() {
+        var clock = new TreeLod.ZoomClock();
+        assertEquals(1, clock.update(1, 100));
+        assertEquals(1.2f, clock.update(1.2f, 95));
+        assertEquals(1.2f, clock.update(1.2f, 60));
+        assertTrue(clock.update(1.22f, 100) > 1.22f);
+        assertEquals(.5f, clock.update(.5f, 200));
+        assertTrue(clock.update(.51f, 100) > .51f);
+        assertEquals(.52f, clock.update(.52f, 0));
+        assertEquals(0, clock.update(0, 200));
+    }
+
     @Test
     void treeLevelDoesNotDependOnRotationOrMirroring() {
         var local = new BoundingBox(new Vector3(-9, -7, 0), new Vector3(11, 13, 12));
@@ -32,7 +55,7 @@ class TreeLodTest {
         assertEquals(1, TreeLod.level(60, 0));
         assertEquals(2, TreeLod.level(30, 0));
         assertEquals(3, TreeLod.level(10, 0));
-        // Below 4 px a tree draws nothing: the ground takes the crowns' colour (GpuCanopy).
+        // Below 4 px a tree draws nothing: the ground takes the crowns' colour.
         assertEquals(TreeLod.LEVELS - 1, TreeLod.level(0, 0));
         assertEquals("birch-snow-lod3", TreeLod.asset("birch-snow", 3));
         assertEquals("birch-snow-lod0", TreeLod.asset("birch-snow", 0));

@@ -35,8 +35,6 @@ import java.util.TreeSet;
 import java.util.function.Supplier;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.math.EarClippingTriangulator;
-import com.badlogic.gdx.utils.ShortArray;
 import megamek.common.units.AeroSpaceFighter;
 import megamek.common.units.BipedMek;
 import megamek.common.units.ConvFighter;
@@ -63,6 +61,9 @@ import org.apache.batik.gvt.FillShapePainter;
 import org.apache.batik.gvt.GraphicsNode;
 import org.apache.batik.gvt.ShapeNode;
 import org.apache.batik.gvt.ShapePainter;
+import org.megamek.render.FloatArray;
+import org.megamek.render.ShortArray;
+import org.megamek.render.math.Triangulation;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -663,10 +664,9 @@ public final class PaperdollConverter {
     private static Region region(String code, String layer, int z, Area exact, Area shape) {
         double[] dropped = new double[1];
         List<Poly> polygons = polygons(shape, dropped, false);
-        List<Float> vertices = new ArrayList<>();
-        List<Short> triangles = new ArrayList<>();
+        var vertices = new FloatArray();
+        var triangles = new ShortArray();
         double[] anchor = { 0, 0, 0 };
-        EarClippingTriangulator triangulator = new EarClippingTriangulator();
         for (Poly poly : polygons) {
             for (Poly piece : pieces(poly)) {
                 double[] ring = piece.outer();
@@ -674,13 +674,10 @@ public final class PaperdollConverter {
                 for (int index = 0; index < ring.length; index++) {
                     flat[index] = (float) round(ring[index]);
                 }
-                ShortArray indices = triangulator.computeTriangles(flat);
-                int offset = vertices.size() / 2;
-                for (float value : flat) {
-                    vertices.add(value);
-                }
-                for (int index = 0; index < indices.size; index++) {
-                    triangles.add((short) (indices.get(index) + offset));
+                int offset = vertices.size / 2;
+                vertices.addAll(flat);
+                for (int index : Triangulation.polygon(flat)) {
+                    triangles.add((short) (index + offset));
                 }
             }
             double[] candidate = anchor(poly);
@@ -688,15 +685,7 @@ public final class PaperdollConverter {
                 anchor = candidate;
             }
         }
-        float[] vertexArray = new float[vertices.size()];
-        for (int index = 0; index < vertexArray.length; index++) {
-            vertexArray[index] = vertices.get(index);
-        }
-        short[] triangleArray = new short[triangles.size()];
-        for (int index = 0; index < triangleArray.length; index++) {
-            triangleArray[index] = triangles.get(index);
-        }
-        return new Region(code, layer, z, exact, polygons, vertexArray, triangleArray, anchor, dropped[0]);
+        return new Region(code, layer, z, exact, polygons, vertices.shrink(), triangles.toArray(), anchor, dropped[0]);
     }
 
     // ------------------------------------------------------------------------------------------------ geometry

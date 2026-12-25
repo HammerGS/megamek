@@ -68,6 +68,7 @@ final class GpuPlaybackHistory {
     private List<Step> played = List.of();
     private Set<Step> playedSet = Set.of();
     private List<GpuReportLog.CombatEvent> playedAttacks = List.of();
+    private final Map<Integer, Boolean> landings = new HashMap<>();
     private Step cursor;
     /** The step whose re-presented shot has not landed yet; it pops up when it does. */
     private Step landing;
@@ -93,7 +94,7 @@ final class GpuPlaybackHistory {
     }
 
     /**
-     * One frame (GL, before {@link #advance}): reads the steps of the log, retains the frame's shots, truncates the
+     * One frame (before {@link #advance}): reads the steps of the log, retains the frame's shots, truncates the
      * shots of units it conceals at once, and passes its events to the playback, or holds them back while a review
      * runs. A concealment always reaches the playback at once, which then catches up as it always does (A.10).
      */
@@ -136,7 +137,7 @@ final class GpuPlaybackHistory {
     }
 
     /**
-     * The live scene of this frame, which the playback presents (GL, after {@link #accept}): the frame's
+     * The live scene of this frame, which the playback presents (after {@link #accept}): the frame's
      * {@code scene}, but while live events wait for a review to end, the units, tiles and marks of the newest scene
      * before them under this frame's controls, so nothing of those events shows before they play (A.10).
      */
@@ -146,6 +147,9 @@ final class GpuPlaybackHistory {
 
     /** The held events followed by {@code events}; nothing stays held. */
     private List<BoardScene.Animation> release(List<BoardScene.Animation> events) {
+        if (held.isEmpty()) {
+            return events;
+        }
         List<BoardScene.Animation> released = new ArrayList<>(held);
         released.addAll(events);
         held.clear();
@@ -154,7 +158,7 @@ final class GpuPlaybackHistory {
 
     /**
      * Advances the playback, or the shot a review re-presents, at the history's speed, and the replay by
-     * {@code seconds} of real time, then updates the presented steps (GL, after {@link #accept}).
+     * {@code seconds} of real time, then updates the presented steps (after {@link #accept}).
      */
     void advance(double seconds, Predicate<UnitPlayback> cameraReady) {
         UnitAttack reviewed = playback.reviewing() ? playback.attack() : null;
@@ -187,6 +191,11 @@ final class GpuPlaybackHistory {
 
     /** A new board: nothing retained is valid. The board view clears its playback with it. */
     void clear() {
+        log = GpuReportLog.Snapshot.EMPTY;
+        steps = List.of();
+        keyed = Map.of();
+        numbers = Map.of();
+        setPlayed(List.of());
         shots.clear();
         held.clear();
         shown.clear();
@@ -319,6 +328,11 @@ final class GpuPlaybackHistory {
     /** The attacks of the presented steps; the forces list's review lines count these (C.6). */
     List<GpuReportLog.CombatEvent> playedAttacks() {
         return playedAttacks;
+    }
+
+    /** The last presented movement-phase landing for this unit, or null until one has played. */
+    Boolean landed(Integer unit) {
+        return landings.get(unit);
     }
 
     /** A step's number in the round (1 for the first), as its log card and pop-up show it. */
@@ -505,35 +519,63 @@ final class GpuPlaybackHistory {
      * (UnitPlayback#moving). Newly presented steps move the cursor and pop up on the board, unless a review runs.
      */
     private void updatePlayed() {
+        List<Step> next = readySteps();
+        if (!next.equals(played)) {
+            if (primed && !holding()) {
+                List<Step> fresh = next.stream().filter(step -> !playedSet.contains(step)).toList();
+                if (!fresh.isEmpty()) {
+                    cursor = fresh.getLast();
+                    show(fresh);
+                }
+            }
+            setPlayed(next);
+        }
+        primed = true;
+    }
+
+    /** Build the log and nameplate lookups together when the presented steps change. */
+    private void setPlayed(List<Step> next) {
+        played = List.copyOf(next);
+        playedSet = Set.copyOf(played);
+        playedAttacks = played.stream().map(Step::attack).filter(Objects::nonNull).toList();
+        landings.clear();
+        for (Step step : played) {
+            if (step.roll() != null && step.roll().kind() == GpuReportLog.CheckKind.LANDING
+                  && step.phase().isMovement()) {
+                landings.put(step.unitId(), step.roll().passed());
+            }
+        }
+    }
+
+    private List<Step> readySteps() {
+        if (steps.isEmpty()) {
+            return steps;
+        }
         Set<UUID> waiting = playback.waiting();
         Set<Integer> moving = playback.moving();
         for (BoardScene.Animation event : held) {
             if (event instanceof BoardScene.Combat combat) {
                 waiting.add(combat.result().id());
-            } else if (event instanceof BoardScene.Movement move) {
-                moving.add(move.entityId());
+            } else if (UnitPlayback.movesUnit(event)) {
+                moving.add(event.entityId());
             }
+        }
+        if (waiting.isEmpty() && moving.isEmpty()) {
+            return steps;
         }
         List<Step> next = new ArrayList<>();
         boolean blocked = false;
         for (Step step : steps) {
+            // An interrupted move can resume. Never hide or replay checks already shown for its earlier steps.
+            boolean movingRoll = step.roll() != null && moving.contains(step.roll().entityId());
             boolean waits = step.attack() != null ? waiting.contains(step.attack().id())
-                  : blocked || step.roll() != null && moving.contains(step.roll().entityId());
-            blocked |= step.attack() != null && waits;
+                  : (blocked || movingRoll) && (step.roll() == null || !playedSet.contains(step));
+            // Keep later checks (e.g. the carrier's door roll after a fighter) in resolution order.
+            blocked |= waits;
             if (!waits) {
                 next.add(step);
             }
         }
-        if (!next.equals(played)) {
-            List<Step> fresh = next.stream().filter(step -> !playedSet.contains(step)).toList();
-            played = List.copyOf(next);
-            playedSet = Set.copyOf(next);
-            playedAttacks = played.stream().map(Step::attack).filter(Objects::nonNull).toList();
-            if (primed && !fresh.isEmpty() && !holding()) {
-                cursor = fresh.getLast();
-                show(fresh);
-            }
-        }
-        primed = true;
+        return next;
     }
 }

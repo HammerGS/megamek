@@ -14,16 +14,15 @@ import java.util.function.Predicate;
 
 import megamek.client.lobby.GameMasterUnitTools;
 import megamek.client.lobby.UnitDamageForm;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiHealthBar;
-import megamek.client.ui.gdx.UiLevelTiles;
-import megamek.client.ui.gdx.UiStepper;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiHealthBar;
+import megamek.client.ui.toolkit.UiLevelTiles;
+import megamek.client.ui.toolkit.UiStepper;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.game.Game;
 import megamek.common.loaders.MekFileParser;
@@ -31,6 +30,7 @@ import megamek.common.units.DamageEditSpec;
 import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 /**
  * The damage card through the stage: in the lobby a click on any of a Mek's dolls, a list or the chevrons picks the

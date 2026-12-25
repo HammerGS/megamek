@@ -13,16 +13,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.utils.Disposable;
-import megamek.client.ui.gdx.GdxBatch;
-import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 
 /**
@@ -32,236 +23,11 @@ import megamek.client.ui.widgets.Texture;
  * teal screens show a faint rolling scan line and the odd contact. Both find their places in the art itself, so any
  * art works.
  *
- * <p>GPU thread only. When a shader does not compile, {@link #ready} is false and the screen shows the art plainly.</p>
+ * <p>GPU thread only.</p>
  */
-final class StartCommandEffects implements Disposable {
+final class StartCommandEffects {
     /** The masks are this many times smaller than the window; the shaders sample them smoothly. */
     private static final int MASK_DIVISOR = 4;
-
-    static final String BATCH_VERTEX = """
-          attribute vec4 a_position;
-          attribute vec4 a_color;
-          attribute vec2 a_texCoord0;
-          uniform mat4 u_projTrans;
-          varying vec2 v_texCoords;
-          void main() {
-              v_texCoords = a_texCoord0;
-              gl_Position = u_projTrans * a_position;
-          }
-          """;
-
-    static final String NOISE = """
-          float hash(vec2 p) {
-              return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-          }
-          float noise(vec2 p) {
-              vec2 i = floor(p);
-              vec2 f = fract(p);
-              f = f * f * (3.0 - 2.0 * f);
-              return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-          }
-          """;
-
-    /**
-     * Light scattered from the mask's warm light (red) towards each pixel along the line from the light's origin,
-     * stirred by haze and dimmed where the screen shades the art (blue). The opening itself gets none: it is lit
-     * already, and adding to it would blow it out into a star.
-     */
-    static final String RAYS = """
-          vec4 shafts(vec2 v_texCoords) {
-              const int samples = 48;
-              vec2 uv = v_texCoords;
-              vec2 march = (uv - u_origin) * (0.85 / float(samples));
-              vec2 p = uv;
-              float light = 0.0;
-              float decay = 1.0;
-              for (int i = 0; i < samples; i++) {
-                  p -= march;
-                  float haze = 0.5 + 0.5 * noise(p * 7.0 + vec2(u_time * 0.04, -u_time * 0.025));
-                  light += texture2D(u_texture, p).r * haze * decay;
-                  decay *= 0.965;
-              }
-              light /= float(samples);
-              vec4 here = texture2D(u_texture, uv);
-              float outside = 1.0 - smoothstep(0.05, 0.6, here.r);
-              return vec4(1.0, 0.86, 0.62, clamp(light * outside * here.b * 1.6 * u_strength, 0.0, 0.3));
-          }
-          """;
-
-    private static final String RAYS_FRAGMENT = """
-          uniform sampler2D u_texture;
-          uniform vec2 u_origin;
-          uniform float u_time;
-          uniform float u_strength;
-          varying vec2 v_texCoords;
-          """ + NOISE + RAYS + """
-          void main() { gl_FragColor = shafts(v_texCoords); }
-          """;
-
-    /**
-     * The art's screens (green) left as painted but for a faint line rolling down each at its own time (alpha holds each
-     * screen's phase), as a display refreshes, and now and then a hex contact that pings with a hexagonal ripple, as on
-     * a hex map.
-     */
-    static final String MONITORS = """
-          float hexDistance(vec2 p) {
-              p = abs(p);
-              return max(dot(p, vec2(0.8660254, 0.5)), p.y);
-          }
-          vec4 contacts(vec2 v_texCoords) {
-              vec4 mask = texture2D(u_texture, v_texCoords);
-              if (mask.g < 0.02) {
-                  return vec4(0.0);
-              }
-              float roll = fract(v_texCoords.y * 3.0 - u_time * 0.08 + mask.a);
-              float scan = (1.0 - smoothstep(0.0, 0.012, abs(roll - 0.5))) * 0.14
-                    + smoothstep(0.3, 0.5, roll) * step(roll, 0.5) * 0.03;
-              vec2 cellUv = v_texCoords * u_cells;
-              vec2 cell = floor(cellUv);
-              float seed = hash(cell);
-              float blip = 0.0;
-              if (seed > 0.86) {
-                  vec2 spot = vec2(hash(cell + 17.0), hash(cell + 31.0)) * 0.16 + 0.42;
-                  float phase = fract(u_time / (3.0 + 3.0 * seed) + seed * 7.0);
-                  float d = hexDistance(cellUv - cell - spot);
-                  float contact = (1.0 - smoothstep(0.0, 0.5, phase)) * (1.0 - smoothstep(0.1, 0.145, d));
-                  float reach = 0.09 + 0.24 * smoothstep(0.0, 0.7, phase);
-                  float ripple = (1.0 - smoothstep(0.0, 0.035, abs(d - reach))) * (1.0 - smoothstep(0.1, 0.7, phase));
-                  blip = contact * 0.9 + ripple * 0.5;
-              }
-              return vec4(0.6, 1.0, 0.94, clamp(mask.g * (scan + blip) * u_strength, 0.0, 0.7));
-          }
-          """;
-
-    private static final String MONITORS_FRAGMENT = """
-          uniform sampler2D u_texture;
-          uniform float u_time;
-          uniform float u_strength;
-          uniform vec2 u_cells;
-          varying vec2 v_texCoords;
-          """ + NOISE + MONITORS + """
-          void main() { gl_FragColor = contacts(v_texCoords); }
-          """;
-
-    /**
-     * The art boots up as a hologram: a line of light opens into a flickering, torn, colour-split projection that
-     * settles into the art.
-     */
-    static final String HOLOGRAM = """
-          vec4 projectArt(vec2 v_texCoords) {
-              float p = u_progress;
-              float settle = 1.0 - p;
-              float open = smoothstep(0.0, 0.3, p);
-              float gap = open - abs(v_texCoords.y - 0.5) * 2.0;
-              if (gap < -0.004) {
-                  return vec4(0.0);
-              }
-              float frame = floor(u_time * 24.0);
-              float row = floor(v_texCoords.y * u_rows / 3.0);
-              float tear = step(0.93, hash(vec2(floor(v_texCoords.y * 18.0), frame)));
-              float shift = (hash(vec2(row, frame)) - 0.5) * 0.012
-                    + tear * (hash(vec2(frame, row * 0.1)) - 0.5) * 0.08;
-              vec2 uv = v_texCoords + vec2(shift * settle * settle, 0.0);
-              float split = 0.008 * settle;
-              vec3 art = vec3(texture2D(u_texture, uv + vec2(split, 0.0)).r, texture2D(u_texture, uv).g,
-                    texture2D(u_texture, uv - vec2(split, 0.0)).b);
-              float tinted = pow(settle, 1.5);
-              vec3 holo = u_tint * (0.25 + dot(art, vec3(0.3, 0.59, 0.11)) * 1.5);
-              vec3 colour = mix(art, holo, tinted * 0.85);
-              float lines = 0.5 + 0.5 * sin(v_texCoords.y * u_rows * 1.4);
-              colour *= 1.0 - 0.4 * tinted * lines;
-              float rim = 1.0 - smoothstep(0.0, 0.006, abs(gap));
-              colour += u_tint * rim * (1.0 - smoothstep(0.25, 0.4, p)) * 1.5;
-              colour += u_tint * 0.12 * settle * noise(v_texCoords * vec2(4.0, 40.0) + vec2(0.0, u_time * 3.0));
-              float flicker = mix(0.55 + 0.45 * step(0.2, hash(vec2(frame, 3.0))), 1.0, smoothstep(0.35, 0.8, p));
-              float alpha = smoothstep(-0.004, 0.0, gap) * flicker * mix(0.75, 1.0, smoothstep(0.3, 0.9, p));
-              return vec4(colour, clamp(alpha, 0.0, 1.0));
-          }
-          """;
-
-    private static final String HOLOGRAM_FRAGMENT = """
-          uniform sampler2D u_texture;
-          uniform float u_progress;
-          uniform float u_time;
-          uniform float u_rows;
-          uniform vec3 u_tint;
-          varying vec2 v_texCoords;
-          """ + NOISE + HOLOGRAM + """
-          void main() { gl_FragColor = projectArt(v_texCoords); }
-          """;
-
-    static final String STARS_VERTEX_BODY = """
-          vec4 starView() {
-              v_uv = a_texCoord0;
-              v_when = a_when;
-              v_kind = a_kind;
-              v_tone = a_tone;
-              vec4 view = u_view * vec4(a_position, 1.0);
-              float d = length(view.xyz);
-              v_near = smoothstep(0.08, 0.5, d) * (1.0 - smoothstep(u_far.x, u_far.y, d));
-              view.xy += (a_texCoord0 * 2.0 - 1.0) * a_size;
-              return view;
-          }
-          """;
-
-    private static final String STARS_VERTEX = """
-          attribute vec3 a_position;
-          attribute vec2 a_texCoord0;
-          attribute float a_when;
-          attribute float a_kind;
-          attribute vec3 a_tone;
-          attribute float a_size;
-          uniform mat4 u_view;
-          uniform mat4 u_proj;
-          uniform vec2 u_far;
-          varying vec2 v_uv;
-          varying float v_when;
-          varying float v_kind;
-          varying vec3 v_tone;
-          varying float v_near;
-          """ + STARS_VERTEX_BODY + """
-          void main() { gl_Position = u_proj * starView(); }
-          """;
-
-    /**
-     * Star systems light up and jump routes draw out from them, with a bright head where each is growing; a faint haze
-     * of each system's colour tints the space its owner holds.
-     */
-    static final String STARS_FRAGMENT_BODY = """
-          vec4 starLight() {
-              float since = u_build - v_when;
-              if (since < 0.0) {
-                  discard;
-              }
-              float fresh = 1.0 - smoothstep(0.0, 0.06, since);
-              vec2 d = v_uv * 2.0 - 1.0;
-              float r2 = dot(d, d);
-              float a;
-              if (v_kind > 1.5) {
-                  a = exp(-r2 * 4.0) * 0.07 * smoothstep(0.0, 0.15, since);
-                  fresh = 0.0;
-              } else if (v_kind > 0.5) {
-                  a = (exp(-r2 * 9.0) + 0.35 * exp(-r2 * 2.5)) * (0.8 + 1.5 * fresh);
-              } else {
-                  float across = 1.0 - abs(v_uv.y * 2.0 - 1.0);
-                  a = across * across * 0.35 * (1.0 + 3.0 * fresh);
-              }
-              return vec4(v_tone + fresh * 0.4, clamp(a * v_near * u_fade, 0.0, 1.0));
-          }
-          """;
-
-    private static final String STARS_FRAGMENT = """
-          uniform float u_build;
-          uniform float u_fade;
-          varying vec2 v_uv;
-          varying float v_when;
-          varying float v_kind;
-          varying vec3 v_tone;
-          varying float v_near;
-          """ + STARS_FRAGMENT_BODY + """
-          void main() { gl_FragColor = starLight(); }
-          """;
 
     /** When the star map starts drawing itself, in seconds into the intro, and how long it takes. */
     private static final double MAP_START = 0.3;
@@ -288,11 +54,6 @@ final class StartCommandEffects implements Disposable {
 
     private final float[] edge;
     private final Camera mapCamera = Camera.perspective();
-    private ShaderProgram rays;
-    private ShaderProgram monitors;
-    private ShaderProgram hologram;
-    private ShaderProgram stars;
-    private Mesh starMesh;
     private float[] starVertices;
     private StarMap shownMap;
     private StartScreenContent.StarChart chartTried;
@@ -306,26 +67,6 @@ final class StartCommandEffects implements Disposable {
     /** {@code edge} tints the hologram's glow and the star map where it has no colours of its own. */
     StartCommandEffects(java.awt.Color edge) {
         this.edge = new float[] { edge.getRed() / 255f, edge.getGreen() / 255f, edge.getBlue() / 255f };
-        if (GpuHost.desktop != null) { return; }
-        rays = compile(BATCH_VERTEX, RAYS_FRAGMENT);
-        monitors = compile(BATCH_VERTEX, MONITORS_FRAGMENT);
-        hologram = compile(BATCH_VERTEX, HOLOGRAM_FRAGMENT);
-        stars = compile(STARS_VERTEX, STARS_FRAGMENT);
-    }
-
-    static ShaderProgram compile(String vertex, String fragment) {
-        ShaderProgram program = new ShaderProgram(vertex, fragment);
-        if (!program.isCompiled()) {
-            GpuStartScreen.LOGGER.warn("A start screen effect's shader did not compile: {}", program.getLog());
-            program.dispose();
-            return null;
-        }
-        return program;
-    }
-
-    /** Whether the effects can draw; when not, the screen shows the art plainly. */
-    boolean ready() {
-        return GpuHost.desktop != null || (rays != null && monitors != null && hologram != null && stars != null);
     }
 
     /** After the window's size changes. */
@@ -381,7 +122,7 @@ final class StartCommandEffects implements Disposable {
         if (mask != null) {
             mask.dispose();
         }
-        mask = GpuStartScreen.texture(image, false);
+        mask = UiPixels.rgba(image, Texture.Filter.LINEAR);
     }
 
     /** The brightest opening the light comes through: which pixels it covers and its centre (fractions, from the top). */
@@ -521,23 +262,9 @@ final class StartCommandEffects implements Disposable {
     }
 
     /** Draws the art booting up as a hologram, {@code progress} of the way through the reveal. */
-    void drawHologram(Batch batch, Texture backdrop, double progress, float time) {
+    void drawHologram(Texture backdrop, double progress, float time) {
         float reveal = (float) Math.max(0, Math.min(1, progress));
-        if (GpuHost.desktop != null) {
-            GpuHost.desktop.hologram(backdrop, bw, bh, time, reveal, edge);
-            return;
-        }
-        SpriteBatch sprites = ((GdxBatch) batch).sprites();
-        sprites.setShader(hologram);
-        batch.begin();
-        hologram.setUniformf("u_progress", reveal);
-        hologram.setUniformf("u_time", time);
-        hologram.setUniformf("u_rows", bh);
-        hologram.setUniformf("u_tint", edge[0], edge[1], edge[2]);
-        batch.setColor(1, 1, 1, 1);
-        batch.draw(backdrop, 0, 0, bw, bh);
-        batch.end();
-        sprites.setShader(null);
+        GpuHost.desktop.hologram(backdrop, bw, bh, time, reveal, edge);
     }
 
     /**
@@ -570,28 +297,10 @@ final class StartCommandEffects implements Disposable {
         float fade = 1 - smoothstep(0.55f, 1f, (float) dive);
         float near = shownMap.planar() ? 6f : 5f;
         float far = shownMap.planar() ? 11f : 9f;
-        if (GpuHost.desktop != null) {
-            GpuHost.desktop.stars(starVertices, mapCamera.view.val, mapCamera.projection.val, near, far, build, fade);
-            return;
-        }
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
-        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-        Gdx.gl.glDisable(GL20.GL_CULL_FACE);
-        stars.bind();
-        stars.setUniformMatrix("u_view", mapCamera.view);
-        stars.setUniformMatrix("u_proj", mapCamera.projection);
-        stars.setUniformf("u_far", near, far);
-        stars.setUniformf("u_build", build);
-        stars.setUniformf("u_fade", fade);
-        starMesh.render(stars, GL20.GL_TRIANGLES);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        GpuHost.desktop.stars(starVertices, mapCamera.view.val, mapCamera.projection.val, near, far, build, fade);
     }
 
     private void show(StarMap map) {
-        if (starMesh != null) {
-            starMesh.dispose();
-        }
         shownMap = map;
         buildStars(map, edge);
     }
@@ -687,16 +396,7 @@ final class StartCommandEffects implements Disposable {
                   { p[a * 3] + px, p[a * 3 + 1] + py, p[a * 3 + 2], 0, 1, born[a] } };
             n = starQuad(data, n, corners, 0, tone, 0);
         }
-        if (GpuHost.desktop != null) {
-            starVertices = n == data.length ? data : Arrays.copyOf(data, n);
-            return;
-        }
-        starMesh = new Mesh(true, n / STAR_FLOATS, 0, VertexAttribute.Position(), VertexAttribute.TexCoords(0),
-              new VertexAttribute(VertexAttributes.Usage.Generic, 1, "a_when"),
-              new VertexAttribute(VertexAttributes.Usage.Generic, 1, "a_kind"),
-              new VertexAttribute(VertexAttributes.Usage.Generic, 3, "a_tone"),
-              new VertexAttribute(VertexAttributes.Usage.Generic, 1, "a_size"));
-        starMesh.setVertices(data, 0, n);
+        starVertices = n == data.length ? data : Arrays.copyOf(data, n);
     }
 
     private static float[] tone(StarMap map, int i, float[] tint) {
@@ -902,36 +602,11 @@ final class StartCommandEffects implements Disposable {
      * Draws the light shafts and the live screens over the art at {@code strength} (0 to 1), {@code time} seconds into
      * their motion; a still time holds them still.
      */
-    void drawAmbience(Batch batch, float time, float strength, float scale) {
+    void drawAmbience(float time, float strength, float scale) {
         if (mask == null || strength <= 0) {
             return;
         }
-        float cell = 16 * scale;
-        if (GpuHost.desktop != null) {
-            GpuHost.desktop.ambience(mask, bw, bh, time, strength, hasLight ? lightU : -1,
-                  lightV, cell);
-            return;
-        }
-        SpriteBatch sprites = ((GdxBatch) batch).sprites();
-        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
-        if (hasLight) {
-            sprites.setShader(rays);
-            batch.begin();
-            rays.setUniformf("u_origin", lightU, lightV);
-            rays.setUniformf("u_time", time);
-            rays.setUniformf("u_strength", strength);
-            batch.draw(mask, 0, 0, bw, bh);
-            batch.end();
-        }
-        sprites.setShader(monitors);
-        batch.begin();
-        monitors.setUniformf("u_time", time);
-        monitors.setUniformf("u_strength", strength);
-        monitors.setUniformf("u_cells", bw / cell, bh / cell);
-        batch.draw(mask, 0, 0, bw, bh);
-        batch.end();
-        sprites.setShader(null);
-        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        GpuHost.desktop.ambience(mask, bw, bh, time, strength, hasLight ? lightU : -1, lightV, 16 * scale);
     }
 
     static float luminance(int rgb) {
@@ -947,19 +622,8 @@ final class StartCommandEffects implements Disposable {
         return Math.round(Math.max(0, Math.min(1, value)) * 255);
     }
 
-    @Override
-    public void dispose() {
-        for (Disposable disposable : new Disposable[] { rays, monitors, hologram, stars, starMesh }) {
-            if (disposable != null) {
-                disposable.dispose();
-            }
-        }
+    void dispose() {
         if (mask != null) { mask.dispose(); }
-        rays = null;
-        monitors = null;
-        hologram = null;
-        stars = null;
-        starMesh = null;
         starVertices = null;
         shownMap = null;
         chartTried = null;

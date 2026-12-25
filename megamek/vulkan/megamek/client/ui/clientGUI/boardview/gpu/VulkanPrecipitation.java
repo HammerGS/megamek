@@ -6,8 +6,8 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
-import com.badlogic.gdx.graphics.Color;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Color;
 import org.megamek.render.vulkan.VulkanBillboards;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -25,8 +25,8 @@ final class VulkanPrecipitation implements AutoCloseable {
         var vertices = new ByteBuffer[KINDS.length];
         var fragments = new ByteBuffer[KINDS.length];
         for (int i = 0; i < KINDS.length; i++) {
-            vertices[i] = shader(KINDS[i].source.replace(".glsl", ".vert"));
-            fragments[i] = shader(KINDS[i].source.replace(".glsl", ".frag"));
+            vertices[i] = shader(KINDS[i].source + ".vert");
+            fragments[i] = shader(KINDS[i].source + ".frag");
         }
         particles = new VulkanBillboards(gpu, cache, target, volumes, GpuWeatherParticles.seeds(), parameters.length,
               vertices, fragments);

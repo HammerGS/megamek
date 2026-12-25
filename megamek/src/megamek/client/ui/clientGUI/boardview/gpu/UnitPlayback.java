@@ -15,9 +15,8 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.common.units.EntityMovementType;
+import org.megamek.render.math.Vector3;
 
 /** One render-thread event queue for both cameras. The game remains free to receive updates while it plays. */
 final class UnitPlayback {
@@ -33,9 +32,11 @@ final class UnitPlayback {
     /** A brief contact edge lets the camera settle before the scheduled strike and its final terrain appear together. */
     static final float DETONATION_CONTACT_SECONDS = .05f;
     final Map<Integer, UnitMotion> motions = new HashMap<>();
+    /** Camera framing and live movement sample the same road surface across the whole board. */
+    final BoardSurface.Cache movementSurfaces = new BoardSurface.Cache();
     /** A mine laid in play lands after the replay of its move. */
     final BoardMinefields minefields = new BoardMinefields();
-    /** GL-owned visual preview; NaN keeps each event's captured game gravity. Read only when a jump starts. */
+    /** Render-thread visual preview; NaN keeps each event's captured game gravity. Read only when a jump starts. */
     float gravityOverride = Float.NaN;
     private final ArrayDeque<BoardScene.Animation> pending = new ArrayDeque<>();
     /** The chain of explosions playing: when each went off after the first started, and when the next starts (#chained). */
@@ -96,7 +97,7 @@ final class UnitPlayback {
     private Predicate<BoardScene.Unit> transports = ignored -> false;
     private final Consumer<BoardScene.Movement> completeMovement;
     private final java.util.function.BiConsumer<UnitAttack, Boolean> soundCue;
-    // GL-owned presentation history only. The game and current selection continue to update on Swing.
+    // Render-thread presentation history only. The game and current selection continue to update on Swing.
     private BoardScene settledScene;
     private BoardScene overlayInput;
     private BoardScene overlayState;
@@ -215,6 +216,13 @@ final class UnitPlayback {
         advance(seconds, speed, ignored -> true);
     }
 
+    /** Rebounds, spray and rings can outlive the action that started them. They never hold up the queue. */
+    void advanceArrivals(double seconds, UnitMotion.Speed speed) {
+        for (var motion : motions.values()) {
+            if (!motion.isMoving()) { motion.advance(seconds, speed.rate); }
+        }
+    }
+
     /** The view may briefly hold an action while its camera frames the participants or complete movement route. */
     void advance(double seconds, UnitMotion.Speed speed, Predicate<UnitPlayback> cameraReady) {
         if (speed == UnitMotion.Speed.INSTANT) {
@@ -228,7 +236,7 @@ final class UnitPlayback {
             if (cameraReady.test(this)) {
                 float previous = review.seconds;
                 reviewClock += (float) (Math.max(0, seconds) * speed.rate);
-                review.seconds = MathUtils.clamp(reviewClock - reviewLead, 0, review.duration);
+                review.seconds = Math.clamp(reviewClock - reviewLead, 0, review.duration);
                 cue(review, previous);
                 if (reviewClock >= review.duration + 2 * reviewLead) {
                     review(null);
@@ -240,7 +248,7 @@ final class UnitPlayback {
             return;
         }
         double remaining = Math.max(0, seconds);
-        motions.values().stream().filter(motion -> !motion.isMoving()).forEach(motion -> motion.advance(seconds, speed.rate));
+        advanceArrivals(seconds, speed);
         while (true) {
             applySceneUpdates();
             if (active == null) {
@@ -328,7 +336,9 @@ final class UnitPlayback {
                         attachment.seconds = (float) Math.min(attachment.duration(), combatSeconds - attachmentStart);
                     }
                 } else {
-                    motion.advance(step, speed.rate);
+                    // A frame can straddle arrival. Age the splash and rebound through the rest of that frame
+                    // unless single-step stops the clock at the end of this action.
+                    motion.advance(stepping ? step : remaining, speed.rate);
                 }
                 remaining = Math.max(0, remaining - step);
                 if (motion == null && conversion == null && !(active instanceof BoardScene.AttachmentChange)
@@ -443,7 +453,7 @@ final class UnitPlayback {
         return result;
     }
 
-    /** The checkpoints shown since the last take whose trees an attack broke, as its hit lands (GpuTerrain#breakTrees). */
+    /** The checkpoints shown since the last take whose trees an attack broke, as its hit lands. */
     List<BoardScene.SceneUpdate> takeBrokenTrees() {
         var result = List.copyOf(brokenTrees);
         brokenTrees.clear();
@@ -543,8 +553,8 @@ final class UnitPlayback {
             // Nothing at all, hologram included, before it builds up and once it has built down.
             if (whole) { return built() > 0 ? 1 : 0; }
             float since = death == null ? attack.seconds : Math.min(attack.seconds, death.seconds);
-            shown = Math.max(shown, MathUtils.clamp(since / GHOST_FADE_SECONDS, 0, 1)
-                  * MathUtils.clamp((attack.duration - attack.seconds) / GHOST_FADE_SECONDS, 0, 1));
+            shown = Math.max(shown, Math.clamp(since / GHOST_FADE_SECONDS, 0, 1)
+                  * Math.clamp((attack.duration - attack.seconds) / GHOST_FADE_SECONDS, 0, 1));
         }
         return shown;
     }
@@ -575,12 +585,12 @@ final class UnitPlayback {
         }
         float left = review != null ? Math.min(reviewClock, review.duration + 2 * reviewLead - reviewClock)
               : actionBuild <= actionLead ? actionBuild : 2 * actionLead - actionBuild;
-        return eased(MathUtils.clamp(left / BUILD_SECONDS, 0, 1));
+        return eased(Math.clamp(left / BUILD_SECONDS, 0, 1));
     }
 
     /** How far a deployment has built up, or one when whole or never started. */
     static float materialized(long start) {
-        return start == 0 ? 1 : eased(Math.min(1, TimeUtils.timeSinceMillis(start) / (float) MATERIALIZE_MILLIS));
+        return start == 0 ? 1 : eased(Math.min(1, (System.currentTimeMillis() - start) / (float) MATERIALIZE_MILLIS));
     }
 
     private static float eased(float t) { return 1 - (1 - t) * (1 - t); }
@@ -620,9 +630,9 @@ final class UnitPlayback {
      */
     Set<Integer> moving() {
         Set<Integer> ids = new HashSet<>();
-        if (active instanceof BoardScene.Movement move && !completed) { ids.add(move.entityId()); }
+        if (!completed && movesUnit(active)) { ids.add(active.entityId()); }
         for (var event : pending) {
-            if (event instanceof BoardScene.Movement move) { ids.add(move.entityId()); }
+            if (movesUnit(event)) { ids.add(event.entityId()); }
         }
         for (var reaction : reactions) {
             var motion = motions.get(reaction.movement().entityId());
@@ -631,11 +641,55 @@ final class UnitPlayback {
         return ids;
     }
 
+    static boolean movesUnit(BoardScene.Animation event) {
+        return event instanceof BoardScene.Movement || event instanceof BoardScene.AttachmentChange;
+    }
+
+    boolean flyingPass(int id) {
+        for (var shot : attacks()) {
+            if (shot.event.entityId() == id && shot.flightPass()) { return true; }
+        }
+        return false;
+    }
+
+    /** Cross each observed muzzle/release position at emission. Never steer towards a scattered bomb. */
+    float placeFlightPass(BoardScene.Unit unit, Vector3 position, float facing) {
+        float time = (review == null ? (float) combatSeconds : review.seconds) - UnitAttack.ANTICIPATION_SECONDS;
+        UnitAttack previous = null;
+        for (var shot : attacks()) {
+            if (shot.event.entityId() != unit.id() || !shot.flightPass()) { continue; }
+            if (previous != null && shot.group == previous.group) { continue; }
+            if (previous != null && time < shot.delay) {
+                if (time < previous.delay) { break; }
+                float progress = (time - previous.delay) / (shot.delay - previous.delay);
+                return fly(position, previous.event.attacker().location(), shot.event.attacker().location(), progress);
+            }
+            previous = shot;
+        }
+        if (previous == null) { return facing; }
+        var from = previous.event.attacker().location();
+        float elapsed = time - previous.delay;
+        var leg = previous.event.flight();
+        var next = leg == null ? null : elapsed < 0 ? leg.before() : leg.after();
+        if (leg == null && elapsed >= 0 && from.coords().distance(previous.event.destination().coords()) == 1) {
+            next = new BoardScene.Waypoint(previous.event.destination().coords(), from.elevation(), from.facing());
+        }
+        return fly(position, from, next == null ? from : next, Math.min(1, Math.abs(elapsed) / UnitVolley.PASS_HEX_SECONDS));
+    }
+
+    private static float fly(Vector3 position, BoardScene.Waypoint from, BoardScene.Waypoint to, float progress) {
+        position.set(BoardGeometry.center(from.coords(), from.elevation()))
+              .lerp(BoardGeometry.center(to.coords(), to.elevation()), progress);
+        position.z = (from.elevation() + (to.elevation() - from.elevation()) * UnitAttack.smooth(progress)) * BoardGeometry.level();
+        float turn = (to.facing() - from.facing() + 9) % 6 - 3;
+        return (from.facing() + turn * progress) * 60;
+    }
+
     /**
      * Interpolate only a displacement actually present in the post-resolution checkpoint, or for a reviewed shove in
      * the live scene.
      */
-    void placeDisplacement(BoardScene.Unit unit, com.badlogic.gdx.math.Vector3 position) {
+    void placeDisplacement(BoardScene.Unit unit, org.megamek.render.math.Vector3 position) {
         if (reactions.stream().anyMatch(reaction -> reaction.movement().entityId() == unit.id())) { return; }
         var shove = attack();
         if (shove == null || !shove.shoves() || !shove.event.result().hit() || shove.seconds + 1e-7 < shove.contactSeconds) {
@@ -644,7 +698,7 @@ final class UnitPlayback {
         var before = unit.id() == shove.event.entityId() ? shove.event.attacker()
               : shove.event.target() != null && unit.id() == shove.event.target().id() ? shove.event.target() : null;
         if (before == null || before.location().coords().equals(unit.location().coords())) { return; }
-        float progress = com.badlogic.gdx.math.MathUtils.clamp((shove.seconds - shove.contactSeconds)
+        float progress = Math.clamp((shove.seconds - shove.contactSeconds)
               / shove.recoverySeconds, 0, 1);
         progress *= progress * (3 - 2 * progress);
         var origin = BoardGeometry.center(before.location().coords(), before.location().elevation());
@@ -747,8 +801,8 @@ final class UnitPlayback {
     }
 
     /**
-     * Adjacent confirmed shots from the same pose form one volley; movement and physical actions are barriers. A death
-     * that directly follows the hit that caused it joins that hit's action and plays from its landing.
+     * Adjacent shots from the same pose or flight pass form one volley; movement and physical actions are barriers.
+     * A death that directly follows the hit that caused it joins that hit's action and plays from its landing.
      */
     private void collectVolley() {
         if (attack == null || attack.death()) { return; }
@@ -824,7 +878,7 @@ final class UnitPlayback {
     /**
      * Resolved terrain may prepare during travel; the presentation checkpoint still releases it only at impact. So may
      * the terrain without the structures a move brings down as it ends (GpuBoardSource#stepsOnto), while its unit
-     * walks: a bridge's span falls only once the terrain shows it gone (TerrainFalls#startSpans).
+     * walks: a bridge's span falls only once the terrain shows it gone.
      */
     BoardScene preparingTerrain() {
         if (completed) { return null; }
@@ -860,6 +914,10 @@ final class UnitPlayback {
             return next.result().target().entityId() == incoming;
         }
         if (primary.defensive()) { return next.entityId() == primary.event.result().target().entityId(); }
+        boolean flight = next.result().shot() != null && next.result().shot().flightPass();
+        if (primary.flightPass() || flight) {
+            return primary.flightPass() && flight && next.entityId() == primary.event.entityId();
+        }
         return next.entityId() == primary.event.entityId()
               && next.attacker().location().samePose(primary.event.attacker().location());
     }
@@ -979,7 +1037,7 @@ final class UnitPlayback {
         float radius = GpuArtilleryBlast.nuclearRadius(cause.stats());
         var from = BoardGeometry.center(cause.coords(), 0);
         var to = BoardGeometry.center(at, 0);
-        float distance = com.badlogic.gdx.math.Vector2.dst(from.x, from.y, to.x, to.y);
+        float distance = org.megamek.render.math.Vector2.dst(from.x, from.y, to.x, to.y);
         return distance > radius ? duration(cause)
               : GpuArtilleryBlast.shockArrival(distance, radius) / GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
     }
@@ -996,7 +1054,8 @@ final class UnitPlayback {
 
     private UnitMotion start(BoardScene.Movement movement) {
         arrived.remove(movement.entityId());
-        var motion = motions.computeIfAbsent(movement.entityId(), ignored -> new UnitMotion(movement.path().getFirst()));
+        var motion = motions.computeIfAbsent(movement.entityId(),
+              ignored -> new UnitMotion(movement.path().getFirst(), movementSurfaces));
         var unit = movement.unit();
         int members = unit != null && unit.model() != null && unit.model().state() != null
               && unit.model().state().structure().activeTroopers() > 0 ? unit.model().figures() : 0;
@@ -1164,7 +1223,7 @@ final class UnitPlayback {
             for (var captured : java.util.Arrays.asList(review.event.attacker(), review.event.target())) {
                 var now = captured == null ? null : live.units().stream()
                       .filter(unit -> Drawn.of(unit).equals(Drawn.of(captured))).findFirst().orElse(null);
-                if (captured != null && now == null) {
+                if (captured != null && (now == null || reviewedDead(captured))) {
                     hold(shown, captured);
                 } else if (captured != null && !now.location().coords().equals(captured.location().coords())
                       && !(displaces && shoved(review, captured, now.location().coords()))) {
@@ -1211,6 +1270,18 @@ final class UnitPlayback {
         if (active != null && !completed && beforeImpact()) {
             if (attack == null) { holdUnits(active, shown, true); }
             else { attacks.forEach(shot -> holdUnits(shot.event, shown, true)); }
+        }
+        // Keep a ghost's captured pose through recovery and build-down, even if the board now has only the wreck.
+        for (var shot : attacks) {
+            var source = shot.event.attacker();
+            var target = shot.event.target();
+            // A beam outlives contact. Do not snap its emitter back to the flight endpoint between hexes.
+            if (shot.flightPass() || actionLead > 0 && source.dead() && death(source) == null) {
+                hold(shown, source);
+            }
+            if (actionLead > 0 && target != null && target.dead() && death(target) == null) {
+                hold(shown, target);
+            }
         }
         pending.forEach(event -> holdUnits(event, shown, false));
         reactions.forEach(reaction -> holdUnits(reaction.movement(), shown, true));

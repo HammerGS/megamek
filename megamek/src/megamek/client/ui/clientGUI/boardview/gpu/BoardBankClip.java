@@ -11,18 +11,20 @@ import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardBridge.Facet;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardBridge.Part;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * Where a natural span's top lies on the level of a bank it rests on, the bank owns the top: the span's top facets
@@ -265,6 +267,75 @@ final class BoardBankClip {
             }
         }
         return segments;
+    }
+
+    /**
+     * The facets with the longest edge of every top face halved until none longer than {@code step} has its middle where
+     * {@code reaches} holds. Each face along an edge takes the same point, so no T-junction appears. Turning the edges
+     * between the rounds keeps the points of two nearly parallel edges from lining up into needles.
+     */
+    static List<Facet> divide(List<Facet> facets, float step, Predicate<Vector3> reaches) {
+        while (true) {
+            facets = turned(facets);
+            Map<List<Vector3>, List<Vector3>> cuts = new HashMap<>();
+            for (var face : facets) {
+                if (face.part() != Part.TOP && face.part() != Part.RIM) { continue; }
+                var longest = Stream.of(edge(face.a(), face.b()), edge(face.b(), face.c()), edge(face.c(), face.a()))
+                      .max(Comparator.comparingDouble(e -> e.get(0).dst2(e.get(1)))).orElseThrow();
+                var middle = new Vector3(longest.get(0)).lerp(longest.get(1), .5f);
+                if (longest.get(0).dst2(longest.get(1)) > step * step && reaches.test(middle)) {
+                    cuts.put(longest, List.of(middle));
+                }
+            }
+            if (cuts.isEmpty()) { return facets; }
+            var divided = new ArrayList<Facet>(facets.size() + 3 * cuts.size());
+            for (var face : facets) { emit(divided, face, cuts); }
+            facets = divided;
+        }
+    }
+
+    /**
+     * The facets with the edge between two top faces turned to join their other corners wherever that gives the sounder
+     * pair in the plane (Delaunay's rule), so the needles of a top fanned from its centre go; no point moves.
+     */
+    private static List<Facet> turned(List<Facet> facets) {
+        var result = new ArrayList<>(facets);
+        for (boolean changed = true; changed; ) {
+            changed = false;
+            Map<List<Vector3>, Integer> along = new HashMap<>();
+            var done = new BitSet();
+            for (int i = 0; i < result.size(); i++) {
+                var face = result.get(i);
+                if (face.part() != Part.TOP) { continue; }
+                Vector3[] p = { face.a(), face.b(), face.c() };
+                for (int k = 0; k < 3 && !done.get(i); k++) {
+                    Vector3 a = p[k], b = p[(k + 1) % 3], c = p[(k + 2) % 3];
+                    Integer other = along.putIfAbsent(edge(a, b), i);
+                    if (other == null || done.get(other)) { continue; }
+                    var beside = result.get(other);
+                    var d = Stream.of(beside.a(), beside.b(), beside.c()).filter(q -> !q.equals(a) && !q.equals(b))
+                          .findFirst().orElse(c);
+                    // The angles facing the edge from both sides: over half a turn together, the other diagonal is better.
+                    if (Math.toDegrees(angle(a, c, b) + angle(a, d, b)) < 180.1) { continue; }
+                    var pair = new ArrayList<Facet>(2);
+                    triangle(pair, a, d, c, Part.TOP);
+                    triangle(pair, d, b, c, Part.TOP);
+                    if (pair.size() < 2) { continue; }
+                    result.set(i, pair.get(0));
+                    result.set(other, pair.get(1));
+                    done.set(i);
+                    done.set(other);
+                    changed = true;
+                }
+            }
+        }
+        return result;
+    }
+
+    /** The angle at {@code at} between two points, in the plane. */
+    private static double angle(Vector3 from, Vector3 at, Vector3 to) {
+        double ax = from.x - at.x, ay = from.y - at.y, bx = to.x - at.x, by = to.y - at.y;
+        return Math.atan2(Math.abs(ax * by - ay * bx), ax * bx + ay * by);
     }
 
     /** Some exit of the span rests on a bank at its own deck's level, whose top the span's top gives way to. */

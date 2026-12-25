@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Rectangle;
 
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
 
 /** Disjoint padded source rectangles for one water and ice overlay. Reused across frames. */
 final class VulkanWaterRegions {

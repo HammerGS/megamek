@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /** Visible cross-section of a collapsed wing. The intact slabs still describe where units stand. */
 record VulkanBrokenSlabs(List<Opening> openings, int pattern, BoardScene.Ruin construction) {

@@ -81,7 +81,7 @@ public record BoardHexText(String text, int baseline, Font font, int argb, boole
      * Where the copies of a label's text that draw its outline go, as x, y pairs in the units of its font, which is
      * {@code size} large: a ring around the text, close enough for the copies to join into one outline. The saved
      * image draws the outline so, far cheaper than stroking the glyphs' outlines. The 3D board draws a real stroke
-     * instead (GpuHexText, GpuBoardSkin.OUTLINE_FONT).
+     * instead (VulkanHexLabels, GpuBoardSkin.OUTLINE_FONT).
      */
     public static float[] outlineOffsets(float size) {
         float[] offsets = new float[2 * OUTLINE_COPIES];

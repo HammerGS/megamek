@@ -6,11 +6,11 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** Exterior placement after the carrier's final pose, shared by drawing, shadows, effects and picking. */
 final class UnitAttachments {
@@ -22,9 +22,7 @@ final class UnitAttachments {
 
     UnitAttachments(BoardSurface.Cache surfaces) { this.surfaces = surfaces; }
 
-    void clear() { previous.clear(); picking.clear(); }
-
-    void geometryChanged() { picking.clear(); }
+    void clear() { previous.clear(); }
 
     void place(BoardScene scene, Map<String, GpuUnitInstance> instances, Map<String, UnitAnimator> animators,
           UnitAttachmentMotion motion, Vector3 cameraUp, Map<BoardScene.Unit, Vector3> anchors, float clock) {
@@ -38,13 +36,13 @@ final class UnitAttachments {
             if (shown == null) { continue; }
             var model = shown.visual();
             if (model == null || !(model.infantry() || model.meeple())) { continue; }
-            var instance = shown.pose();
+            var instance = shown;
             var transition = motion != null && motion.event.entityId() == unit.id() && motion.progress() < 1 ? motion : null;
             var binding = transition == null ? unit.attachment() : transition.boarding()
                   ? transition.event.after().attachment() : transition.event.before().attachment();
             var carrier = binding == null ? null : units.get(binding.carrierId());
             var mount = carrier == null ? null : instances.get(carrier.id() + ":" + carrier.part());
-            var host = mount == null ? null : mount.pose();
+            var host = mount;
             var hostModel = mount == null ? null : mount.visual();
             var members = model.meeple() ? java.util.List.of(instance.joint(MeepleVisual.ROOT))
                   : instance.rigs.stream().filter(rig -> rig.container() != null && rig.trooper())
@@ -65,7 +63,7 @@ final class UnitAttachments {
                 if (binding != null && host != null && hostModel != null) {
                     int slot = member.id.startsWith("trooper-") ? Integer.parseInt(member.id.substring(8)) - 1 : index;
                     Vector3 suitSize = model.restPose().joint(member.id).bounds().getDimensions(new Vector3())
-                          .scl(scale(instance.transform));
+                          .scl(instance.transform.getScale(new Vector3()));
                     float suitHeight = suitSize.z;
                     Matrix4 socket = hostModel.meeple()
                           ? MeepleVisual.socket(host, slot, binding.hostile(), destination, suitSize, picking)
@@ -124,13 +122,14 @@ final class UnitAttachments {
                         Vector3 from = start.getTranslation(new Vector3()), to = destination.getTranslation(new Vector3());
                         Vector3 position = UnitAttachmentMotion.trajectory(from, to, flight.outward(), transition.progress(), flight.lift(),
                               flight.clearance(), new Vector3());
-                        Quaternion turn = rotation(start).slerp(rotation(destination), UnitAttack.smooth(transition.progress()));
+                        Quaternion turn = start.getRotation(new Quaternion(), true).nor()
+                              .slerp(destination.getRotation(new Quaternion(), true).nor(), UnitAttack.smooth(transition.progress()));
                         if (transition.thrown()) {
                             float tumble = MathUtils.sin(transition.progress() * MathUtils.PI);
                             turn.mul(new Quaternion(Vector3.X, (slot % 2 == 0 ? 1 : -1)
                                   * (transition.event.release() == BoardScene.Release.WATER ? 35 : 105) * tumble));
                         }
-                        destination = new Matrix4(position, turn, scale(destination));
+                        destination = new Matrix4(position, turn, destination.getScale(new Vector3()));
                     }
                     // A whole token has no parent joint. Keep its rigid world transform intact under nonuniform token scale.
                     if (model.meeple()) { instance.transform.set(destination); }
@@ -170,7 +169,7 @@ final class UnitAttachments {
         var bounds = new BoundingBox().inf();
         var frame = new Matrix4();
         var point = new Vector3();
-        for (var part : rest.parts) { part.extend(bounds, point, frame); }
+        for (var part : rest.parts) { UnitBounds.extendPart(bounds, point, frame, part.range); }
         if (!bounds.isValid()) { bounds = rest.bounds().mul(rest.globalTransform.cpy().inv()); }
         posed.world(frame);
         bounds.getCenter(point);
@@ -215,18 +214,7 @@ final class UnitAttachments {
         if (member.parent != null) { parent.mul(member.parent.globalTransform); }
         Matrix4 local = parent.inv().mul(world);
         local.getTranslation(member.translation);
-        member.rotation.set(rotation(local));
-        member.scale.set(scale(local));
-    }
-
-    /** Remove column scale before extracting rotation: a toppled token has different horizontal/vertical scales. */
-    static Quaternion rotation(Matrix4 frame) {
-        var scale = scale(frame);
-        return frame.cpy().scale(1 / scale.x, 1 / scale.y, 1 / scale.z).getRotation(new Quaternion()).nor();
-    }
-
-    static Vector3 scale(Matrix4 frame) {
-        return new Vector3(new Vector3(Vector3.X).rot(frame).len(), new Vector3(Vector3.Y).rot(frame).len(),
-              new Vector3(Vector3.Z).rot(frame).len());
+        local.getRotation(member.rotation, true).nor();
+        local.getScale(member.scale);
     }
 }

@@ -20,22 +20,20 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
 import megamek.common.rolls.TargetRoll;
@@ -43,6 +41,9 @@ import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * The nameplates and pips over the board, at the head points the tests give them: which marker every unit gets for
@@ -128,6 +129,37 @@ class GpuNameplatesTest {
                 assertTrue(foot == box || box.y >= foot.y + foot.height, "The marker clear of the marks of " + id);
             });
         }
+    }
+
+    @Test
+    void aStableHoverAndCardDoNotReorderTheirLayerEveryFrame() {
+        class Marker extends Actor {
+            int moves;
+
+            @Override
+            public boolean setZIndex(int index) {
+                if (!super.setZIndex(index)) { return false; }
+                moves++;
+                return true;
+            }
+        }
+        var layer = new Group();
+        var card = new Marker();
+        var hovered = new Marker();
+        var ordinary = new Marker();
+        var chip = new Actor();
+        var labels = List.of(card, hovered, ordinary);
+        labels.forEach(layer::addActor);
+        layer.addActor(chip);
+        GpuHudKit.stack(labels, hovered, card);
+        assertEquals(List.of(ordinary, chip, hovered, card), layer.getChildren());
+        int moves = hovered.moves + card.moves + ordinary.moves;
+        GpuHudKit.stack(labels, hovered, card);
+        assertEquals(moves, hovered.moves + card.moves + ordinary.moves);
+        GpuHudKit.stack(labels, card, card);
+        assertEquals(List.of(hovered, ordinary, chip, card), layer.getChildren());
+        GpuHudKit.stack(labels, chip, null);
+        assertEquals(List.of(card, hovered, ordinary, chip), layer.getChildren());
     }
 
     @Test
@@ -246,12 +278,13 @@ class GpuNameplatesTest {
             // The tag names the unit as the client's label style does; a style that names none leaves the tag its
             // status words, and a unit without words its pip, even under the hover.
             List<UnitStatus> named = new ArrayList<>(roster);
-            change(named, ATLAS, Map.of("label", "\"ACE\" (AS7-D)"));
+            change(named, ATLAS, Map.of("label", "\"ACE\" (AS7-D)", "gunnery", 1, "piloting", 2));
             change(named, WARHAMMER, Map.of("label", ""));
             change(named, KING_CRAB, Map.of("label", ""));
             plates.state.inspected = KING_CRAB;
             plates.update(hud, status(GamePhase.MOVEMENT, named), NONE, heads, false, WARHAMMER);
             assertEquals(List.of("\"ACE\" (AS7-D)", ""), plates.marker(ATLAS));
+            assertEquals("A 1/2", line(plates.tag(ATLAS), 1), "The same plate follows a change of crew");
             assertEquals(PIP, plates.marker(WARHAMMER), "Nothing to show: the hovered unit keeps its pip");
             assertEquals(List.of("", "PRONE"), plates.marker(KING_CRAB));
             hud.draw();
@@ -326,6 +359,64 @@ class GpuNameplatesTest {
     }
 
     @Test
+    void aPendingDfaReplacesOnlyTheAttackersJumpUntilResolution() {
+        GpuHudTestStage.run(hud -> {
+            List<UnitStatus> roster = new ArrayList<>(GpuHudFixtures.status().units());
+            change(roster, PANTHER, moved("Jumped", 2, true));
+            change(roster, PANTHER, Map.of("dfaPending", true));
+            change(roster, MARAUDER, moved("Jumped", 3, true));
+            Map<Integer, Vector2> heads = grid(roster);
+            Plates plates = new Plates(hud);
+            plates.state.allNameplates = true;
+            plates.update(hud, status(GamePhase.MOVEMENT, roster), NONE, heads, false, Entity.NONE);
+            assertEquals("DFA PENDING +2", pill(plates.tag(PANTHER)));
+            assertEquals("JUMPED +3", pill(plates.tag(MARAUDER)));
+            plates.assertOnHeads(heads);
+            hud.draw();
+
+            change(roster, PANTHER, Map.of("done", false));
+            plates.update(hud, status(GamePhase.FIRING, roster), NONE, heads, false, Entity.NONE);
+            assertEquals("DFA PENDING +2", pill(plates.tag(PANTHER)));
+            assertEquals("", pill(plates.tag(MARAUDER)));
+            change(roster, PANTHER, Map.of("tmmShown", false));
+            plates.update(hud, status(GamePhase.PHYSICAL, roster), NONE, heads, false, Entity.NONE);
+            assertEquals("DFA PENDING", pill(plates.tag(PANTHER)));
+            change(roster, PANTHER, Map.of("dfaPending", false));
+            plates.update(hud, status(GamePhase.PHYSICAL_REPORT, roster), NONE, heads, false, Entity.NONE);
+            assertEquals("", pill(plates.tag(PANTHER)));
+        });
+    }
+
+    @Test
+    void onlyAircraftWithPresentedLandingChecksReplaceHeld() {
+        GpuHudTestStage.run(hud -> {
+            var roster = new ArrayList<>(GpuHudFixtures.status().units());
+            change(roster, WARHAMMER, moved("", 0, false));
+            change(roster, WARHAMMER, Map.of("label", "Sparrowhawk SPR-H5"));
+            change(roster, MARAUDER, moved("", 0, false));
+            change(roster, MARAUDER, Map.of("label", "Boeing Jump Bomber"));
+            change(roster, PANTHER, moved("", 0, false));
+            var moving = status(GamePhase.MOVEMENT, roster);
+            var plates = new Plates(hud);
+            plates.state.allNameplates = true;
+            int round = moving.round();
+            var failed = new GpuReportLog.PsrItem(1, round, GamePhase.MOVEMENT, WARHAMMER, 6, 3, false, "",
+                  GpuReportLog.CheckKind.LANDING, 30);
+            var passed = new GpuReportLog.PsrItem(2, round, GamePhase.MOVEMENT, MARAUDER, 5, 5, true, "",
+                  GpuReportLog.CheckKind.LANDING, 0);
+            var log = new GpuReportLog.Snapshot(round, GamePhase.MOVEMENT, List.of(), Map.of(), List.of(),
+                  List.of(failed, passed), List.of(), List.of());
+            plates.state.history.accept(List.of(), UnitPlaybackFixture.scene(), log, unit -> false);
+            plates.state.history.advance(0, ignored -> true);
+            plates.update(hud, moving, NONE, grid(roster), false, Entity.NONE);
+            hud.draw();
+            assertEquals("LANDING FAILED", pill(plates.tag(WARHAMMER)));
+            assertEquals("LANDED", pill(plates.tag(MARAUDER)));
+            assertEquals("HELD", pill(plates.tag(PANTHER)));
+        });
+    }
+
+    @Test
     void theMoveStatusOverlayDotsTheUnitsToMoveAndSaysHowTheOthersMoved() {
         GpuHudTestStage.run(hud -> {
             List<UnitStatus> roster = new ArrayList<>(GpuHudFixtures.status().units());
@@ -372,16 +463,25 @@ class GpuNameplatesTest {
 
             // The acting Atlas's planned stand reads on its plate, and only once planned.
             GpuStandUp.Roll roll = new GpuStandUp.Roll(2, 7, List.of());
-            plates.update(hud, moving, standing(new GpuStandUp(false, false, false, roll, null, true, null)), heads,
+            plates.update(hud, moving, standing(new GpuStandUp(false, false, false, roll, null, true, null, false)), heads,
                   false, Entity.NONE);
             assertFalse(line(plates.tag(ATLAS), 2).contains("STAND"), "An unplanned stand reads nowhere");
-            plates.update(hud, moving, standing(new GpuStandUp(false, true, false, roll, null, true, null)), heads,
+            plates.update(hud, moving, standing(new GpuStandUp(false, true, false, roll, null, true, null, false)), heads,
                   false, Entity.NONE);
             assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND 7+"), line(plates.tag(ATLAS), 2));
             plates.update(hud, moving, standing(new GpuStandUp(true, true, false,
-                  new GpuStandUp.Roll(2, TargetRoll.AUTOMATIC_SUCCESS, List.of()), null, true, null)), heads, false,
+                  new GpuStandUp.Roll(2, TargetRoll.AUTOMATIC_SUCCESS, List.of()), null, true, null, false)), heads, false,
                   Entity.NONE);
             assertTrue(line(plates.tag(ATLAS), 2).endsWith("STAND"), "A stand without a roll");
+
+            var destruct = new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SELF_DESTRUCT, false, 4, 5, 83,
+                  GpuUnitConditions.blast(300), false);
+            var shutdown = new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SHUTDOWN, 5);
+            change(roster, PANTHER, Map.of("conditions", List.of(destruct, shutdown)));
+            plates.update(hud, status(GamePhase.MOVEMENT, roster), NONE, heads, false, Entity.NONE);
+            assertTrue(UiTestStage.texts(plates.tag(PANTHER)).containsAll(
+                  List.of("SELF-DESTRUCT \u00B7 R4 FIRING", "SHUT DOWN")));
+            plates.assertOnHeads(heads);
         });
     }
 

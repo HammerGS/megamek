@@ -3,8 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.percent;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.shown;
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,17 +16,16 @@ import java.util.Set;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Attack;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Target;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.WeaponRow;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiFlow;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiList;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiFlow;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiList;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
@@ -35,14 +34,15 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.NinePatchDrawable;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * Target cards over the board while the local unit declares its attacks (C.1 G9; r1 3.13, r2 5, plan A.8 H24-H29,
@@ -164,24 +164,27 @@ final class GpuTargetCards implements GpuHud.Component {
         if (!carded.contains(opened)) {
             opened = TargetKey.NONE;
         }
-        Map<TargetKey, CardView> views = new LinkedHashMap<>();
-        for (TargetKey key : carded) {
-            views.put(key, view(fire, key, inputs.metrics()));
+        if (!cards.isEmpty()) {
+            cards.entrySet().removeIf(entry -> {
+                if (carded.contains(entry.getKey())) {
+                    return false;
+                }
+                entry.getValue().table().remove();
+                return true;
+            });
         }
-        cards.keySet().removeIf(key -> {
-            boolean gone = !views.containsKey(key);
-            if (gone) {
-                cards.get(key).table().remove();
-            }
-            return gone;
-        });
+        if (carded.isEmpty()) {
+            placed = Map.of();
+            return;
+        }
         int order = 0;
-        for (CardView view : views.values()) {
-            Card card = cards.get(view.key());
+        for (TargetKey key : carded) {
+            CardView view = view(fire, key, inputs.metrics());
+            Card card = cards.get(key);
             // A card whose row is dragged or still moves keeps it: the new orders show once the rows rest.
             if (card == null || !card.view().equals(view) && !card.busy()) {
                 card = rebuild(card, view);
-                cards.put(view.key(), card);
+                cards.put(key, card);
             }
             card.table().setZIndex(order++);
         }
@@ -278,6 +281,10 @@ final class GpuTargetCards implements GpuHud.Component {
             table.validate();
             shown.add(new GpuCardPlacement.Card(keys.size(), table.getWidth(), table.getHeight(), target));
             keys.add(key);
+        }
+        if (shown.isEmpty()) {
+            placed = Map.of();
+            return;
         }
         List<Rectangle> panels = new ArrayList<>();
         for (Rectangle panel : inputs.panelBounds()) {

@@ -12,11 +12,11 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -59,6 +59,9 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         camera.center(BoardGeometry.center(START, 0).lerp(BoardGeometry.center(END, 0), .5f));
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera,
               ignored -> new VulkanScene.Load(scene, camera, wind(0)).build(), false, offsets, null, view -> {
+                  // Exercise both toggle directions in this private session, even on Low and Medium.
+                  view.board().switches(view.board().switches().with(BoardSwitch.WATER_EFFECTS, true)
+                        .with(BoardSwitch.WATER_REFLECTIONS, true));
                   var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
                   if (unit.model() != null) {
                       view.display(UnitDisplayMode.MODELS);
@@ -138,13 +141,7 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         if (unit.model() != null && view.units().modelsDrawn() != 1) {
             throw new AssertionError("Wading model fell back to a token");
         }
-        // A submerged foot can project into the next water hex. Changing just the outline must
-        // leave the whole image unchanged, including the area below the visible part of the unit.
-        var tinted = new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(), false,
-              unit.annotations(), unit.height(), unit.airborne(), unit.model(), unit.outlineRgb() ^ 0xffffff);
-        present(scene.withUnits(List.of(tinted)), idle);
-        if (!calm.equals(frame(SETTLED))) { throw new AssertionError("Outline leaked through the water surface"); }
-        present(scene, idle);
+        checkOutline(scene, idle, SETTLED, calm);
         // A trough can be nearly clear. Sample one wave cycle in reverse to erase the previous crest.
         // End each gust at the same instant it began so the wave spectrum stays unchanged.
         int foam = 0, least = Integer.MAX_VALUE;
@@ -175,32 +172,64 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
               marked, remaining, foam);
     }
 
+    /** Only vary the outline. A submerged limb may project into another hex or through a raised wave. */
+    private void checkOutline(BoardScene scene, UnitPlayback playback, float time, ByteBuffer reference) {
+        var unit = scene.units().getFirst();
+        var tinted = new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(), false,
+              unit.annotations(), unit.height(), unit.airborne(), unit.model(), unit.outlineRgb() ^ 0xffffff);
+        present(scene.withUnits(List.of(tinted)), playback);
+        if (!reference.equals(frame(time))) { throw new AssertionError("Outline leaked through water at " + time); }
+        present(scene, playback);
+    }
+
     private void checkFall(BoardScene scene, BoardScene.Unit unit) throws IOException {
-        var start = unit.location().withProneCause(ProneCause.NONE);
-        var end = start.withProneCause(ProneCause.FORCED);
-        var destination = scene.withUnits(List.of(unit.at(end)));
-        var playback = new UnitPlayback();
-        var motion = new UnitMotion(start);
-        motion.append(List.of(start, end), EntityMovementType.MOVE_NONE, 0);
-        playback.motions.put(unit.id(), motion);
-        present(destination, playback);
+        var start = new BoardScene.Waypoint(END, -1, END.direction(START), ProneCause.NONE);
+        var end = unit.location().withProneCause(ProneCause.FORCED);
+        var fallen = unit.at(end);
+        var destination = scene.withUnits(List.of(fallen));
+        var step = new BoardScene.Movement(unit.id(), scene.boardId(), List.of(start, end),
+              EntityMovementType.MOVE_WALK, 0, 5, fallen);
+        var idle = new BoardSource.Frame(destination, List.of(), null, List.of(), "", null, 0, "", wind(0));
+        var timeline = new VulkanPlayback();
+        timeline.accept(idle.withScene(scene.withUnits(List.of(unit.at(start)))), 0, false);
+        timeline.accept(idle.withTimeline(List.of(step, new BoardScene.SceneUpdate(destination))), 0, false);
+        var playback = timeline.playback;
+        var motion = playback.motions.get(unit.id());
+        double rate = timeline.history.speed().rate;
+        timeline.accept(idle, (motion.remainingSeconds() - .6 * UnitMotion.POSTURE_SECONDS) / rate, false);
+        var posture = motion.sample().posture();
+        if (posture == null || posture.fallen() <= 0 || posture.fallen() >= 1) {
+            throw new AssertionError("Missing intermediate fall after walking into water");
+        }
+        present(timeline.scene(), playback);
         frame(0);
         var splashes = view.units().wake.splashes;
         if (splashes.count() != 0) { throw new AssertionError("Splash before contact"); }
-        motion.advance(motion.remainingSeconds() + .05, 1);
+        timeline.accept(idle, motion.remainingSeconds() / rate, false);
+        timeline.accept(idle, .05 / rate, false);
         present(destination, playback);
         var crown = capture(1, "entry");
+        timeline.history.togglePaused();
+        timeline.accept(idle, 4, false);
+        present(destination, playback);
         if (splashes.count() != 1 || splashes.spray.size() == 0 || !crown.equals(frame(1))) {
-            throw new AssertionError("Missing or unstable entry spray");
+            throw new AssertionError("Missing entry spray or spray advanced while paused");
         }
-        motion.advance(.95, 1);
+        checkOutline(destination, playback, 1, crown);
+        timeline.history.togglePaused();
+        // Finish the action, then leave the board alone. The spray and ring still have to age.
+        timeline.accept(idle, UnitPlayback.COMPLETION_HOLD_SECONDS, false);
+        if (timeline.busy()) { throw new AssertionError("Water effects delayed the next move"); }
+        timeline.accept(idle, .9, false);
         present(destination, playback);
         var ring = capture(2, "ring");
         if (splashes.count() != 1 || splashes.spray.size() != 0 || !ring.equals(frame(2))) {
-            throw new AssertionError("The ring should outlive the spray and stay fixed on pause");
+            throw new AssertionError("The ring should outlive the spray and stay fixed at the same time");
         }
-        // Identical prone pose and sea clock. Only the impact should disappear on skip.
-        motion.finish();
+        // A compact prone model can now be entirely below the surface.
+        checkOutline(destination, playback, 2, ring);
+        // Identical prone pose and sea clock. Only the impact should disappear as its lifetime expires.
+        timeline.accept(idle, 4, false);
         present(destination, playback);
         var still = frame(2);
         if (splashes.count() != 0 || ring.slice(0, BYTES).equals(still.slice(0, BYTES))) {
@@ -291,7 +320,7 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         // Keep the swell's wind and clock, so the calm-sea reflection that follows settles exactly as before.
         present(scene, new UnitPlayback());
         frame(0);
-        var pose = view.units().posed(unit.id()).pose();
+        var pose = view.units().posed(unit.id());
         float surface = BoardGeometry.waterZ(scene.tile(START)) - BoardRelief.metres(.5f);
         var geometry = new UnitPicking();
         var point = new Vector3();
@@ -397,6 +426,19 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         present(empty, idle);
         frame(0);
         if (!clear.equals(frame(.5f))) { throw new AssertionError("Unit reflection survived removal"); }
+        if (name.equals("near")) {
+            var sensor = new BoardScene.Unit(unit.id(), -1, "", raised.location(), null, true, null, 2, false);
+            present(scene.withUnits(List.of(sensor)), idle);
+            var marked = frame(.5f);
+            int visible = 0, changed = 0, id = scene.tiles().size() + 1;
+            for (int i = 0; i < BYTES; i += Integer.BYTES) {
+                if (marked.getInt(BYTES + i) == id) { visible++; }
+                else if (marked.getInt(i) != clear.getInt(i)) { changed++; }
+            }
+            if (visible == 0 || changed != 0) {
+                throw new AssertionError("Sensor pixels " + visible + " with " + changed + " reflected");
+            }
+        }
         System.out.printf("Verified %d %s reflection pixels, clear water after removal and stable picks%n",
               pixels, name);
     }

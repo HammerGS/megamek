@@ -9,11 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import org.megamek.render.math.Vector3;
 
 /** Compare the cut source against real installed bridge shapes, including the geometry still standing. */
 final class VulkanBridgeFallCheck {
@@ -37,8 +37,8 @@ final class VulkanBridgeFallCheck {
 
     static void verify() {
         var assets = new GpuAssets();
-        for (var type : List.of(HexAppearance.PILLARS, HexAppearance.TRUSS_PILLARS, HexAppearance.NATURAL_BRIDGE,
-              HexAppearance.IMPLICIT_PILLARS)) {
+        for (var type : List.of(HexAppearance.PILLARS, HexAppearance.TRUSS_PILLARS, HexAppearance.MILITARY_PILLARS,
+              HexAppearance.NATURAL_BRIDGE, HexAppearance.IMPLICIT_PILLARS)) {
             boolean guideway = type == HexAppearance.IMPLICIT_PILLARS;
             var scene = span(type, false);
             var tile = scene.tile(3, type == HexAppearance.PILLARS ? 2 : 3);
@@ -78,7 +78,7 @@ final class VulkanBridgeFallCheck {
         }
         // Reversing a rebuilt support's winding must not turn it into falling debris.
         var reversed = ruin == null ? null : BoardBridge.shape(ruin.surface(), ruin.level(), ruin.facets().stream()
-              .map(f -> new BoardBridge.Facet(f.c(), f.b(), f.a(), f.normal(), f.part(), f.colour())).toList());
+              .map(f -> new BoardBridge.Facet(f.c(), f.b(), f.a(), f.normal(), f.part(), f.finish())).toList());
         var mesh = VulkanBridgeFall.span(scene, at, source, reversed, assets);
         if (mesh == null || mesh.indices().length != count * 3
               || VulkanBridgeFall.span(scene, at, source, source, assets) != null) {
@@ -92,7 +92,7 @@ final class VulkanBridgeFallCheck {
         if (steel) {
             var face = source.facets().stream().filter(f -> f.part() == BoardBridge.Part.STEEL)
                   .findFirst().orElseThrow();
-            var expected = TerrainPanels.steelPanel(face)[0];
+            var expected = TerrainPanels.bridgePanel(face)[0];
             int first = mesh.ranges().stream().filter(r -> r.material().id().equals(TerrainPanels.BRIDGE_STEEL))
                   .findFirst().orElseThrow().first() * STRIDE;
             var p = mesh.vertices();

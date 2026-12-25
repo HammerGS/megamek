@@ -15,19 +15,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardFungusTest {
     @Test
@@ -94,6 +92,38 @@ class BoardFungusTest {
     }
 
     @Test
+    void aCrowdedColonyKeepsItsPlumesBeforeAddingDriftingSpores() {
+        var camera = Camera.orthographic(200, 200);
+        camera.position.set(0, 0, 100);
+        camera.far = 300;
+        camera.update();
+        var sources = new ArrayList<GpuFungus.Emitter>();
+        for (int i = 0; i < 400; i++) {
+            var p = new Vector3(i % 20 * 8 - 76, i / 20 * 8 - 76, i * .1f);
+            sources.add(new GpuFungus.Emitter(p, 13, 9, .04f, i % 2 == 0));
+        }
+        var mist = new GpuFungus();
+        mist.begin();
+        mist.add(sources, camera);
+        var wind = new BoardWind.Motion().trail();
+        var batch = mist.collect(camera, 2.7f, wind);
+        int haze = 0, plumes = 0, motes = 0;
+        for (int i = 0; i < batch.size(); i++) {
+            int offset = i * 4 * 8;
+            float kind = batch.vertices()[offset + 5], opacity = batch.vertices()[offset + 6];
+            assertTrue(opacity > 0 && opacity <= 1);
+            if (kind < 0) { haze++; }
+            else if (kind >= 1) { plumes++; }
+            else { motes++; }
+        }
+        assertEquals(200 * 8, haze);
+        assertEquals(200 * 8, plumes);
+        assertTrue(motes > 0);
+        var paused = batch.vertices().clone();
+        assertArrayEquals(paused, mist.collect(camera, 2.7f, wind).vertices());
+    }
+
+    @Test
     void colonyMistStaysAboveTheFloorFromTheHorizonToOverhead() {
         var cell = new Coords(1, 2);
         var floor = BoardGeometry.center(cell, -1);
@@ -110,11 +140,13 @@ class BoardFungusTest {
             camera.update();
             mist.begin();
             mist.add(List.of(source), camera);
-            var cloud = mist.collect(camera, 3, wind.trail());
-            assertTrue(cloud.size() > 0);
-            for (int i = 2; i < cloud.size() * 4 * 8; i += 8) {
-                float height = cloud.vertices()[i] - floor.z;
-                assertTrue(height >= 0 && height < source.radius(), "Cloud sliced the floor or rose above the colony");
+            for (float time : new float[] { 0, 3, 7, 17 }) {
+                var cloud = mist.collect(camera, time, wind.trail());
+                assertTrue(cloud.size() > 0);
+                for (int i = 2; i < cloud.size() * 4 * 8; i += 8) {
+                    float height = cloud.vertices()[i] - floor.z;
+                    assertTrue(height >= 0 && height < source.radius(), "Cloud sliced the floor or rose above the colony");
+                }
             }
         }
     }
@@ -128,10 +160,6 @@ class BoardFungusTest {
             assertTrue(RigidGlb.sporeVents(new File("data/models/board/" + asset + ".glb")).isEmpty(), asset);
         }
     }
-
-    /** Loading a glowing fungal material decodes its emission map with libGDX. */
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     @Test
     void referenceBoardUsesFungalColoniesAndPreservesItsWoodsRules() {
@@ -245,27 +273,61 @@ class BoardFungusTest {
             assertFalse(levels.getFirst().meshes.isEmpty(), name);
             boolean textured = false;
             for (var material : levels.getFirst().materials) {
-                textured |= material.textures != null && material.textures.size > 0;
+                textured |= !material.textures.isEmpty();
             }
             assertTrue(textured, name);
         });
     }
 
     @Test
-    void hangingMyceliumGlowsByItsMaterialsEmissionMap() {
+    void cupsHaveContinuousSkinAcrossTheStalkAndEmitLightFromTheBowl() {
+        var root = new File("data/models/board").toPath().toAbsolutePath();
+        var bounds = new BoundingBox(new Vector3(-5, -5, 20), new Vector3(5, 5, 40));
+        for (String asset : BoardFungus.CUPS) {
+            var light = GpuFungus.light(17, new Coords(13, 3), asset, bounds);
+            assertTrue(light.position().z > 35 && light.position().z < 40, asset);
+            var levels = RigidGlb.loadLods(root.resolve(asset + ".glb").toFile(), root);
+            for (var level : levels.subList(0, 3)) {
+                Map<Vector3, Vector3> skin = new HashMap<>();
+                for (var mesh : level.meshes) {
+                    var v = mesh.vertices;
+                    for (int i = 0; i < v.length; i += RigidGlb.STRIDE) {
+                        // The other atlas regions carry the distinct gill and rim colours.
+                        if (v[i + 10] >= .5f || v[i + 11] >= .5f) { continue; }
+                        var p = new Vector3(v[i], v[i + 1], v[i + 2]);
+                        var rgb = new Vector3(v[i + 6], v[i + 7], v[i + 8]);
+                        var prior = skin.putIfAbsent(p, rgb);
+                        if (prior != null) { assertEquals(prior, rgb, asset + " skin seam at " + p); }
+                    }
+                }
+                assertFalse(skin.isEmpty(), asset);
+            }
+        }
+    }
+
+    @Test
+    void hangingMyceliumEmitsCyanLightFromItsOriginalSurfaceMap() {
         var root = new File("data/models/board").toPath().toAbsolutePath();
         var near = RigidGlb.loadLods(root.resolve("fungus/cliff-mycelium.glb").toFile(), root).getFirst();
         List<String> emission = new ArrayList<>();
         for (var material : near.materials) {
             if (!material.id.equals("mycelium")) { continue; }
             for (var texture : material.textures) {
-                if (texture.usage == com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_EMISSIVE) {
+                if (texture.usage == ModelTexture.USAGE_EMISSIVE) {
                     emission.add(texture.fileName);
                 }
             }
         }
         assertEquals(1, emission.size());
-        assertTrue(emission.getFirst().endsWith("mycelium_emission.png"), emission.getFirst());
+        var plant = (RigidGlb.Data) near;
+        var surface = plant.surfaces.get("mycelium");
+        var map = GpuMaterialMaps.board(surface.board());
+        assertEquals(map.albedo(), map.emission());
+        assertEquals(map.emission().toPath().toAbsolutePath().normalize().toString(),
+              plant.images.get(emission.getFirst()).file());
+        float[] light = surface.tint();
+        assertTrue(light[2] > light[1] && light[1] > light[0] && light[0] > 0);
+        assertEquals(0f, surface.glow()[2], "Dark areas use the same pigment mask as daylight");
     }
 
     @Test

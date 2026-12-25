@@ -18,7 +18,7 @@ record MaterialPixels(int width, int height, int channels, byte[] bytes) {
         if (!file.isFile()) { throw new IllegalArgumentException("Missing required board material map: " + file); }
         try {
             byte[] encoded = Files.readAllBytes(file.toPath());
-            GpuTextureCompression.used(file, encoded);
+            BoardTextureCache.used(file, encoded);
             return decode(encoded, channels);
         } catch (IOException failure) {
             throw new UncheckedIOException("Cannot read texture " + file, failure);

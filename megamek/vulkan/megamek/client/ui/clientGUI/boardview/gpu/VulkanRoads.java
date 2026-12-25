@@ -1,9 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuRoads.COAT_FLOATS;
+
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -14,8 +15,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.ShortArray;
 import org.megamek.render.vulkan.VulkanGeometry;
 import org.megamek.render.vulkan.VulkanMaterials;
 
@@ -27,7 +29,6 @@ final class VulkanRoads {
     }
 
     private static final int PAGE = 2048;
-    private static final int COAT_FLOATS = 10;
 
     // Atlas placement and finish are added at pack time. Keep only the geometry and local UVs here.
     private final VulkanMeshWriter mesh = new VulkanMeshWriter(COAT_FLOATS);
@@ -43,6 +44,7 @@ final class VulkanRoads {
     private final List<Coords> order = new ArrayList<>();
     private final FloatArray compact = new FloatArray();
     private final GeneratedMesh.Welder welded = new GeneratedMesh.Welder(compact, COAT_FLOATS);
+    private final ShortArray indices = new ShortArray();
     private float[] scratch = new float[0];
 
     // Keep just position, normal and the two UV pairs until the shared mask has a place.
@@ -214,11 +216,7 @@ final class VulkanRoads {
             GpuRoads.write(() -> {
                 if (mesh.size() + 4 > 65536) { save(owner, material, p, cell); }
                 return mesh;
-            }, p.triangles(), p.patch(), p.surface(), p.source().coords(), p.flat() ? null : normals, false, null,
-                  (target, point, sample, normal, ground) -> {
-                      GpuRoads.corner(corner, 6, point, sample, normal, repeat, p.mask(), owner);
-                      return target.vertex(corner);
-                  });
+            }, p, normals, corner, repeat);
             save(owner, material, p, cell);
         }
         if (!retain) { return null; }
@@ -234,29 +232,25 @@ final class VulkanRoads {
         if (mesh.size() == 0) { return; }
         int stride = mesh.stride();
         var points = mesh.vertices.items;
-        short[] indices = new short[mesh.indices.size];
         // Only equal corners of this coat share a vertex. Adjacent coats can have different masks.
         compact.clear();
         welded.clear();
         var encoded = cell.encoded();
         var coverage = encoded.coverage();
-        int kept = 0;
-        for (int i = 0; i < indices.length; i += 3) {
+        indices.size = 0;
+        for (int i = 0; i < mesh.indices.size; i += 3) {
             int a = mesh.indices.items[i] * stride;
             int b = mesh.indices.items[i + 1] * stride;
             int c = mesh.indices.items[i + 2] * stride;
             if (!coverage.intersects(points[a + 8], points[a + 9], points[b + 8], points[b + 9],
                   points[c + 8], points[c + 9])) { continue; }
-            indices[kept++] = (short) welded.add(points, a);
-            indices[kept++] = (short) welded.add(points, b);
-            indices[kept++] = (short) welded.add(points, c);
+            indices.add((short) welded.add(points, a), (short) welded.add(points, b), (short) welded.add(points, c));
         }
         mesh.clear();
-        if (kept != indices.length) { indices = Arrays.copyOf(indices, kept); }
         int metadata = GpuRoads.finish(patch.patch()) + 8;
         if ("roads/dirt".equals(material)) { metadata |= 16; }
         coats.add(new Coat(owner, patch.source().coords(), material, metadata, encoded.pixels(),
-              compact.toArray(), indices));
+              compact.toArray(), indices.toArray()));
     }
 
     record Encoded(BoardScene.Pixels pixels, GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage,
@@ -275,7 +269,7 @@ final class VulkanRoads {
                 var mask = GpuRoadMaskAtlas.encode(pixels);
                 byte[] digest = null;
                 if (retain) {
-                    var hash = GpuTextureCompression.sha256();
+                    var hash = BoardTextureCache.sha256();
                     hash.update(mask.blocks().duplicate());
                     digest = hash.digest();
                 }
@@ -320,7 +314,7 @@ final class VulkanRoads {
         byte[] digest = null;
         if (slots != null) {
             // A retained coat may move between or within pages. The geometry carries its tint separately.
-            var hash = GpuTextureCompression.sha256();
+            var hash = BoardTextureCache.sha256();
             var region = ByteBuffer.allocate(5 * Integer.BYTES);
             for (var cell : ordered) {
                 var place = cell.placement;
@@ -371,6 +365,7 @@ final class VulkanRoads {
             if (first != indices) { draws++; }
             geometry.piece(vertices, indices, draws, prior);
         }
+        if (!order.isEmpty()) { geometry.finishPieces(prior); }
     }
 
     /** Finish and consume the collected board. A board without coats needs no atlas. */

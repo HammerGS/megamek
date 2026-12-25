@@ -4,6 +4,8 @@ float bedDepth = 0.0, caustic = 0.0, waterBounce = 0.0, terrainCavity = 1.0;
 #endif
 #ifdef CRUST_PASS
 float volcanic = 0.0;
+#elif defined(MAGMA_PASS)
+float bankLighting = 0.0;
 #endif
 
 // The switch is uniform across the draw. Take derivatives before cutouts and keep the final
@@ -24,18 +26,14 @@ vec3 exposed(vec3 radiance) {
 // Sample once per receiver. The broad shadow also reaches the ground bounce and water column,
 // while geometry visibility affects only the direct lobe.
 vec3 sunlightAt(vec3 position) {
-#ifdef VK_BOARD
     return u_illumination[0].rgb * cloudTransmission(position);
-#else
-    return u_illumination[0].rgb;
-#endif
 }
 
 float contactVisibility = 1.0;
 vec3 groundReflectance = GROUND_ALBEDO;
 float skyOcclusion = 1.0;
 
-#if defined(VK_BOARD) && !defined(CRYSTAL_PASS) && (defined(ROAD_PASS) || defined(THIN_LIGHTING))
+#if !defined(CRYSTAL_PASS) && (defined(ROAD_PASS) || defined(THIN_LIGHTING))
 #define PORTAL_LIGHTING
 layout(location=8) in float portalDepth;
 float shelter = 0.0, aperture = 0.0;
@@ -97,7 +95,6 @@ vec3 shelteredSky(vec3 position, vec3 direction, vec3 ground, vec3 open) {
 }
 
 // The material's metallic share reflects the environment instead of contributing to the matte lobe.
-#ifdef VK_BOARD
 // Each lamp carries five horizontal visibility samples from the posed fixture to the terrain and buildings.
 vec3 searchlights(vec3 N, vec3 V, vec3 diffuse, vec3 f0, float rough, vec3 compensation) {
     vec3 light = vec3(0.0);
@@ -129,7 +126,6 @@ vec3 searchlights(vec3 N, vec3 V, vec3 diffuse, vec3 f0, float rough, vec3 compe
     }
     return light;
 }
-#endif
 
 // Both lobes use the same roughness after normal variance filtering. Material occlusion affects indirect light.
 #ifdef COVER_PASS
@@ -175,7 +171,7 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     // Smooth normals own the matte response, including where a submerged bank crosses the light horizon.
     // The actual triangle still sets the shadow bias and blocks reflections from its reverse side.
     float incidence = dot(face, L);
-#if defined(VK_BOARD) && !defined(COVER_PASS)
+#if !defined(COVER_PASS)
     // Thin cards have a canopy or fabric normal independent of their triangle plane.
     if (u_filters >= 2.0 && incidence > 0.0
 #ifdef THIN_LIGHTING
@@ -190,9 +186,12 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     sheen *= 1.0 - volcanic;
 #endif
 #ifdef MAGMA_PASS
-    // Only the matte cooling skin responds to the sun. Heat is added after shadowing.
-    return ambient * occlusion + directLight(sunlight, incidence) * matte;
-#else
+    // The stationary rim continues the rough bank into the melt. Only that fraction
+    // picks up the local light of its neighbours. Keep the hot interior self-lit.
+    if (bankLighting <= 0.0) return ambient * occlusion + directLight(sunlight, incidence) * matte;
+    reflection = vec3(0.0);
+    sheen = vec3(0.0);
+#endif
 #ifdef COVER_PASS
     // Light transmitted through the leaf sees the reverse normal and reverse view.
     matte = .85 * matte + .15 * diffuseReflectance(-N, L, -V, rough, f0) * diffuse;
@@ -229,7 +228,6 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     }
 #endif
     vec3 sun = directLight(sunlight, incidence);
-#ifdef VK_BOARD
     indirect += searchlights(N, V, diffuse, f0, rough, compensation);
     if (u_lightning.w > 0.0) {
         // The broad channel catches specular ridges on wet stone and metal as well as the diffuse ground.
@@ -249,7 +247,6 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
         indirect += local * diffuse * (1.0 - specular) + glint * compensation;
     }
 #endif
-#endif
 #ifdef PORTAL_LIGHTING
     // Trade direct sun for diffuse light from the aperture, leaving ambient alone deep inside.
     if (shelter > 0.0) {
@@ -268,6 +265,8 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     indirect += sunlight * diffuse * vec3(.73, .95, 1.0) * (waterBounce * occlusion);
     sun *= 1.0 + caustic;
 #endif
-    return indirect + sun * (matte + sheen);
+#ifdef MAGMA_PASS
+    indirect = mix(ambient * occlusion, indirect, bankLighting);
 #endif
+    return indirect + sun * (matte + sheen);
 }

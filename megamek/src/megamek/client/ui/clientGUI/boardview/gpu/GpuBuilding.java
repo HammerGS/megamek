@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import megamek.common.Configuration;
 import megamek.common.board.BuildingInteriors;
 
@@ -82,9 +81,8 @@ final class GpuBuilding {
     }
 
     /**
-     * Reads the kits of {@code tile}'s buildings, on the worker preparing its chunk, so that the render thread drawing them
-     * ({@link GpuAssets#building}) never waits for one: a generated kit's first build takes about a second. One that
-     * cannot load is reported where it is drawn.
+     * Load building kits on the chunk worker. The first build can take about a second,
+     * so waiting on the render thread would stall the frame. A failed load is reported when the kit is drawn.
      */
     static void readKits(BoardScene.Tile tile) {
         for (var feature : tile.features()) {
@@ -132,9 +130,8 @@ final class GpuBuilding {
     }
 
     static boolean hasJunctions(ConnectedKit.Kit kit) {
-        var nodes = kit.lods().getFirst().nodes;
-        for (int i = 0; i < nodes.size; i++) {
-            String id = nodes.get(i).id;
+        for (var node : kit.lods().getFirst().nodes) {
+            String id = node.id;
             if (id.contains("-junction-") || id.contains("-notch-") || id.endsWith("-crown")) { return true; }
         }
         return false;

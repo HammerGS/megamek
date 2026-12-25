@@ -5,7 +5,7 @@ import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
+import org.megamek.render.math.Color;
 
 /** A soft soil coat under the accepted mineral clusters, carried by the existing terrain triangles and material pass. */
 final class GpuMineralGround {

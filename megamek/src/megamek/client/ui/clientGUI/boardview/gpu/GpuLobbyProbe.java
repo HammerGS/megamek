@@ -31,9 +31,6 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
-import com.badlogic.gdx.utils.Array;
 import megamek.client.AbstractClient;
 import megamek.client.Client;
 import megamek.client.bot.AIType;
@@ -56,7 +53,6 @@ import megamek.common.options.OptionsConstants;
 import megamek.common.preference.PreferenceManager;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * A developer switch for looking at the native lobby without clicking through to it, read from the environment.
@@ -160,7 +156,7 @@ import org.lwjgl.glfw.GLFW;
  *     {@code randommap}, {@code mapsetup}, {@code loadmapsetup}, {@code camo}, {@code playersettings},
  *     {@code botconfig}, {@code addbot}, {@code customize}, {@code c3} (now the native C3 network manager, on the
  *     stage), {@code randomarmy}, {@code skills}, {@code names}, {@code loadlist}, {@code alert} and {@code settings} (Client Settings, through a click on the top
- *     bar's gear). The libGDX dialogs ({@link #NATIVE_DIALOGS}: {@code camo},
+ *     bar's gear). The native dialogs ({@link #NATIVE_DIALOGS}: {@code camo},
  *     {@code playersettings}, {@code botconfig}, {@code addbot}, {@code conditions} and {@code gameoptions}) open on
  *     the stage instead, where the probe clicks through them: a colour camo for {@code camo}, the SE start and an
  *     offset of 2 for {@code playersettings}, the COWARDLY preset, the pirate switch and the bravery slider's top for
@@ -168,7 +164,7 @@ import org.lwjgl.glfw.GLFW;
  *     {@code +targets} a force and a hex on the targets tab; two steps down the light and one down the weather for
  *     {@code conditions}; a search for double blind and its check box for {@code gameoptions}; it saves the frame
  *     buffer, presses OK, and logs what the next snapshot shows, the battlefield's conditions and notable rules
- *     among it. Since L17 {@code victory}, {@code randomarmy}, {@code skills} and {@code names} open their libGDX
+ *     among it. Since L17 {@code victory}, {@code randomarmy}, {@code skills} and {@code names} open their native
  *     views and {@code loadlist} the system's file dialog; the pages below probe those views.</li>
  *     <li>{@code lobby+victory}, {@code +randomarmy}, {@code +skills}, {@code +names}, {@code +readout},
  *     {@code +princesshelp}, {@code +maphelp} and {@code +prompt=name}, with {@code +click=name,name}: the L17 tools and prompts, see
@@ -592,11 +588,11 @@ record GpuLobbyProbe(Set<String> options, List<File> units, int bots, File shot,
         return -1;
     }
 
-    /** The dialogs {@code lobby+dialog=name} opens on the stage, the lobby's libGDX dialogs. */
+    /** The dialogs {@code lobby+dialog=name} opens on the stage, the lobby's native dialogs. */
     static final Set<String> NATIVE_DIALOGS = Set.of("camo", "playersettings", "botconfig", "addbot", "conditions",
           "gameoptions");
 
-    /** EDT: opens the libGDX dialog {@link #dialog()} names, as the lobby's control would. */
+    /** EDT: opens the native dialog {@link #dialog()} names, as the lobby's control would. */
     void openNative(GpuLobbyWindow window, ClientGUI gui) {
         for (Dialog dialog : showingDialogs()) {
             dialog.setVisible(false);
@@ -762,11 +758,8 @@ record GpuLobbyProbe(Set<String> options, List<File> units, int bots, File shot,
         later(() -> {
             boolean blocked = window.modalOpen();
             GpuHost.post(() -> {
-                boolean focused = Gdx.graphics instanceof Lwjgl3Graphics graphics
-                      && GLFW.glfwGetWindowAttrib(graphics.getWindow().getWindowHandle(), GLFW.GLFW_FOCUSED)
-                      == GLFW.GLFW_TRUE;
                 LOGGER.info("Lobby probe dialog {} closed: lobby input blocked {}, window focused {}", dialog(),
-                      blocked, focused);
+                      blocked, GpuHost.focused());
                 if (quit) {
                     SwingUtilities.invokeLater(() -> System.exit(0));
                 }
@@ -808,25 +801,12 @@ record GpuLobbyProbe(Set<String> options, List<File> units, int bots, File shot,
     }
 
     /**
-     * GPU thread: logs the native windows of this run's libGDX application and the showing Swing windows, so a probe
-     * run proves the lobby shares the one window with nothing beside it.
+     * GPU thread: reports the shared window and any showing Swing windows beside it.
      */
     static void reportWindows() {
-        String nativeWindows;
-        if (Gdx.app == null) {
-            nativeWindows = "unknown (no libGDX application)";
-        } else {
-            try {
-                java.lang.reflect.Field field = Gdx.app.getClass().getDeclaredField("windows");
-                field.setAccessible(true);
-                nativeWindows = String.valueOf(((Array<?>) field.get(Gdx.app)).size);
-            } catch (ReflectiveOperationException | RuntimeException failure) {
-                nativeWindows = "unknown (" + failure + ")";
-            }
-        }
+        boolean hosted = GpuHost.hosted();
         long gpuThreads = Thread.getAllStackTraces().keySet().stream()
               .filter(thread -> thread.getName().startsWith("MegaMek-GPU")).count();
-        String glfw = nativeWindows;
         SwingUtilities.invokeLater(() -> {
             List<String> showing = new ArrayList<>();
             for (Window window : Window.getWindows()) {
@@ -836,7 +816,7 @@ record GpuLobbyProbe(Set<String> options, List<File> units, int bots, File shot,
                     showing.add(window.getClass().getSimpleName() + " '" + title + "'");
                 }
             }
-            LOGGER.info("Lobby probe windows: libGDX windows {}, GPU threads {}, showing Swing windows {} {}", glfw,
+            LOGGER.info("Lobby probe windows: Vulkan host {}, GPU threads {}, showing Swing windows {} {}", hosted,
                   gpuThreads, showing.size(), showing);
         });
     }

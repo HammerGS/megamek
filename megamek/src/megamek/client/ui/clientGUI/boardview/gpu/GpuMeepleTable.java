@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -9,494 +9,257 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g3d.Environment;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelBatch;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Plane;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.Disposable;
-import com.badlogic.gdx.utils.ScreenUtils;
-import com.badlogic.gdx.utils.TimeUtils;
 import jakarta.annotation.Nullable;
+import megamek.client.ui.toolkit.UiScene;
+import megamek.client.ui.widgets.TextureRegion;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Plane;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector3;
 
-/**
- * Many units' meeples, each on a hex of its own, laid out on a table for screens outside a game: the board's tokens
- * ({@link GpuMeeplePreview#prepare}) on loose hexes, seen from the south and above. A piece can show faded, as a
- * ghost, and its hex can carry the selection's rim. GL thread; owns its textures, models and buffers.
- *
- * <p>The tokens build a few a frame and rise from their hexes as each is ready, so a large force never stalls a
- * frame.</p>
- */
-public final class GpuMeepleTable implements Disposable {
-    private static final float FIELD_OF_VIEW = 28;
-    /** Where the camera looks from: south of the table and above it, as the single preview does. */
-    private static final Vector3 VIEW = new Vector3(0, -1, 1.05f).nor();
-    /** How much of a hex's footprint its base takes, to leave a gap between neighbours. */
+/** A force on individual hexes. Reuses unchanged pieces and spreads new uploads over successive frames. */
+public final class GpuMeepleTable implements UiScene.Resource {
     private static final float BASE_SHARE = .92f;
-    /** How long a frame may spend building tokens, in milliseconds; at least one builds each frame. */
-    private static final long BUILD_BUDGET_MILLIS = 6;
-    /** The share of the remaining way the framing closes in a second. */
+    private static final long BUILD_BUDGET_NANOS = 6_000_000;
     private static final float FRAMING_RATE = 9;
 
-    /** A unit on the table: {@code key} names it between shows, {@code token} is what stands on hex {@code hex}. */
-    public record Piece(Object key, @Nullable GpuMeeplePreview.Token token, Coords hex) {}
+    /** The key identifies a unit between updates. A missing token leaves the hex itself visible. */
+    public record Piece(Object key, @Nullable GpuMeeplePreview.Token token, Coords hex) { }
 
-    /**
-     * A token's model, shared by every piece that shows it, and its own texture: a design coming or going repacks
-     * nothing another shows, so the rest of the table stays as it is drawn.
-     */
-    private static final class Visual {
-        GpuUnitModel model;
-        @Nullable GpuTextures<BoardScene.Pixels> textures;
-        final Vector3 scale = new Vector3();
-    }
-
-    /** A piece as drawn: its hex and, once built, its token. */
     private static final class Placed {
         Piece piece;
-        final ModelInstance base;
-        final ModelInstance selectedBase;
-        final GpuUnitShader.Shown baseShown = new GpuUnitShader.Shown();
-        @Nullable ModelInstance token;
-        @Nullable GpuUnitShader.Shown tokenShown;
+        final Matrix4 base = new Matrix4();
+        final Matrix4 pose = new Matrix4();
+        @Nullable MeepleDisplay.Visual visual;
+        long appeared;
         float opacity = 1;
         boolean selected;
+        float x;
+        float y;
 
-        Placed(Piece piece, Model base, Model selectedBase) {
-            this.piece = piece;
-            this.base = new ModelInstance(base);
-            this.selectedBase = new ModelInstance(selectedBase);
-            this.base.userData = baseShown;
-            this.selectedBase.userData = baseShown;
+        void move(Piece next) {
+            piece = next;
+            x = BoardGeometry.centerX(next.hex());
+            y = BoardGeometry.centerY(next.hex());
+            base.setToTranslation(x, y, 0).scale(BASE_SHARE, BASE_SHARE, 1);
+            if (visual != null) {
+                visual.place(pose, x, y, 0);
+            }
         }
     }
 
-    private final GpuUnitCamouflage camouflage = new GpuUnitCamouflage();
-    private final GpuEnvironmentLighting environmentLighting = new GpuEnvironmentLighting();
-    private final Model base;
-    private final Model selectedBase;
-    private final Map<GpuMeeplePreview.Token, Visual> visuals = new IdentityHashMap<>();
-    private final Map<Object, Placed> placed = new LinkedHashMap<>();
-    private final List<Placed> drawOrder = new ArrayList<>();
-    private ModelBatch batch;
-    private GpuSceneDisplay display;
-    private Environment light;
-    private FrameBuffer scene;
-    private FrameBuffer image;
-    private TextureRegion picture;
-    /** The world rectangle shown, and the one the framing eases toward; empty until framed. */
-    private final Rectangle framed = new Rectangle();
-    private final Rectangle framing = new Rectangle();
-    private boolean hasFrame;
+    private final MeepleDisplay display;
+    private final Map<GpuMeeplePreview.Token, MeepleDisplay.Visual> visuals = new IdentityHashMap<>();
+    private final ArrayDeque<Placed> waiting = new ArrayDeque<>();
+    private Map<Object, Placed> placed = new LinkedHashMap<>();
+    private final Camera camera = Camera.perspective();
+    private final Plane tabletop;
+    private final Vector3 point = new Vector3();
+    private final Rectangle framed = new Rectangle(-1, -1, 2, 2);
+    private final Rectangle framing = new Rectangle(framed);
     private long framedAt;
-    private Camera camera;
-    private int cameraWidth;
-    private int cameraHeight;
+    private boolean cameraDirty = true;
+    private boolean dirty = true;
+    private boolean rising;
 
-    /**
-     * {@code ground}: a hex's top; {@code side}: its walls; {@code rim}: the line around its top, and {@code
-     * selectedRim} that of a selected piece's hex. The hexes are unlit: they show these colours as given.
-     */
+    /** Unlit linear RGB for each hex, including a distinct rim on selected units. */
     public GpuMeepleTable(Color ground, Color side, Color rim, Color selectedRim) {
-        base = GpuMeeplePreview.hexBase(ground, side, rim);
-        selectedBase = GpuMeeplePreview.hexBase(ground, side, selectedRim);
-        GpuGlsl.offscreen(() -> display = new GpuSceneDisplay());
+        display = new MeepleDisplay(ground, side, rim, selectedRim, false);
+        tabletop = new Plane(Vector3.Z, -display.top);
     }
 
-    /** The world point at the middle of hex {@code hex}'s top, as the table lays its pieces. */
+    /** Centre of a hex's upper surface, in the same space as the framing rectangle. */
     public static Vector3 center(Coords hex) {
-        return new Vector3(BoardGeometry.centerX(hex), BoardGeometry.centerY(hex),
-              GpuMeeplePreview.BASE_LEVELS * BoardGeometry.level());
+        return BoardGeometry.center(hex, GpuMeeplePreview.BASE_LEVELS);
     }
 
-    /** A hex's width, flat to flat across its corners, in world units. */
     public static float hexWidth() {
         return BoardGeometry.width();
     }
 
-    /** A hex's height, flat side to flat side, in world units. */
     public static float hexHeight() {
         return BoardGeometry.height();
     }
 
-    /**
-     * Shows {@code pieces} from now on. A piece whose key was shown before keeps its hex and token, moving to its new
-     * place, unless its token changed; the others build and rise in. Pieces no longer shown leave at once.
-     */
+    /** New designs rise from their bases. Existing pieces keep their visibility, selection and animation. */
     public void show(List<Piece> pieces) {
         Map<Object, Placed> next = new LinkedHashMap<>();
+        Set<GpuMeeplePreview.Token> used = Collections.newSetFromMap(new IdentityHashMap<>());
+        waiting.clear();
         for (Piece piece : pieces) {
             Placed old = placed.remove(piece.key());
             if (old == null) {
-                old = new Placed(piece, base, selectedBase);
+                old = new Placed();
             } else if (old.piece.token() != piece.token()) {
-                old.token = null;
-                old.tokenShown = null;
+                old.visual = null;
             }
-            old.piece = piece;
+            old.move(piece);
+            if (piece.token() != null) {
+                used.add(piece.token());
+                if (old.visual == null) {
+                    waiting.addLast(old);
+                }
+            }
             next.put(piece.key(), old);
         }
-        placed.clear();
-        placed.putAll(next);
-        Set<GpuMeeplePreview.Token> used = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Placed piece : placed.values()) {
-            if (piece.piece.token() != null) {
-                used.add(piece.piece.token());
-            }
-        }
-        visuals.keySet().removeIf(token -> {
-            if (used.contains(token)) {
+        placed = next;
+        visuals.entrySet().removeIf(entry -> {
+            if (used.contains(entry.getKey())) {
                 return false;
             }
-            release(visuals.get(token));
+            entry.getValue().dispose();
             return true;
         });
-        for (GpuMeeplePreview.Token token : used) {
-            visuals.computeIfAbsent(token, key -> new Visual());
-        }
+        dirty = true;
     }
 
-    /** How piece {@code key} shows: {@code opacity} below 1 draws it faded, {@code selected} rims its hex. */
+    /** Controls a unit and its base together. */
     public void state(Object key, float opacity, boolean selected) {
         Placed piece = placed.get(key);
-        if (piece != null) {
-            piece.opacity = MathUtils.clamp(opacity, 0, 1);
+        opacity = Math.clamp(opacity, 0, 1);
+        if (piece != null && (piece.opacity != opacity || piece.selected != selected)) {
+            piece.opacity = opacity;
             piece.selected = selected;
+            dirty = true;
         }
     }
 
-    /**
-     * Frames the world rectangle {@code rect} (x and y on the table's plane) to fill the picture, easing to it unless
-     * {@code animate} is false or nothing was framed yet.
-     */
     public void frame(Rectangle rect, boolean animate) {
-        framing.set(rect);
-        if (!animate || !hasFrame) {
-            framed.set(rect);
-            hasFrame = true;
-        }
-        framedAt = TimeUtils.nanoTime();
-    }
-
-    /** Whether the framing is still easing, or a token still building or rising: the picture changes next frame. */
-    public boolean moving() {
-        if (hasFrame && !framed.equals(framing)) {
-            return true;
-        }
-        for (Placed piece : placed.values()) {
-            if (piece.piece.token() != null && (piece.token == null
-                  || UnitPlayback.materialized(piece.tokenShown.materializeStart) < 1)) {
-                return true;
+        if (framedAt == 0 || !framing.equals(rect) || !animate && !framed.equals(rect)) {
+            framing.set(rect.x, rect.y, rect.width, rect.height);
+            if (!animate || framedAt == 0) {
+                framed.set(rect.x, rect.y, rect.width, rect.height);
+                cameraDirty = true;
             }
+            framedAt = System.nanoTime();
         }
-        return false;
     }
 
-    /**
-     * Draws the table into a picture {@code width} by {@code height} pixels. Its background is clear and its colours
-     * are premultiplied by their coverage: draw it with {@code GL_ONE, GL_ONE_MINUS_SRC_ALPHA}. Borrowed until the
-     * next call; null until a program it draws with has linked.
-     */
-    public @Nullable TextureRegion render(int width, int height) {
+    /** The last frame that ended mid-rise must draw again even if the animation has finished since then. */
+    public boolean moving() {
+        return dirty || cameraDirty || !waiting.isEmpty() || rising || !framed.equals(framing);
+    }
+
+    /** The retained, transparent picture is borrowed until the table is changed or disposed. */
+    public TextureRegion render(int width, int height) {
         width = Math.max(1, width);
         height = Math.max(1, height);
-        if (scene == null || scene.getWidth() != width || scene.getHeight() != height) {
-            releaseBuffers();
-            scene = GpuHeatGlow.buffer(width, height, true);
-            image = GpuAtmosphere.buffer(width, height, true);
-            image.getColorBufferTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-            picture = new TextureRegion(image.getColorBufferTexture());
-            picture.flip(false, true);
+        boolean resized = !display.matches(width, height);
+        if (!resized && !moving()) {
+            return display.picture();
         }
-        if (batch == null) {
-            batch = new ModelBatch(GpuShaderManager.provider("Meeple table", GpuUnitShader::provider));
-            light = GpuMeeplePreview.lighting(environmentLighting);
+        upload();
+        if (resized || cameraDirty || !framed.equals(framing)) {
+            ease();
+            fit(camera, framed, width, height, display.top + hexWidth() * .55f, point);
+            cameraDirty = false;
         }
-        build();
-        ease();
-        camera = camera(width, height);
-        place();
-        var lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
-        int skipped = GpuShaderProvider.unlinkedDraws();
-        scene.begin();
+        rising = false;
+        display.begin(camera, width, height);
         try {
-            Gdx.gl.glDepthMask(true);
-            ScreenUtils.clear(0, 0, 0, 0, true);
-            batch.begin(GdxCamera.of(camera));
-            try {
-                // What fades hides nothing behind it, so it draws after everything whole
-                for (int pass = 0; pass < 2; pass++) {
-                    for (Placed piece : drawOrder) {
-                        if ((piece.opacity < 1) != (pass == 1) || piece.opacity <= 0) {
-                            continue;
-                        }
-                        // Unlit, so the light's sheen leaves the table as dark as it is given
-                        batch.render(piece.selected ? piece.selectedBase : piece.base);
-                        if (piece.token != null) {
-                            batch.render(piece.token, light);
-                        }
-                    }
+            // The board's masked fade writes depth only at the surviving pixels, so draw order is immaterial.
+            for (Placed piece : placed.values()) {
+                if (piece.opacity <= 0) {
+                    continue;
                 }
-            } finally {
-                batch.end();
+                display.base(piece.base, piece.selected, piece.opacity);
+                if (piece.visual != null) {
+                    float built = UnitPlayback.materialized(piece.appeared);
+                    rising |= built < 1;
+                    piece.visual.draw(piece.pose, piece.opacity, built);
+                }
             }
         } finally {
-            scene.end();
+            display.end();
         }
-        if (GpuShaderProvider.unlinkedDraws() != skipped) {
-            return null;
-        }
-        try {
-            display.render(scene, image, lighting.adaptation());
-        } finally {
-            image.end();
-        }
-        return picture;
+        dirty = false;
+        return display.picture();
     }
 
-    /**
-     * Where world point {@code world} shows in the last picture drawn, in its pixels from its bottom left; null before
-     * the first.
-     */
+    /** World position in the last picture's pixels from the bottom left, or null before the first frame. */
     public @Nullable Vector3 project(Vector3 world) {
-        if (camera == null) {
-            return null;
-        }
-        return camera.project(new Vector3(world), 0, 0, cameraWidth, cameraHeight);
+        return display.picture() == null ? null
+              : camera.project(new Vector3(world), 0, 0, camera.viewportWidth, camera.viewportHeight);
     }
 
-    /**
-     * The key of the piece whose hex is under ({@code x}, {@code y}) in the last picture drawn, in its pixels from
-     * its bottom left; null for none.
-     */
+    /** Hit the actual hex including its corners, leaving the gaps between the bases unselectable. */
     public @Nullable Object pick(float x, float y) {
-        if (camera == null) {
+        if (display.picture() == null) {
             return null;
         }
-        Ray ray = camera.pickRay(x, y, cameraWidth, cameraHeight);
-        float top = GpuMeeplePreview.BASE_LEVELS * BoardGeometry.level();
-        Vector3 hit = new Vector3();
-        if (!Intersector.intersectRayPlane(ray, new Plane(Vector3.Z, -top), hit)) {
+        var ray = camera.pickRay(x, y, camera.viewportWidth, camera.viewportHeight);
+        if (!Intersector.intersectRayPlane(ray, tabletop, point)) {
             return null;
         }
-        Object best = null;
-        float nearest = BoardGeometry.height() * .5f;
-        nearest *= nearest;
         for (Placed piece : placed.values()) {
-            Vector3 center = center(piece.piece.hex());
-            float distance = Vector3.dst2(hit.x, hit.y, 0, center.x, center.y, 0);
-            if (distance <= nearest) {
-                nearest = distance;
-                best = piece.piece.key();
+            float localX = piece.x + (point.x - piece.x) / BASE_SHARE;
+            float localY = piece.y + (point.y - piece.y) / BASE_SHARE;
+            if (piece.opacity > 0 && BoardGeometry.contains(piece.piece.hex(), localX, localY)) {
+                return piece.piece.key();
             }
         }
-        return best;
+        return null;
     }
 
-    /** Packs the tokens new to the table, then builds as many as the frame's budget allows. */
-    private void build() {
-        long start = TimeUtils.millis();
-        int index = 0;
-        for (Placed piece : placed.values()) {
-            index++;
-            GpuMeeplePreview.Token token = piece.piece.token();
-            if (token == null || piece.token != null) {
-                continue;
+    private void upload() {
+        long start = System.nanoTime();
+        while (!waiting.isEmpty()) {
+            Placed piece = waiting.removeFirst();
+            piece.visual = visuals.computeIfAbsent(piece.piece.token(), token -> display.new Visual(token));
+            piece.visual.place(piece.pose, piece.x, piece.y, 0);
+            piece.appeared = System.currentTimeMillis();
+            if (System.nanoTime() - start >= BUILD_BUDGET_NANOS) {
+                break;
             }
-            if (TimeUtils.timeSinceMillis(start) > BUILD_BUDGET_MILLIS) {
-                return;
-            }
-            Visual visual = visuals.get(token);
-            if (visual.model == null) {
-                visual.textures = new GpuTextures<>(false, true);
-                visual.textures.update(Map.of(token.pixels, token.pixels));
-                visual.model = GpuUnitModel.meeple(token.pixels, visual.textures.region(token.pixels));
-                visual.scale.set(MeepleAnimator.restScale(token.state, token.height));
-            }
-            var instance = new ModelInstance(visual.model.instance.model);
-            MeepleVisual.appearance(instance, visual.model, token.state.appearance(), -1, index, camouflage, null);
-            var shown = new GpuUnitShader.Shown();
-            instance.userData = shown;
-            piece.token = instance;
-            piece.tokenShown = shown;
-            placeToken(piece);
-            BoundingBox bounds = UnitBounds.world(instance);
-            shown.bottom = bounds.min.z;
-            shown.top = bounds.max.z;
-            shown.materializeStart = TimeUtils.millis();
         }
     }
 
-    private static void release(@Nullable Visual visual) {
-        if (visual == null) {
+    private void ease() {
+        if (framed.equals(framing)) {
             return;
         }
-        if (visual.model != null) {
-            visual.model.dispose();
-        }
-        if (visual.textures != null) {
-            visual.textures.update(Map.of());
-            visual.textures.dispose();
-        }
-    }
-
-    /** Moves the framing toward the rectangle asked for, by the time since the last frame. */
-    private void ease() {
-        long now = TimeUtils.nanoTime();
+        long now = System.nanoTime();
         float seconds = Math.min(.1f, (now - framedAt) / 1e9f);
         framedAt = now;
-        if (!hasFrame || framed.equals(framing)) {
-            return;
-        }
         float share = 1 - (float) Math.exp(-FRAMING_RATE * seconds);
         framed.x += (framing.x - framed.x) * share;
         framed.y += (framing.y - framed.y) * share;
         framed.width += (framing.width - framed.width) * share;
         framed.height += (framing.height - framed.height) * share;
-        float close = BoardGeometry.width() * .002f;
+        float close = hexWidth() * .002f;
         if (Math.abs(framing.x - framed.x) < close && Math.abs(framing.y - framed.y) < close
               && Math.abs(framing.width - framed.width) < close && Math.abs(framing.height - framed.height) < close) {
-            framed.set(framing);
+            framed.set(framing.x, framing.y, framing.width, framing.height);
         }
     }
 
-    /** Sets each piece on its hex, and orders them far to near for the faded ones to blend over what is behind. */
-    private void place() {
-        drawOrder.clear();
-        for (Placed piece : placed.values()) {
-            Vector3 center = center(piece.piece.hex());
-            piece.base.transform.setToTranslation(center.x, center.y, 0).scale(BASE_SHARE, BASE_SHARE, 1);
-            piece.selectedBase.transform.set(piece.base.transform);
-            piece.baseShown.opacity = piece.opacity;
-            if (piece.token != null) {
-                placeToken(piece);
-                piece.tokenShown.opacity = piece.opacity;
-            }
-            drawOrder.add(piece);
-        }
-        drawOrder.sort((a, b) -> Float.compare(center(b.piece.hex()).y, center(a.piece.hex()).y));
-    }
-
-    private void placeToken(Placed piece) {
-        Visual visual = visuals.get(piece.piece.token());
-        Vector3 center = center(piece.piece.hex());
-        // Facing south, toward the viewer, as the board turns a unit to face the bottom of the map
-        piece.token.transform.setToTranslation(center)
-              .rotate(Vector3.Z, -GpuMeeplePreview.FACING_VIEWER).scale(visual.scale.x, visual.scale.y, visual.scale.z);
-    }
-
-    /** A camera from the south that fits the framed rectangle, pieces standing on it included, in the picture. */
-    private Camera camera(int width, int height) {
-        cameraWidth = width;
-        cameraHeight = height;
-        var result = Camera.perspective(FIELD_OF_VIEW, width, height);
-        result.up.set(Vector3.Z);
-        Rectangle rect = hasFrame ? framed : new Rectangle(-1, -1, 2, 2);
-        float tall = GpuMeeplePreview.BASE_LEVELS * BoardGeometry.level() + BoardGeometry.width() * .55f;
-        Vector3[] corners = {
-              new Vector3(rect.x, rect.y, 0), new Vector3(rect.x + rect.width, rect.y, 0),
-              new Vector3(rect.x, rect.y + rect.height, 0), new Vector3(rect.x + rect.width, rect.y + rect.height, 0),
-              new Vector3(rect.x, rect.y + rect.height, tall),
-              new Vector3(rect.x + rect.width, rect.y + rect.height, tall),
-              new Vector3(rect.x, rect.y, tall), new Vector3(rect.x + rect.width, rect.y, tall) };
-        var target = new Vector3(rect.x + rect.width / 2, rect.y + rect.height / 2, tall * .3f);
-        float reach = Math.max(rect.width, rect.height) + BoardGeometry.width();
-        // The nearest distance at which every corner shows, then the picture centred on them
-        float near = reach * .1f;
-        float far = reach * 20;
-        float fitted = far;
-        for (int step = 0; step < 3; step++) {
-            for (int k = 0; k < 24; k++) {
-                float distance = (near + far) / 2;
-                aim(result, target, distance);
-                if (fits(result, corners, width, height)) {
-                    far = distance;
-                } else {
-                    near = distance;
-                }
-            }
-            fitted = far;
-            aim(result, target, fitted);
-            float minX = Float.MAX_VALUE;
-            float maxX = -Float.MAX_VALUE;
-            float minY = Float.MAX_VALUE;
-            float maxY = -Float.MAX_VALUE;
-            for (Vector3 corner : corners) {
-                Vector3 shown = result.project(new Vector3(corner), 0, 0, width, height);
-                minX = Math.min(minX, shown.x);
-                maxX = Math.max(maxX, shown.x);
-                minY = Math.min(minY, shown.y);
-                maxY = Math.max(maxY, shown.y);
-            }
-            // Pixels to world at the target: the view's height there over the picture's
-            float perPixel = 2 * fitted * (float) Math.tan(FIELD_OF_VIEW * .5f * MathUtils.degreesToRadians) / height;
-            float dx = ((minX + maxX) / 2 - width / 2f) * perPixel;
-            float dy = ((minY + maxY) / 2 - height / 2f) * perPixel;
-            Vector3 upOnScreen = new Vector3(result.up).nor();
-            target.add(dx, 0, 0).mulAdd(upOnScreen, dy);
-            near = fitted * .5f;
-            far = fitted * 1.5f;
-        }
-        aim(result, target, fitted);
-        return result;
-    }
-
-    private static void aim(Camera camera, Vector3 target, float distance) {
-        camera.up.set(Vector3.Z);
-        camera.position.set(target).mulAdd(VIEW, distance);
-        camera.lookAt(target);
-        camera.near = distance / 20;
-        camera.far = distance * 4;
-        camera.update();
-    }
-
-    private static boolean fits(Camera camera, Vector3[] corners, int width, int height) {
-        for (Vector3 corner : corners) {
-            Vector3 shown = camera.project(new Vector3(corner), 0, 0, width, height);
-            if (shown.x < 0 || shown.x > width || shown.y < 0 || shown.y > height) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private void releaseBuffers() {
-        if (scene != null) {
-            scene.dispose();
-            scene = null;
-        }
-        if (image != null) {
-            image.dispose();
-            image = null;
-        }
-        picture = null;
+    /** Fit the eight corners analytically using the fixed south-facing view. */
+    static void fit(Camera camera, Rectangle rect, int width, int height, float tall, Vector3 target) {
+        var view = GpuMeeplePreview.VIEW;
+        float tangent = GpuMeeplePreview.TANGENT;
+        float y = rect.height * .5f;
+        float z = tall * .5f;
+        // The nearest edge limits the width. The far upper and near lower edges limit the height.
+        float closest = z * view.z - y * view.y;
+        float halfHeight = y * view.z - z * view.y;
+        float across = closest + rect.width * .5f * height / (tangent * width);
+        float distance = Math.max(across, halfHeight / tangent);
+        // Their depths differ by twice this amount. Offset the aim so their projections straddle the centre.
+        float depth = z * view.z + y * view.y;
+        float shift = halfHeight * depth / distance;
+        target.set(rect.x + rect.width * .5f, rect.y + y + view.z * shift, z - view.y * shift);
+        GpuMeeplePreview.aim(camera, width, height, target, distance, true);
     }
 
     @Override
     public void dispose() {
-        show(List.of());
-        releaseBuffers();
-        camouflage.dispose();
-        base.dispose();
-        selectedBase.dispose();
-        if (batch != null) {
-            batch.dispose();
-        }
-        if (display != null) {
-            display.dispose();
-        }
-        environmentLighting.dispose();
+        visuals.values().forEach(MeepleDisplay.Visual::dispose);
+        visuals.clear();
+        waiting.clear();
+        placed.clear();
+        display.dispose();
     }
 }

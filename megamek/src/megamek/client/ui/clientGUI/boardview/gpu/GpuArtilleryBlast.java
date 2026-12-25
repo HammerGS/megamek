@@ -11,9 +11,6 @@ import java.util.function.Consumer;
 import java.util.function.DoubleFunction;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuExplosionEffects.Look;
 import megamek.common.ResolvedAttack;
@@ -26,6 +23,9 @@ import megamek.common.weapons.handlers.AreaEffectHelper;
 import megamek.common.weapons.handlers.DamageFalloff;
 import megamek.common.weapons.handlers.NukeStats;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /**
  * The ground blast of an artillery shell: a choreography of fire and smoke volumes, drawn by {@link GpuExplosionEffects},
@@ -396,7 +396,7 @@ final class GpuArtilleryBlast {
      */
     static float size(@Nullable ResolvedAttack.Shot profile) {
         double damage = profile == null || profile.damagePerHit() <= 0 ? REFERENCE_DAMAGE : profile.damagePerHit();
-        float scale = MathUtils.clamp((float) (damage / REFERENCE_DAMAGE), SMALLEST_SCALE, LARGEST_SCALE);
+        float scale = Math.clamp((float) (damage / REFERENCE_DAMAGE), SMALLEST_SCALE, LARGEST_SCALE);
         if (nuclearStats(profile) != null) { scale = 2.5f; }
         else if (profile != null && profile.munitions().contains("M_FAE")) { scale *= 1.3f; }
         return BoardGeometry.height() * .55f * scale;
@@ -516,7 +516,7 @@ final class GpuArtilleryBlast {
             return pieces;
         }
         int hexes = 3 * hexRadius * (hexRadius + 1);
-        int perHex = MathUtils.clamp(MAX_DEBRIS / hexes, 1, MAX_FRAGMENTS_PER_HEX);
+        int perHex = Math.clamp(MAX_DEBRIS / hexes, 1, MAX_FRAGMENTS_PER_HEX);
         Vector3 centre = BoardGeometry.center(LAYOUT_HEX, 0);
         for (int ring = 1; ring <= hexRadius; ring++) {
             for (Coords coords : LAYOUT_HEX.allAtDistance(ring)) {
@@ -622,7 +622,7 @@ final class GpuArtilleryBlast {
      * lays ({@link #minefieldDensity}), so it shows as many mines as then lie in the hex.
      */
     static int minesFor(int density) {
-        return MathUtils.clamp(Math.round(density / DENSITY_PER_MINE), FEWEST_MINES, MOST_MINES);
+        return Math.clamp(Math.round(density / DENSITY_PER_MINE), FEWEST_MINES, MOST_MINES);
     }
 
     /**
@@ -630,7 +630,7 @@ final class GpuArtilleryBlast {
      * five, then half as many again ({@link #BOMBLET_DENSITY}) so the area reads as densely covered.
      */
     static float bombletsPerHex(int damage) {
-        return MathUtils.clamp(Math.round(damage / DAMAGE_PER_BOMBLET), 2, 5) * BOMBLET_DENSITY;
+        return Math.clamp(Math.round(damage / DAMAGE_PER_BOMBLET), 2, 5) * BOMBLET_DENSITY;
     }
 
     /** Whether the shot is a cluster round, which scatters bomblets and leaves no single crater. */
@@ -789,7 +789,7 @@ final class GpuArtilleryBlast {
      */
     /**
      * Each nuclear round's blast, once, as it goes off: its attack's result and the hex it landed in, whose collapses
-     * fall with its front (GpuTerrain#strike).
+     * fall with its front.
      */
     void strikes(java.util.function.BiConsumer<megamek.common.ResolvedAttack, Coords> receiver) {
         for (Blast blast : blasts) {
@@ -832,7 +832,7 @@ final class GpuArtilleryBlast {
             float intensity = 6 * rise * (.8f * (float) Math.exp(-after / .18f) + .2f * (float) Math.exp(-after / 1.2f));
             if (intensity > brightest.intensity()) {
                 float radius = nuclearRadius(blast.nuke);
-                brightest = new Flash(intensity, MathUtils.clamp(seconds / 1.2f, 0, 1),
+                brightest = new Flash(intensity, Math.clamp(seconds / 1.2f, 0, 1),
                       blast.ground.cpy().add(0, 0, radius * .1f));
             }
         }
@@ -844,7 +844,7 @@ final class GpuArtilleryBlast {
      * from {@link #SHOCK_HEXES} hexes, less for a smaller blast, at least half of it.
      */
     static float shockSeconds(float radius) {
-        return SHOCK_SECONDS * MathUtils.clamp((float) Math.sqrt(radius / BoardGeometry.height() / SHOCK_HEXES), .5f, 1);
+        return SHOCK_SECONDS * Math.clamp((float) Math.sqrt(radius / BoardGeometry.height() / SHOCK_HEXES), .5f, 1);
     }
 
     /**
@@ -853,18 +853,18 @@ final class GpuArtilleryBlast {
      * goes like a wave, without a pause between the last buildings.
      */
     static float shockReach(float seconds, float radius) {
-        return radius * ((float) Math.sqrt(1 + 3 * MathUtils.clamp(seconds / shockSeconds(radius), 0, 1)) - 1);
+        return radius * ((float) Math.sqrt(1 + 3 * Math.clamp(seconds / shockSeconds(radius), 0, 1)) - 1);
     }
 
     /** The blast seconds at which the front reaches {@code distance} from Ground Zero: {@link #shockReach} inverted. */
     static float shockArrival(float distance, float radius) {
-        float share = MathUtils.clamp(distance / radius, 0, 1);
+        float share = Math.clamp(distance / radius, 0, 1);
         return shockSeconds(radius) * share * (2 + share) / 3;
     }
 
     /** The blast seconds the front takes per world unit at {@code distance} from Ground Zero: {@link #shockArrival}'s slope. */
     static float shockSlowness(float distance, float radius) {
-        return shockSeconds(radius) * 2 * (1 + MathUtils.clamp(distance / radius, 0, 1)) / (3 * radius);
+        return shockSeconds(radius) * 2 * (1 + Math.clamp(distance / radius, 0, 1)) / (3 * radius);
     }
 
     /**
@@ -1078,10 +1078,10 @@ final class GpuArtilleryBlast {
         // overlapping volumes cost a modest graphics chip far too much.
         float cloudRadius = hex * (radius + .6f);
         // The fuel spreads out from the target hex to the radius over the half second before it lights.
-        float spread = MathUtils.clamp(seconds / FUEL_AIR_IGNITION_SECONDS, 0, 1);
+        float spread = Math.clamp(seconds / FUEL_AIR_IGNITION_SECONDS, 0, 1);
         spread = spread * spread * (3 - 2 * spread);
         // It lingers a moment under the sheet of fire as it burns away: with one volume of each, the overlap is cheap.
-        float hazeFade = MathUtils.clamp((FUEL_AIR_IGNITION_SECONDS + FUEL_HAZE_LINGER_SECONDS - seconds)
+        float hazeFade = Math.clamp((FUEL_AIR_IGNITION_SECONDS + FUEL_HAZE_LINGER_SECONDS - seconds)
               / FUEL_HAZE_LINGER_SECONDS, 0, 1);
         if (seconds >= 0 && hazeFade > 0) {
             float hazeRadius = cloudRadius * (.12f + .88f * spread);
@@ -1103,7 +1103,7 @@ final class GpuArtilleryBlast {
         if (columnAge >= 0 && columnAge < 1) {
             // It lights with the sheet and grows as the sheet rolls into it, so the two read as one fire.
             float rise = 1 - (float) Math.exp(-columnSeconds * 1.8f);
-            float fire = MathUtils.clamp(1.15f - columnAge * 1.5f, 0, 1);
+            float fire = Math.clamp(1.15f - columnAge * 1.5f, 0, 1);
             for (int level = 0; level < 3; level++) {
                 point.set(ground).add(0, 0, hex * (.3f + .6f * level) * rise * intensity * reach);
                 explosions.downwind(point, columnSeconds * .5f);
@@ -1151,7 +1151,7 @@ final class GpuArtilleryBlast {
 
     /** How flat a volume of {@code radius} must be to stand {@code height} tall: its height as a share of its width. */
     private static float flatness(float height, float radius) {
-        return MathUtils.clamp(height / radius, .1f, 1);
+        return Math.clamp(height / radius, .1f, 1);
     }
 
     /**
@@ -1400,7 +1400,7 @@ final class GpuArtilleryBlast {
 
     /**
      * The shock front's dust, {@code puffs} around it, {@code alpha} opaque as it leaves: it slows as it spreads and thins
-     * toward the edge of the blast area (#shockReach), the ring the falls keep to (GpuTerrain#strike).
+     * toward the edge of the blast area (#shockReach), the ring the falls keep to.
      */
     private void shockRing(GpuExplosionEffects explosions, Vector3 ground, float radius, float seconds, int seed, int puffs,
           float alpha) {
@@ -1423,7 +1423,7 @@ final class GpuArtilleryBlast {
     private void explosion(GpuExplosionEffects explosions, Vector3 ground, NukeStats blast, float seconds, int seed) {
         if (seconds < 0 || seconds >= SECONDS) { return; }
         float size = BoardGeometry.height() * .55f
-              * MathUtils.clamp((float) blast.baseDamage / REFERENCE_DAMAGE, .35f, 1.6f);
+              * Math.clamp((float) blast.baseDamage / REFERENCE_DAMAGE, .35f, 1.6f);
         fireball(explosions, ground, size, seconds, seed);
         smokeColumn(explosions, ground, size, seconds, seed, 1.9f);
         float radius = nuclearRadius(blast);
@@ -1613,7 +1613,7 @@ final class GpuArtilleryBlast {
           float start) {
         float age = (seconds - start) / (SECONDS - start);
         if (age < 0 || age >= 1) { return; }
-        float fadeIn = MathUtils.clamp((seconds - start) / .6f, 0, 1);
+        float fadeIn = Math.clamp((seconds - start) / .6f, 0, 1);
         float alpha = fadeIn * fadeOut(age, .5f);
         for (int puff = 0; puff < 4; puff++) {
             float bearing = puff * 2.1f + random(seed, puff + 160);
@@ -1627,7 +1627,7 @@ final class GpuArtilleryBlast {
 
     /** 1 until {@code from}, then easing smoothly to 0 at the end of the layer's life. */
     static float fadeOut(float age, float from) {
-        float fade = MathUtils.clamp((age - from) / (1 - from), 0, 1);
+        float fade = Math.clamp((age - from) / (1 - from), 0, 1);
         return 1 - fade * fade * (3 - 2 * fade);
     }
 

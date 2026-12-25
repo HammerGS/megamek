@@ -13,9 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -30,6 +27,8 @@ import megamek.common.board.HexTile;
 import megamek.common.board.RailRoute;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 
 /** Legacy maglev decodes to route markers and separate pieces measured from its sprites; the palette keeps five entries. */
 class BoardSceneryMaglevTest {
@@ -141,7 +140,7 @@ class BoardSceneryMaglevTest {
 
         // The cars' suspension shoes wrap the route's 4 px beam down to 1.3 px (the coupler to 2.3); the platform and
         // route stand on the ground. The route has no model file: its beam is generated.
-        var beam = bounds(BoardRail.model(BoardRail.flat(RailRoute.Kind.MAGLEV, RailRoute.side(0) | RailRoute.side(3), 0)), 7);
+        var beam = bounds(BoardRail.model(BoardRail.flat(RailRoute.Kind.MAGLEV, RailRoute.side(0) | RailRoute.side(3), 0)));
         assertEquals(0, beam[0], 1e-4);
         assertEquals(4, beam[1], 1e-4);
         assertEquals(0, low(PLATFORM), 1e-4);
@@ -359,14 +358,14 @@ class BoardSceneryMaglevTest {
 
     private static float[] bounds(String asset) {
         var root = Configuration.dataDir().toPath().resolve("models/board");
-        return bounds(RigidGlb.loadLods(root.resolve(asset + ".glb").toFile(), root).getFirst(), RigidGlb.STRIDE);
+        return bounds(RigidGlb.loadLods(root.resolve(asset + ".glb").toFile(), root).getFirst());
     }
 
-    /** The lowest and highest Z of a mesh with {@code stride} floats per vertex, in model pixels. */
-    private static float[] bounds(ModelData model, int stride) {
+    /** The lowest and highest Z of a rigid mesh in model pixels. */
+    private static float[] bounds(ModelData model) {
         float low = Float.POSITIVE_INFINITY, high = Float.NEGATIVE_INFINITY;
         for (var mesh : model.meshes) {
-            for (int at = 2; at < mesh.vertices.length; at += stride) {
+            for (int at = 2; at < mesh.vertices.length; at += RigidGlb.STRIDE) {
                 low = Math.min(low, mesh.vertices[at]);
                 high = Math.max(high, mesh.vertices[at]);
             }

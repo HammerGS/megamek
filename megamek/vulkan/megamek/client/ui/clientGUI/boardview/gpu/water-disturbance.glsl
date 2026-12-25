@@ -6,8 +6,11 @@ layout(std430,set=0,binding=14) readonly buffer Contacts {
     vec4 wakeMap;
     float cutCount;
     float splashCount;
+    float multiHexMask;
     WaterCut cuts[];
 };
+
+bool largeHull(int slot) { return (int(multiHexMask) & (1 << slot)) != 0; }
 
 // Distance in impact radii includes travel from the lip to the pool. A slow
 // second oscillation breaks the symmetry of the outgoing crests along the toe.
@@ -60,7 +63,8 @@ vec3 contactWaves(sampler2DArray map, vec3 point, vec2 uv, vec2 metre, float sho
         vec2 delta = (point.xy - source.xy) / u_metre;
         vec4 flow = cuts[i].flow;
         if (hull) {
-            if (flow.w <= .001) continue;
+            // The radial approximation would create a bow around each part of a connected hull.
+            if (flow.w <= .001 || largeHull(i)) continue;
             delta -= radius;
             radius /= WATER_CUT_HALF;
         } else {

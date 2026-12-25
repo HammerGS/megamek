@@ -12,6 +12,7 @@ import java.util.List;
 import megamek.client.ui.widgets.Button.ButtonStyle;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
 
 class ButtonTest {
     private static final Color BLUE = new Color(0, 0, 1, 1);

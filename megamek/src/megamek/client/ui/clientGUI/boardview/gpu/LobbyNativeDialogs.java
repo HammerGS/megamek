@@ -52,10 +52,10 @@ import megamek.client.lobby.UnitDamageForm;
 import megamek.client.lobby.VictoryConditionsForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.settings.ClientSettingsForm;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Stage;
@@ -68,7 +68,7 @@ import megamek.common.scenario.ScenarioSummary;
 import megamek.common.units.Entity;
 
 /**
- * The single entry point of the lobby's libGDX dialogs, as {@link LobbyDialogs} is of its Swing ones: the camo chooser,
+ * The single entry point of the lobby's native dialogs, as {@link LobbyDialogs} is of its Swing ones: the camo chooser,
  * the player settings, the bot setup, the planetary conditions, the game options, the random map settings, the
  * odd-sized board warning, the victory conditions, the random army, skills and names, the unit readout and a help
  * document, the small prompts ({@link LobbyPromptViews}), a message and a confirmation. A
@@ -110,7 +110,6 @@ final class LobbyNativeDialogs {
     private LobbyNetworkInfoView networkInfoView;
     private LobbyNovaNetworkView novaNetworkView;
     private LobbyConditionsView conditionsView;
-    private GpuMaterialPalette paletteView;
     private LobbyGameOptionsView optionsView;
     private ClientSettingsView clientSettingsView;
     private LobbyRandomMapView randomMapView;
@@ -283,23 +282,6 @@ final class LobbyNativeDialogs {
         conditionsView = new LobbyConditionsView(kit, dialog, form, host, this::close);
         show(dialog);
         return conditionsView;
-    }
-
-    /**
-     * Opens the Tuning's material palette, a gallery of every board material drawn as the game draws it.
-     *
-     * @param reloadAssets the board's Reload assets, on this thread; null without a board
-     */
-    GpuMaterialPalette materialPalette(Runnable reloadAssets) {
-        UiDialog dialog = begin(Messages.getString("GpuBoard.palette.title"), GpuMaterialPalette.WIDTH, false,
-              () -> {
-                  paletteView.dispose();
-                  paletteView = null;
-              });
-        paletteView = new GpuMaterialPalette(kit, dialog, bodyWidth(dialog, GpuMaterialPalette.WIDTH), reloadAssets,
-              this::close, GpuHost.host().tasks()::execute);
-        show(dialog);
-        return paletteView;
     }
 
     /**

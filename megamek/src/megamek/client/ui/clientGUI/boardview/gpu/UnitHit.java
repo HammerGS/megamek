@@ -4,7 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.Map;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /** The last hit's direction and cause, used by detached figures and the unit's death. */
 record UnitHit(Vector3 push, float clock, UnitAttack cause) {

@@ -17,13 +17,13 @@ import java.util.function.Supplier;
 import java.util.zip.CRC32C;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Matrix4;
 import megamek.client.ui.widgets.Image;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.planetaryConditions.Light;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.planetaryConditions.Weather;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
@@ -38,7 +38,8 @@ import org.megamek.render.vulkan.VulkanTarget;
  */
 final class VulkanLifetimeCheck {
     private VulkanDevice.MemoryUsage empty;
-    private VulkanShadow near;
+    private VulkanShadow wide, near;
+    private VulkanBoardRenderer.Time time;
     private VulkanOcclusion ambient;
     private long checksum, colorDepth;
     private int completed;
@@ -104,6 +105,7 @@ final class VulkanLifetimeCheck {
                           var target = view.target();
                           try (var readback = new VulkanBuffer(gpu, target.readbackBytes(),
                                 VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                              if (level == 0) { shadowZoom(view, camera, readback); }
                               var cmd = view.commands().begin();
                               view.accept(cmd, target);
                               target.copyTo(cmd, readback.handle(), 0);
@@ -141,6 +143,28 @@ final class VulkanLifetimeCheck {
               + " conditions and leaving no allocation");
     }
 
+    /** Exercise both sides of the crop threshold regardless of viewport size and the high-shadow setting. */
+    private static void shadowZoom(VulkanBoardSession view, BoardCamera camera, VulkanBuffer readback) {
+        var shadows = view.filters().shadows();
+        float original = camera.camera.zoom;
+        float fit = view.board().camera().lightSpan() / (shadows.wide.size() * ShadowGrid.NEAR_PIXELS);
+        camera.camera.zoom = 2 * fit;
+        camera.update();
+        VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        if (shadows.near != null) { throw new AssertionError("Wide view allocated a near shadow map"); }
+        camera.camera.zoom = .5f * fit;
+        camera.update();
+        VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        var crop = shadows.near;
+        if (crop == null || crop == shadows.wide) { throw new AssertionError("Missing close-up shadow map"); }
+        camera.camera.zoom = 2 * fit;
+        camera.update();
+        VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        if (shadows.near != crop) { throw new AssertionError("Discarded the near map on zoom out"); }
+        camera.camera.zoom = original;
+        camera.update();
+    }
+
     private static VulkanLifetimeCheck measure(String filter, BoardCamera camera, Supplier<VulkanScene.Revision> prepare,
           VulkanTarget.Mode mode, int cycles) throws IOException {
         var check = new VulkanLifetimeCheck();
@@ -152,8 +176,10 @@ final class VulkanLifetimeCheck {
                       check.load = check.completed == 1 && cycles > 1;
                       return true;
                   }
-                  if (view.filters().shadows().near != null) { throw new AssertionError("Retained a near map"); }
-                  check.near = null;
+                  var shadows = view.filters().shadows();
+                  if (shadows.near != null || shadows.wide != null) { throw new AssertionError("Retained a shadow map"); }
+                  check.wide = check.near = null;
+                  check.time = null;
                   check.retired(view.gpu());
                   check.load = true;
                   return check.completed < cycles;
@@ -169,11 +195,15 @@ final class VulkanLifetimeCheck {
     }
 
     private void draw(VulkanBoardSession view) {
+        if (time != null) { view.board().resume(time); }
         var shadows = view.filters().shadows();
-        if (shadows.near == null || near != null && shadows.near != near) {
-            throw new AssertionError("Near map absent or recreated on terrain replacement");
+        if (shadows.wide == null || wide != null && shadows.wide != wide) {
+            throw new AssertionError("Board map absent or recreated on terrain replacement");
         }
-        near = shadows.near;
+        wide = shadows.wide;
+        if (shadows.near != near) {
+            throw new AssertionError("Near map created or replaced before the first frame");
+        }
         if (expectOcclusion) {
             view.board().switches(view.board().switches().with(BoardSwitch.AMBIENT_OCCLUSION, true));
             if (shadows.ambient == null || ambient != null && shadows.ambient != ambient) {
@@ -186,6 +216,7 @@ final class VulkanLifetimeCheck {
         int bytes = target.readbackBytes();
         try (var readback = new VulkanBuffer(view.gpu(), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             var frame = VulkanBoardPreview.render(view.board(), target, view.commands(), readback, 0);
+            near = shadows.near;
             var hash = new CRC32C();
             hash.update(frame.duplicate());
             long value = hash.getValue();
@@ -198,17 +229,35 @@ final class VulkanLifetimeCheck {
                 colorDepth = hash.getValue();
             }
             if (checksum != value) { throw new AssertionError("Colour, ID or depth changed after reload " + completed); }
+            var next = view.board().time();
+            if (time != null && time.ocean() != next.ocean()) {
+                throw new AssertionError("Terrain replacement restarted the ocean");
+            }
+            time = next;
         }
         System.out.printf("Installed %d: %s, peak including readback %d bytes, frame %08x, refracted %d pixels%n",
               ++completed, usage, view.gpu().peakAllocationBytes(), checksum, view.board().snapshotPixels());
+    }
+
+    private static BufferPoolMXBean directBuffers() {
+        return ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
+              .filter(pool -> pool.getName().equals("direct")).findFirst().orElseThrow();
+    }
+
+    /** Sample outside the timing loop without forcing a collection. Local memory overlaps buffers and images. */
+    static void reportMemory(VulkanDevice gpu) {
+        var memory = gpu.memoryUsage();
+        long heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
+        System.out.printf("Memory bytes heapUsed=%d direct=%d deviceLocal=%d buffers=%d images=%d peakVulkan=%d%n",
+              heap, directBuffers().getMemoryUsed(), memory.localBytes(), memory.bufferBytes(), memory.imageBytes(),
+              gpu.peakAllocationBytes());
     }
 
     private void retired(VulkanDevice gpu) throws IOException {
         var remaining = gpu.memoryUsage();
         if (empty == null) { empty = remaining; }
         // Diagnostic only. JVM collection is advisory, so report heap and direct memory separately from Vulkan.
-        var direct = ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
-              .filter(pool -> pool.getName().equals("direct")).findFirst().orElseThrow();
+        var direct = directBuffers();
         long before = direct.getMemoryUsed();
         System.gc();
         // The reference handler releases direct buffers asynchronously.

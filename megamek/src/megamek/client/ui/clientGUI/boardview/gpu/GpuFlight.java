@@ -2,8 +2,10 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.StringJoiner;
 
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
@@ -36,11 +38,12 @@ import megamek.common.weapons.TeleMissile;
  * it. {@code rolls} are the control rolls the move would make the server ask for (MovePathHandler), {@code stalls}
  * whether one of them is a stall. {@code fuel} is the fuel left and {@code fuelUsed} what the move burns, both -1
  * without fuel consumption. {@code actions} are its maneuvers, evading, landing and launching. {@code spheroid} is set
- * while it moves as a spheroid in atmosphere, which its velocity doesn't carry: nothing is owed then.
+ * while it moves as a spheroid in atmosphere. Neither it nor a vector flight owes forward hexes. {@code space}
+ * separates the projected end hex from the craft's facing.
  */
 record GpuFlight(int start, int velocity, int left, int thrust, int safe, int max, int togo, int scale, int flown,
       Turn turnLeft, Turn turnRight, List<Owed> owed, @Nullable Exit exit, List<Roll> rolls, int fuel,
-      int fuelUsed, GpuFlightActions actions, @Nullable Spheroid spheroid) {
+      int fuelUsed, GpuFlightActions actions, @Nullable Spheroid spheroid, @Nullable Space space) {
 
     /** On a ground map, the hexes a fighter flies before its first thrust turn and between turns (TW p. 241). */
     static final int GROUND_TURN_HEXES = 8;
@@ -48,6 +51,13 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
     GpuFlight {
         owed = List.copyOf(owed);
         rolls = List.copyOf(rolls);
+    }
+
+    GpuFlight(int start, int velocity, int left, int thrust, int safe, int max, int togo, int scale, int flown,
+          Turn turnLeft, Turn turnRight, List<Owed> owed, @Nullable Exit exit, List<Roll> rolls, int fuel,
+          int fuelUsed, GpuFlightActions actions, @Nullable Spheroid spheroid) {
+        this(start, velocity, left, thrust, safe, max, togo, scale, flown, turnLeft, turnRight, owed, exit, rolls, fuel,
+              fuelUsed, actions, spheroid, null);
     }
 
     /** A flight that isn't a spheroid in atmosphere. */
@@ -64,6 +74,95 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
      * altitude at the end of the move (MovePathHandler).
      */
     record Spheroid(int reach, boolean sinks) { }
+
+    /** The cost of turning one hexside after a velocity change, including directional thruster damage. */
+    record Speed(int velocity, int remaining, int leftCost, int rightCost) { }
+
+    /** A single thrust keeps its own facing even after another rotation. Several thrusts show their net effect. */
+    record VectorPlan(Coords origin, Coords unpowered, boolean offBoard, boolean placing, int thrustFacing) {
+        String thrustLabel() {
+            return thrustFacing < 0 ? Messages.getString("SpaceFlight.thrustLabel")
+                  : Messages.getString("SpaceFlight.direction", GpuHudKit.facing(thrustFacing));
+        }
+    }
+
+    /** A straight continuation for standard flight, or the actual endpoint of the consolidated vectors (SO p. 52). */
+    record Space(Coords end, boolean offBoard, @Nullable String drift, @Nullable VectorPlan plan,
+          @Nullable Coords next, boolean nextOffBoard, @Nullable Speed decelerate, @Nullable Speed accelerate) {
+        boolean vector() {
+            return drift != null;
+        }
+
+        boolean changed() {
+            return plan != null && !end.equals(plan.unpowered());
+        }
+    }
+
+    boolean vector() {
+        return space != null && space.vector();
+    }
+
+    int remaining() {
+        return Math.max(0, max - thrust);
+    }
+
+    private static @Nullable Speed speed(MovePath path, MoveStepType type) {
+        Entity entity = path.getEntity();
+        if (path.getHexesMoved() > 0 || path.getMpUsed() >= entity.getRunMPWithoutMASC()
+              || (type == MoveStepType.DEC && path.getFinalVelocity() == 0)) {
+            return null;
+        }
+        MovePath changed = path.clone().addStep(type);
+        if (changed.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+            return null;
+        }
+        MoveStep step = changed.getLastStep();
+        return new Speed(step.getVelocity(), entity.getRunMPWithoutMASC() - changed.getMpUsed(),
+              step.asfTurnCost(path.getGame(), MoveStepType.TURN_LEFT, entity),
+              step.asfTurnCost(path.getGame(), MoveStepType.TURN_RIGHT, entity));
+    }
+
+    private static Space space(MovePath path, Board board, List<Owed> owed, @Nullable Exit exit, boolean placing,
+          @Nullable int[] initial) {
+        if (initial == null) {
+            Coords end = owed.isEmpty() ? path.getFinalCoords() : owed.getLast().coords();
+            return new Space(end, exit != null, null, null, owed.isEmpty() ? null : owed.getFirst().coords(), false,
+                  speed(path, MoveStepType.DEC), speed(path, MoveStepType.ACC));
+        }
+        int[] vectors = path.getFinalVectors();
+        StringJoiner drift = new StringJoiner(" + ");
+        for (int i = 0; i < vectors.length; i++) {
+            if (vectors[i] > 0) {
+                drift.add(vectors[i] + " " + GpuHudKit.facing(i));
+            }
+        }
+        Coords origin = path.getEntity().getPosition();
+        int count = 0;
+        int facing = -1;
+        for (MoveStep step : path.getStepVector()) {
+            if (step.getType() == MoveStepType.THRUST) {
+                count++;
+                facing = step.getFacing();
+            }
+        }
+        Coords unpowered = Compute.getFinalPosition(origin, initial);
+        var plan = new VectorPlan(origin, unpowered, !board.contains(unpowered), placing, count == 1 ? facing : -1);
+        Coords end = path.getFinalCoords();
+        MovePath burn = thrust(path);
+        Coords next = burn == null ? null : burn.getFinalCoords();
+        return new Space(end, !board.contains(end), drift.length() == 0
+              ? Messages.getString("SpaceFlight.stationary") : drift.toString(), plan, next,
+              next != null && !board.contains(next), null, null);
+    }
+
+    /** Compile the real thrust step on a copy: the step owns its vectors and applies Compute.changeVectors. */
+    static @Nullable MovePath thrust(MovePath path) {
+        if (!path.getGame().useVectorMove() || path.getFinalCoords() == null) {
+            return null;
+        }
+        MovePath burn = path.clone().addStep(MoveStepType.THRUST);
+        return burn.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL ? null : burn;
+    }
 
     /** A flight without actions (tests and previews). */
     GpuFlight(int start, int velocity, int left, int thrust, int safe, int max, int togo, int scale, int flown,
@@ -85,7 +184,7 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
     /** This flight with other actions. */
     GpuFlight withActions(GpuFlightActions changed) {
         return new GpuFlight(start, velocity, left, thrust, safe, max, togo, scale, flown, turnLeft, turnRight, owed,
-              exit, rolls, fuel, fuelUsed, changed, spheroid);
+              exit, rolls, fuel, fuelUsed, changed, spheroid, space);
     }
 
     /** A map edge the flight leaves by. */
@@ -140,7 +239,7 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
         }
     }
 
-    /** Whether thrust beyond the safe is spent (+1 to every control roll). */
+    /** Spending more than safe thrust is legal up to maximum thrust. */
     boolean overThrust() {
         return thrust > safe;
     }
@@ -191,19 +290,30 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
         return new FlyOn(owed.size(), Stop.STRAIGHT);
     }
 
+    /** Vector thrust edits the six components, not the step's ordinary velocity field. */
+    static int velocity(MovePath path) {
+        return path.getGame() != null && path.getGame().useVectorMove()
+              ? Arrays.stream(path.getFinalVectors()).sum() : path.getFinalVelocity();
+    }
+
     /** The flight of {@code aero} as {@code path} plans it. */
     static GpuFlight of(IAero aero, Entity entity, MovePath path, @Nullable Board board) {
+        return of(aero, entity, path, board, false);
+    }
+
+    static GpuFlight of(IAero aero, Entity entity, MovePath path, @Nullable Board board, boolean placing) {
         Game game = entity.getGame();
         boolean ground = (board == null) || board.isGround();
         int scale = ground ? 16 : 1;
-        int velocity = path.getFinalVelocity();
+        boolean vector = game != null && game.useVectorMove();
+        int velocity = velocity(path);
         int flown = path.getHexesMoved();
         Spheroid spheroid = null;
         if ((game != null) && Compute.useSpheroidAtmosphere(game, entity)) {
             spheroid = new Spheroid(ground ? GROUND_TURN_HEXES : 1, aero.isSpheroid() && entity.isAirborne()
                   && (path.getMpUsed() == 0) && (path.getFinalNDown() == 0));
         }
-        int togo = (spheroid != null) ? 0 : Math.max(0, velocity * scale - flown);
+        int togo = (spheroid != null || vector) ? 0 : Math.max(0, velocity * scale - flown);
         boolean legal = path.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL;
         Turn turnLeft = turn(entity, path, MoveStepType.TURN_LEFT, ground);
         Turn turnRight = turn(entity, path, MoveStepType.TURN_RIGHT, ground);
@@ -224,10 +334,18 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
                 used *= 2;
             }
         }
-        int left = (spheroid != null) ? 0 : path.getFinalVelocityLeft();
-        return new GpuFlight(aero.getCurrentVelocity(), velocity, left, path.getMpUsed(), entity.getWalkMP(),
-              entity.getRunMP(), togo, scale, flown, turnLeft, turnRight, owed, exit, rolls, fuel, used,
-              GpuFlightActions.of(aero, entity, path, board), spheroid);
+        int left = (spheroid != null || vector) ? 0 : path.getFinalVelocityLeft();
+        int[] initial = vector ? entity.getVectors() : null;
+        if (vector && path.contains(MoveStepType.DEPLOY)) {
+            initial = path.getStepVector().stream().filter(step -> step.getType() == MoveStepType.DEPLOY)
+                  .findFirst().orElseThrow().getVectors();
+        }
+        Space space = board != null && board.isSpace() && path.getFinalCoords() != null
+              ? space(path, board, owed, exit, placing, initial) : null;
+        int start = initial == null ? aero.getCurrentVelocity() : Arrays.stream(initial).sum();
+        return new GpuFlight(start, velocity, left, path.getMpUsed(), entity.getWalkMP(),
+              entity.getRunMPWithoutMASC(), togo, scale, flown, turnLeft, turnRight, owed, exit, rolls, fuel, used,
+              GpuFlightActions.of(aero, entity, path, board), spheroid, space);
     }
 
     /**
@@ -236,7 +354,7 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
      * the map.
      */
     static @Nullable MovePath flownOn(MovePath path, int hexes) {
-        if ((hexes <= 0) || (path.getFinalCoords() == null) || (path.getFinalVelocityLeft() <= 0)
+        if ((hexes <= 0) || path.getGame().useVectorMove() || (path.getFinalCoords() == null) || (path.getFinalVelocityLeft() <= 0)
               || (path.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) || path.nextForwardStepOffBoard()) {
             return null;
         }
@@ -282,9 +400,12 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
             return Mark.FREE;
         }
         Entity entity = path.getEntity();
-        if (step.canAeroTurn(path.getGame())
-              && step.getMpUsed() + step.asfTurnCost(path.getGame(), MoveStepType.TURN_LEFT, entity)
-              <= entity.getRunMP()) {
+        if (!step.canAeroTurn(path.getGame())) {
+            return Mark.NONE;
+        }
+        int cost = Math.min(step.asfTurnCost(path.getGame(), MoveStepType.TURN_LEFT, entity),
+              step.asfTurnCost(path.getGame(), MoveStepType.TURN_RIGHT, entity));
+        if (step.getMpUsed() + cost <= entity.getRunMPWithoutMASC()) {
             return Mark.THRUST;
         }
         return Mark.NONE;
@@ -317,6 +438,16 @@ record GpuFlight(int start, int velocity, int left, int thrust, int safe, int ma
         if ((end != null) && end.getMovementType(false) == EntityMovementType.MOVE_ILLEGAL) {
             why = Messages.getString("GpuBoard.hud.flight.turn.illegal");
             brief = Messages.getString("GpuBoard.hud.flight.turn.briefNo");
+        } else if (entity.isSpaceborne()) {
+            boolean first = !game.useVectorMove() && path.getFinalVelocity() > 0 && path.getHexesMoved() == 0;
+            int remaining = Math.max(0, entity.getRunMPWithoutMASC() - path.getMpUsed());
+            if (cost > remaining) {
+                why = Messages.getString("GpuBoard.hud.flight.turn.thrust", cost, remaining);
+                brief = Messages.getString("SpaceFlight.needs", cost);
+            } else {
+                why = Messages.getString(first ? "SpaceFlight.first" : "GpuBoard.hud.flight.turn.other");
+                brief = Messages.getString(first ? "SpaceFlight.firstBrief" : "GpuBoard.hud.flight.turn.briefNo");
+            }
         } else if ((end == null) || !end.canAeroTurn(game)) {
             int distance = (end == null) ? entity.delta_distance : end.getDistance();
             int straight = (end == null) ? ((IAero) entity).getStraightMoves() : end.getNStraight();

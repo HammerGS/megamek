@@ -11,10 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.EarClippingTriangulator;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.ShortArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Triangulation;
+import org.megamek.render.math.Vector3;
 
 /** The floor slabs within a building's outline, shared by the renderers and picking. */
 final class GpuBuildingInterior {
@@ -464,10 +463,10 @@ final class GpuBuildingInterior {
         List<Vector3> result = new ArrayList<>();
         for (FloatArray ring : rings) {
             enclosed += Math.abs(area(ring));
-            ShortArray indices = new EarClippingTriangulator().computeTriangles(ring.items, 0, ring.size);
-            for (int i = 0; i < indices.size; i += 3) {
-                Vector3 a = corner(ring, indices.get(i)), b = corner(ring, indices.get(i + 1));
-                Vector3 c = corner(ring, indices.get(i + 2));
+            int[] indices = Triangulation.polygon(ring.items, ring.size);
+            for (int i = 0; i < indices.length; i += 3) {
+                Vector3 a = corner(ring, indices[i]), b = corner(ring, indices[i + 1]);
+                Vector3 c = corner(ring, indices[i + 2]);
                 double area = signedArea(a, b, c);
                 covered += Math.abs(area);
                 boolean flip = area < 0 != wound < 0;

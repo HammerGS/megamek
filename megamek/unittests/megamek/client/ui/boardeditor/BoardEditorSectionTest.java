@@ -263,8 +263,8 @@ class BoardEditorSectionTest {
             session.board().setHex(at, hex);
         }
         var green = BoardDecoration.Colours.of("#2e5233");
-        var truss = HexAppearance.built(true, true, BoardDecoration.Colours.NONE);
-        var greenTruss = HexAppearance.built(true, true, green);
+        var truss = HexAppearance.TRUSS_PILLARS;
+        var greenTruss = HexAppearance.withColours(truss, green);
         select(middle);
         send(Action.BRIDGE_COLOUR, "", "#2e5233");
         assertEquals("Choose the truss design first.", session.snapshot().message(), "A standard deck has no colour");
@@ -284,7 +284,7 @@ class BoardEditorSectionTest {
         send(Action.BRIDGE_DESIGN, "", "truss");
         send(Action.BRIDGE_COLOUR, "", "#2e5233");
         send(Action.PILLARS, "", "false");
-        var greenDeck = HexAppearance.built(true, false, green);
+        var greenDeck = HexAppearance.withColours(HexAppearance.TRUSS, green);
         assertEquals(List.of(greenDeck, greenDeck, greenDeck), types(north, middle, south), "Pillars keep the truss and colour");
         send(Action.BRIDGE_TYPE, "", "built");
         assertEquals(List.of(greenDeck, greenDeck, greenDeck), types(north, middle, south), "Built keeps the truss");
@@ -311,6 +311,34 @@ class BoardEditorSectionTest {
               "The span action changes the connected bridge, not the separate new bridge");
         send(Action.BRIDGE_DESIGN, "", "truss");
         assertEquals("Make the bridge built first.", session.snapshot().message());
+    }
+
+    @Test void aMilitarySpanKeepsItsDesignUntilAnotherIsChosen() {
+        // As a game leaves it: a permanent bridge whose middle units rebuilt.
+        Coords north = new Coords(1, 1), middle = new Coords(1, 2), south = new Coords(1, 3);
+        for (Coords at : List.of(north, middle, south)) {
+            Hex hex = new Hex(0, "bridge:1:9;bridge_cf:40;bridge_elev:2", "");
+            hex.setAppearance(java.util.Map.of("bridge", at.equals(middle) ? HexAppearance.MILITARY : HexAppearance.BUILT_BRIDGE));
+            session.board().setHex(at, hex);
+        }
+        select(north);
+        send(Action.PILLARS, "", "true");
+        assertEquals(List.of(HexAppearance.PILLARS, HexAppearance.MILITARY_PILLARS, HexAppearance.PILLARS), types(north, middle, south));
+        send(Action.BRIDGE_TYPE, "", "built");
+        assertEquals(List.of(HexAppearance.PILLARS, HexAppearance.MILITARY_PILLARS, HexAppearance.PILLARS), types(north, middle, south));
+        send(Action.BRIDGE_DESIGN, "", "military");
+        assertEquals(java.util.Collections.nCopies(3, HexAppearance.MILITARY_PILLARS), types(north, middle, south), "The whole span keeps its piers");
+        send(Action.PILLARS, "", "false");
+        assertEquals(java.util.Collections.nCopies(3, HexAppearance.MILITARY), types(north, middle, south));
+        send(Action.BRIDGE_DESIGN, "", "standard");
+        assertEquals(java.util.Collections.nCopies(3, HexAppearance.BUILT_BRIDGE), types(north, middle, south));
+        send(Action.BRIDGE_DESIGN, "", "wooden");
+        assertEquals("Choose standard, truss or military.", session.snapshot().message());
+        send(Action.CHOOSE_BRUSH, "bridge", "bridge/military");
+        session.pointer(middle, 0, 0, false, null, false, "bridge");
+        session.finishStroke();
+        assertEquals(List.of(HexAppearance.BUILT_BRIDGE, HexAppearance.MILITARY, HexAppearance.BUILT_BRIDGE), types(north, middle, south),
+              "The Military bridge card changes only the hex it paints");
     }
 
     @Test void structureTopsAndCanopyMoveTheirHex() {

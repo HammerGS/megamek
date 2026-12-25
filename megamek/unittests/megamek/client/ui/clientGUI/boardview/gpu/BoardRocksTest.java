@@ -15,8 +15,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
@@ -25,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** The rock kit: closed library solids, rim formations scaled by drop, fallen rock below, anchors kept clear. */
 class BoardRocksTest {
@@ -105,10 +105,9 @@ class BoardRocksTest {
     @ParameterizedTest
     @EnumSource(TerrainLod.class)
     void libraryRocksAreClosedOutwardSolids(TerrainLod detail) {
-        // Plants have open branches and explicit leaf backs, rather than closed rock volumes. Kinds: blocks, boulders
-        // and the bedrock outcrops of zero-gravity rough.
-        for (int kind = 0; kind < 3; kind++) {
-            int count = kind == 0 ? BoardRocks.BLOCKS : kind == 1 ? BoardRocks.BOULDERS : BoardRocks.OUTCROPS;
+        // Blocks, boulders, bedrock outcrops and water-worn boulders.
+        for (int kind = 0; kind < 4; kind++) {
+            int count = kind == 0 ? BoardRocks.BLOCKS : kind == 2 ? BoardRocks.OUTCROPS : BoardRocks.BOULDERS;
             for (int variant = 0; variant < count; variant++) {
                 BoardShape rock = shape(kind, variant, detail);
                 checkSharedCorners(rock);
@@ -133,7 +132,16 @@ class BoardRocksTest {
                                 + ": each directed edge meets its reverse exactly once");
                 }
                 assertTrue(volume > .02, "Faces wind outward and enclose a real volume");
-                assertTrue(triangles <= 120, "A rock keeps a small triangle budget");
+                if (kind == 3 && detail == TerrainLod.FULL) {
+                    var source = BoardRocks.rock(false, variant);
+                    assertEquals(4 * source.polygons().size(), triangles, "One subdivision at close range");
+                    assertEquals(source.height(), rock.height(), 1e-5f);
+                    float radius = rock.solid().radius(1, 1);
+                    float original = source.solid().radius(1, 1);
+                    assertTrue(radius <= original + 1e-5f && radius > .9f * original, "Keep the obstacle footprint");
+                } else {
+                    assertTrue(triangles <= 120, "A rock keeps a small triangle budget");
+                }
                 assertTrue(rock.height() > .2f && rock.height() < 1.2f);
                 if (detail != TerrainLod.FULL) {
                     int fullTriangles = shape(kind, variant, TerrainLod.FULL).polygons().stream()
@@ -247,6 +255,7 @@ class BoardRocksTest {
     }
 
     private static BoardShape shape(int kind, int variant, TerrainLod detail) {
+        if (kind == 3) { return BoardRocks.riverRock(variant, detail, BoardRelief.metres(3)); }
         return kind == 2 ? BoardRocks.outcrop(variant, detail) : BoardRocks.rock(kind == 0, variant, detail);
     }
 

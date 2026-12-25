@@ -12,11 +12,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** The Damage overlay uses the same presented unit, sight and draped hexes as the board. */
 final class GpuBoardReach {
@@ -43,11 +43,14 @@ final class GpuBoardReach {
     private static final Color DAMAGE_HIGH = new Color(1, .2f, .16f, 1);
     private static final float DAMAGE_TINT_MIN = .14f;
     private static final float DAMAGE_TINT_MAX = .58f;
+    private static final Color BLAST = Color.valueOf("EC9189");
+    private static final float[] BLAST_TINT = { .55f, .32f, .19f, .10f };
 
     private final BoardSurface.Cache surfaces;
     private final Map<Coords, Vector3[]> fills = new HashMap<>();
     private BoardScene scene;
     private Reach reach;
+    private List<GpuUnitConditions.Blast> blasts = List.of();
     private int revision = -1;
     private Map<Coords, Integer> damageNumbers = Map.of();
 
@@ -66,22 +69,54 @@ final class GpuBoardReach {
         }
         scene = next;
         Reach value = reach(scene, frame.status(), state, hovered);
-        if (Objects.equals(reach, value) && (!changed || value == null)) { return false; }
+        List<GpuUnitConditions.Blast> shown = scene == null ? List.of()
+              : GpuUnitConditions.shown(state.presentedUnits(),
+                    new HashSet<>(List.of(hovered, state.focus(), state.inspected)))
+                    .stream().filter(blast -> blast.boardId() == scene.boardId()).toList();
+        if (Objects.equals(reach, value) && blasts.equals(shown) && (!changed || !visible())) { return false; }
         reach = value;
+        blasts = shown;
         damageNumbers = Map.of();
         return true;
     }
 
     void invalidate() { revision = -1; }
 
-    boolean visible() { return reach != null; }
+    boolean visible() { return reach != null || !blasts.isEmpty(); }
 
     void draw(Triangle sink) {
-        if (reach.damage().isEmpty()) { reachBands(sink); }
-        else { reachDamage(sink); }
+        Map<Coords, Integer> numbers = new HashMap<>();
+        for (var blast : blasts) {
+            drawBlast(sink, blast, numbers);
+        }
+        if (reach != null) {
+            if (reach.damage().isEmpty()) { reachBands(sink); }
+            else { reachDamage(sink, numbers); }
+        }
+        damageNumbers = Map.copyOf(numbers);
     }
 
     Map<Coords, Integer> damageNumbers() { return damageNumbers; }
+
+    /** Label each ring south of the unit, clear of its plate. Overlapping damage labels show the greater value. */
+    private void drawBlast(Triangle sink, GpuUnitConditions.Blast blast, Map<Coords, Integer> numbers) {
+        int radius = Math.min(blast.damage().size(), BLAST_TINT.length) - 1;
+        Set<Coords> reached = within(blast.at(), radius);
+        reached.removeIf(coords -> blast.damageAt(coords, scene.boardId()) <= 0);
+        for (Coords coords : reached) {
+            Vector3[] fill = fill(coords);
+            if (fill != null) {
+                int distance = blast.at().distance(coords);
+                sink.fan(fill, alpha(BLAST, BLAST_TINT[distance]));
+                if (distance > 0 && coords.equals(blast.at().translated(3, distance))) {
+                    numbers.merge(coords, blast.damage().get(distance), Math::max);
+                }
+            }
+        }
+        if (!reached.isEmpty()) {
+            outline(scene, surfaces, sink, reached, .09f, false, alpha(BLAST, 1));
+        }
+    }
 
     /**
      * Weapon reach on the board, only with the Damage overlay on: the enemy under the pointer's damage;
@@ -161,7 +196,7 @@ final class GpuBoardReach {
      * unit's expected damage at its distance against the most it deals anywhere; a hex it would not see stays clear.
      * The farthest reach has its border.
      */
-    private void reachDamage(Triangle sink) {
+    private void reachDamage(Triangle sink, Map<Coords, Integer> numbers) {
         List<Float> curve = reach.damage();
         float peak = 0;
         for (float value : curve) {
@@ -171,7 +206,6 @@ final class GpuBoardReach {
             return;
         }
         Set<Coords> reached = new HashSet<>();
-        Map<Coords, Integer> numbers = new HashMap<>();
         Color tint = new Color();
         for (Coords coords : within(reach.from(), curve.size() - 1)) {
             int distance = reach.from().distance(coords);
@@ -185,7 +219,7 @@ final class GpuBoardReach {
             }
             Vector3[] fill = fill(coords);
             if (fill != null) {
-                numbers.put(coords, Math.round(value));
+                numbers.merge(coords, Math.round(value), Math::max);
                 // Squared, so the falloff from the peak reads: most loadouts stay near it over the short ranges.
                 float share = (value / peak) * (value / peak);
                 tint.set(DAMAGE_LOW).lerp(DAMAGE_HIGH, share);
@@ -196,7 +230,6 @@ final class GpuBoardReach {
         if (!reached.isEmpty()) {
             outline(scene, surfaces, sink, reached, .09f, true, alpha(DAMAGE_HIGH, 1));
         }
-        damageNumbers = Map.copyOf(numbers);
     }
 
     /** Whether a line of sight reaches {@code coords}: always without a computed one ({@code sight} null). */

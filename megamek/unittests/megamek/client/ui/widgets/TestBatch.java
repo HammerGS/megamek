@@ -1,8 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import java.nio.FloatBuffer;
 import java.util.IdentityHashMap;
 import java.util.Map;
+
+import org.megamek.render.math.Color;
 
 /** A batch that draws nothing: it keeps the tint and transforms a stage sets and counts the quads of each page. */
 public final class TestBatch implements Batch {
@@ -23,8 +26,8 @@ public final class TestBatch implements Batch {
 
     @Override public void begin() { }
     @Override public void end() { }
-    @Override public int width() { return window.pixelWidth(); }
-    @Override public int height() { return window.pixelHeight(); }
+    @Override public int width() { return window.width(); }
+    @Override public int height() { return window.height(); }
     @Override public Color getColor() { return tint; }
     @Override public void setColor(Color color) { tint.set(color); }
     @Override public void setColor(float r, float g, float b, float a) { tint.set(r, g, b, a); }
@@ -34,6 +37,7 @@ public final class TestBatch implements Batch {
     @Override public void setProjection(Affine value) { projection.set(value); }
     @Override public Affine getTransform() { return transform; }
     @Override public void setTransform(Affine value) { transform.set(value); }
+    @Override public void additive(boolean enabled) { }
     @Override public void clip(int x, int y, int width, int height) { }
     @Override public void unclip() { }
 
@@ -58,6 +62,11 @@ public final class TestBatch implements Batch {
           float scaleX, float scaleY, float rotation, int sourceX, int sourceY, int sourceWidth, int sourceHeight,
           boolean flipX, boolean flipY) {
         quads.merge(texture, 1, Integer::sum);
+    }
+
+    @Override
+    public void drawSignal(TextureRegion region, float x, float y, float width, float height, FloatBuffer reception) {
+        draw(region, x, y, width, height);
     }
 
     @Override

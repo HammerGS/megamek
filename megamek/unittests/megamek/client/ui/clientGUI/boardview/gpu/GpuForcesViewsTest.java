@@ -4,8 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.Side.ALLY;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudFixtures.ATLAS;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudFixtures.CONTACT;
-import static megamek.client.ui.gdx.UiTestStage.shown;
-import static megamek.client.ui.gdx.UiTestStage.texts;
+import static megamek.client.ui.toolkit.UiTestStage.shown;
+import static megamek.client.ui.toolkit.UiTestStage.texts;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -41,8 +41,9 @@ import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
 import megamek.client.ui.clientGUI.unitDisplay.HeatEffects;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiTestStage;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
@@ -53,11 +54,11 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.game.BotStatus;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Vector2;
 
 /**
  * The battle HUD's views of the forces and its centred dialogs as a player uses them: the forces list with its rail,
@@ -189,6 +190,27 @@ class GpuForcesViewsTest {
     }
 
     // ------------------------------------------------------------------ the forces list
+
+    @Test
+    void aSecondConditionLeavesRoomForTheSelfDestructTiming() {
+        GpuHudTestStage.run(hud -> {
+            Forces forces = new Forces(hud);
+            forces.show(hud, frame(MOCK));
+            String row = "forces-unit-" + ATLAS;
+            float plain = forces.find(row).getHeight();
+            int round = MOCK.round() + 1;
+            var armed = new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SELF_DESTRUCT, true, round, 5, 83,
+                  GpuUnitConditions.blast(300), false);
+            var shutdown = new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SHUTDOWN, round);
+            forces.show(hud, frame(units(unit -> unit.id() != ATLAS ? unit
+                  : GpuHudFixtures.with(unit, Map.of("conditions", List.of(armed, shutdown))))));
+            List<String> labels = texts(forces.find(row));
+            assertTrue(labels.contains(UiTheme.upper(Messages.getString("GpuBoard.hud.cond.selfDestruct"))));
+            assertFalse(labels.contains(UiTheme.upper(Messages.getString("GpuBoard.hud.cond.shutDown"))));
+            assertTrue(labels.contains(Messages.getString("GpuBoard.hud.cond.explodes", round, 83)));
+            assertEquals(plain + GpuUnitConditions.Line.HEIGHT, forces.find(row).getHeight(), 1);
+        });
+    }
 
     @Test
     void forcesRowsSelectAndOpenTheUnitMenuAndNextPendingRunsThePhasesNextUnitCommand() {
@@ -645,6 +667,10 @@ class GpuForcesViewsTest {
                 assertFalse(menu.back(), "the first page has no way back; Esc closes the menu");
                 hud.click(root.findActor("GpuBoard.hud.menu.game"));
                 show.run();
+                assertFalse(root.findActor("resume").ascendantsVisible(), "compact width uses one panel");
+                assertTrue(((UiButton) root.findActor("GpuBoard.hud.menu.reinforce")).isDisabled());
+                assertTrue(((UiButton) root.findActor(ClientGUI.BOARD_SAVE_AS)).getText().toString()
+                      .equalsIgnoreCase(Messages.getString("GpuBoard.hud.menu.saveBoard")));
                 hud.click(root.findActor(GpuGameMenu.BACK));
                 show.run();
                 assertEquals(first, named(root.findActor("game-menu"), ""));

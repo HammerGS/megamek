@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -14,13 +14,12 @@ import java.util.Set;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.AimChoice;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.AimTarget;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.WeaponRow;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiModal;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiModal;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
@@ -30,6 +29,7 @@ import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.compute.Compute;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /**
  * The aimed shot dialog (H36, R4): a modal over the board for one weapon of the acting unit and the unit it aims at

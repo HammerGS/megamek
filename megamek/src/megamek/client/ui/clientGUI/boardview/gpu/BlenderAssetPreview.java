@@ -9,7 +9,7 @@ import java.util.Map;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** File-based authoring bridge. Uses the runtime loaders and assembly rules without starting a game or OpenGL. */
+/** File-based authoring bridge. Uses the runtime loaders and assembly rules without starting a game or a renderer. */
 public final class BlenderAssetPreview {
     private BlenderAssetPreview() { }
 
@@ -58,7 +58,7 @@ public final class BlenderAssetPreview {
             throw new IllegalArgumentException("Expected KIT or RIGID preview");
         }
         return Map.of("ok", true, "instances", instances, "lod", MeshLod.level(data.id),
-              "summary", description + "; LOD " + MeshLod.level(data.id) + "; " + data.materials.size + " materials; "
+              "summary", description + "; LOD " + MeshLod.level(data.id) + "; " + data.materials.size() + " materials; "
                     + ground.cut().size() + " cut triangles; " + ground.stands().size() + " stand/vehicle/hide markers");
     }
 }

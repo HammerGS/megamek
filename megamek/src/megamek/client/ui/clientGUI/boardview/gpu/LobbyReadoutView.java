@@ -11,10 +11,11 @@ import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.entityreadout.EntityReadout;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTabs;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiTabs;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
@@ -160,7 +161,7 @@ final class LobbyReadoutView {
         line.setText(dossier.line());
         TextureRegionDrawable drawable = null;
         if (dossier.sprite() != null) {
-            Texture texture = GpuStartScreen.texture(dossier.sprite(), true);
+            Texture texture = UiPixels.rgba(dossier.sprite(), Texture.Filter.MIPMAP);
             textures.add(texture);
             drawable = new TextureRegionDrawable(texture);
         }
@@ -218,7 +219,7 @@ final class LobbyReadoutView {
             return null;
         }
         return cards.computeIfAbsent(dossier, each -> {
-            Texture texture = GpuStartScreen.texture(each.card(), true);
+            Texture texture = UiPixels.rgba(each.card(), Texture.Filter.MIPMAP);
             return texture;
         });
     }

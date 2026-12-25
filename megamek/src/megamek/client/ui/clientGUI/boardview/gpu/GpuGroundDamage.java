@@ -19,26 +19,18 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.GL30;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.TextureArray;
-import com.badlogic.gdx.graphics.TextureArrayData;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.BufferUtils;
-import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.weapons.handlers.AreaEffectHelper;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Cosmetic ground history on the render thread. Neither marks nor their texture change the board or game rules. */
-final class GpuGroundDamage implements Disposable {
+final class GpuGroundDamage {
     private static final MMLogger LOGGER = MMLogger.create(GpuGroundDamage.class);
     static final boolean COMBAT_SCARS = true;
     static final int TILE_SIZE = 256;
@@ -170,7 +162,7 @@ final class GpuGroundDamage implements Disposable {
             if (fuelAir()) {
                 // A fuel-air round chars its target hex black and its outer rings lighter, as its damage falls.
                 double damage = Math.max(0, shot.damagePerHit());
-                return MathUtils.clamp(.4f + .6f * (float) damage / FUEL_AIR_DARKEST_DAMAGE, .4f, 1);
+                return Math.clamp(.4f + .6f * (float) damage / FUEL_AIR_DARKEST_DAMAGE, .4f, 1);
             }
             // A readable burn, lighter than an opaque crater; damage changes the footprint only.
             return burn() ? .65f : 1;
@@ -196,15 +188,12 @@ final class GpuGroundDamage implements Disposable {
     private BoardScene groundScene;
     private final Map<Integer, Tile> tiles = new HashMap<>();
     private final List<ByteBuffer> directory = new ArrayList<>();
-    private final List<ByteBuffer> mipScratch = new ArrayList<>();
     private final Set<Tile> dirty = new HashSet<>();
     private final BitSet dirtyDirectory = new BitSet();
-    private TextureArray texture;
     private int boardId, columns, rows;
     private float worldWidth, worldHeight;
-    private int tileColumns, tileRows, capacity, maxLayers;
+    private int tileColumns, tileRows, maxLayers;
     private float tileWorldSize;
-    private boolean cpuOnly;
     private int marks;
     private boolean scorched;
     /** Hexes an area round's blast reached ({@link #blast}); cleared with the marks themselves. */
@@ -233,13 +222,12 @@ final class GpuGroundDamage implements Disposable {
         @Override public int hashCode() { return 31 * layer + System.identityHashCode(pixels); }
     }
 
-    TextureArray texture() { return texture; }
     float tileWorldSize() { return tileWorldSize; }
     int tileColumns() { return tileColumns; }
     int tileRows() { return tileRows; }
     int tileCount() { return tiles.size(); }
     int directoryLayers() { return directory.size(); }
-    int layers() { return directory.size() + tiles.size(); }
+    private int layers() { return directory.size() + tiles.size(); }
     int dirtyLayers() { return dirtyDirectory.cardinality() + dirty.size(); }
 
     /** Grow geometrically and account for waiting marks only when a larger array is needed. */
@@ -252,26 +240,8 @@ final class GpuGroundDamage implements Disposable {
     static final String SHADER_DEFINES = "#define GROUND_DAMAGE_TILE " + TILE_SIZE
           + ".0\n#define GROUND_DAMAGE_INNER " + TILE_INTERIOR + ".0\n#define GROUND_DAMAGE_BORDER " + TILE_BORDER + ".0\n";
 
-    static String shaderSource() { return SHADER_DEFINES + GpuShaderSource.read("terrain-damage-mask.glsl"); }
-
-    /** Even a disabled array sampler needs a binding distinct from the shader's 2D samplers. */
-    TextureArray binding() {
-        if (texture == null) {
-            // A draw asks for it with its other arrays already on their units, and libGDX ends a load with the active
-            // unit's array unbound: that unit keeps the array the draw put there.
-            int bound = org.lwjgl.opengl.GL11C.glGetInteger(GL30.GL_TEXTURE_BINDING_2D_ARRAY);
-            texture = new TextureArray(new TileData(1));
-            capacity = 1;
-            Gdx.gl.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, bound);
-        }
-        return texture;
-    }
     float width() { return worldWidth; }
-    float height() { return worldHeight; }
     int marks() { return marks; }
-
-    /** Whether a nuclear blast has scorched this board: Ground Zero's heat ({@link #scorchHeat}) is its own. */
-    boolean scorched() { return scorched; }
 
     /** Whether any scorch shows: a nuclear blast's or a hex's authored one ({@link HexAppearance#scorch}). */
     boolean scorchShown() { return scorched || authoredAny; }
@@ -363,16 +333,9 @@ final class GpuGroundDamage implements Disposable {
     }
 
     /**
-     * Decorative objects, paint and vegetation belong to their hex. Only an area effect clears them: authored scorch
-     * on the hex or beside it, an area round's blast over it (artillery, fuel-air), or a nuclear or orbital blast whose
-     * directory texel's bilinear footprint touches it. A direct-fire scar (a laser gouge, a missed autocannon round)
-     * marks the ground and leaves the hex's dressing alone. This reads the existing mask only when the scene or scorch
-     * changes; it neither advances the displayed authored mask nor changes gameplay vegetation.
+     * An area round clears the hexes inside its blast. A nuclear or orbital blast clears hexes touched by the
+     * directory texel's bilinear footprint. Direct-fire marks leave the hex's dressing in place.
      */
-    boolean scorched(BoardScene scene, BoardScene.Tile tile) {
-        return authoredScorch(scene, tile) || blasted(scene, tile);
-    }
-
     private boolean blasted(BoardScene scene, BoardScene.Tile tile) {
         if (boardId != scene.boardId() || columns != scene.width() || rows != scene.height()) { return false; }
         if (blastedHexes.contains(tile.coords())) { return true; }
@@ -425,18 +388,24 @@ final class GpuGroundDamage implements Disposable {
         int firstY = Math.max(0, (int) Math.floor((centreY - radius) / tileWorldSize));
         int lastY = Math.min(tileRows - 1, (int) Math.floor((centreY + radius) / tileWorldSize));
         int pageSize = TILE_SIZE * TILE_SIZE;
+        int lastDirty = -1;
         for (int y = firstY; y <= lastY; y++) {
+            float dy = (y + .5f) * tileWorldSize - centreY;
             for (int x = firstX; x <= lastX; x++) {
-                float distance = Vector2.len((x + .5f) * tileWorldSize - centreX, (y + .5f) * tileWorldSize - centreY);
+                float distance = Vector2.len((x + .5f) * tileWorldSize - centreX, dy);
                 if (distance >= radius) { continue; }
                 int value = Math.round((distance <= blast.crater() ? 1 : 1 - distance / radius) * 255);
                 int key = y * tileColumns + x;
-                var page = directory.get(key / pageSize);
-                int address = key % pageSize;
-                int pixel = page.getInt(address * 4);
-                if ((pixel >>> 8 & 255) >= value) { continue; }
-                page.putInt(address * 4, pixel & 0xFFFF00FF | value << 8);
-                dirtyDirectory.set(key / pageSize);
+                int index = key / pageSize;
+                var page = directory.get(index);
+                // Only the blue byte changes. A large blast can visit tens of thousands of pixels on one page.
+                int address = (key % pageSize) * 4 + 2;
+                if (Byte.toUnsignedInt(page.get(address)) >= value) { continue; }
+                page.put(address, (byte) value);
+                if (index != lastDirty) {
+                    dirtyDirectory.set(index);
+                    lastDirty = index;
+                }
             }
         }
         scorched = true;
@@ -444,22 +413,21 @@ final class GpuGroundDamage implements Disposable {
         scorchRevision++;
     }
 
-    /** A non-GL renderer supplies its device limit, including for subsequent impact updates. */
+    /** A Vulkan device supplies the maximum image array size for this board. */
     void update(BoardScene scene, int layerLimit) {
         if (layerLimit < 1) { throw new IllegalArgumentException("Invalid ground damage layer limit"); }
-        cpuOnly = true;
         maxLayers = Math.min(1 << 16, layerLimit); // Two directory bytes hold the layer index.
         update(scene);
     }
 
     /** New boards clear history; camera changes, chunk rebuilds and detail changes do not. */
-    void update(BoardScene scene) {
+    private void update(BoardScene scene) {
         if (scene == null) { return; }
         float width = (scene.width() * .75f + .25f) * BoardGeometry.width();
         float height = (scene.height() + .5f) * BoardGeometry.height();
         if (boardId != scene.boardId() || columns != scene.width() || rows != scene.height()
               || width != worldWidth || height != worldHeight) {
-            dispose();
+            clear();
             boardId = scene.boardId(); columns = scene.width(); rows = scene.height();
             worldWidth = width; worldHeight = height;
             if (COMBAT_SCARS) { allocate(); }
@@ -545,7 +513,7 @@ final class GpuGroundDamage implements Disposable {
     void impact(BoardScene scene, Impact impact, Function<Coords, BoardTacticalGeometry.Surface> surfaces,
           java.util.function.Consumer<Impact> vertical) {
         if (!COMBAT_SCARS || scene == null || impact.attack().event.boardId() != scene.boardId()) { return; }
-        update(scene);
+        if (groundScene != scene) { update(scene); }
         Set<String> keys = seen.computeIfAbsent(impact.attack().event.result().id(), ignored -> new HashSet<>());
         if (seen.size() > MAX_EVENTS) { seen.remove(seen.keySet().iterator().next()); }
         if (keys.size() >= MAX_MARKS_PER_EVENT || !keys.add(impact.key())) { return; }
@@ -731,20 +699,13 @@ final class GpuGroundDamage implements Disposable {
     }
 
     private void allocate() {
-        if (!cpuOnly) {
-            // Preserve the GL warm-up. Other renderers load only the brushes an impact needs.
-            var limit = BufferUtils.newIntBuffer(1);
-            Gdx.gl.glGetIntegerv(GL30.GL_MAX_ARRAY_TEXTURE_LAYERS, limit);
-            maxLayers = limit.get(0);
-            for (var style : Style.values()) { brushes.put(style, loadBrush(style)); }
-        }
         tileWorldSize = BoardRelief.metres(TILE_METRES);
         tileColumns = (int) Math.ceil(worldWidth / tileWorldSize);
         tileRows = (int) Math.ceil(worldHeight / tileWorldSize);
         int entries = Math.multiplyExact(tileColumns, tileRows);
         int pages = Math.ceilDiv(entries, TILE_SIZE * TILE_SIZE);
         if (pages > maxLayers) {
-            dispose();
+            clear();
             throw new IllegalArgumentException("Ground damage directory exceeds device limits");
         }
         for (int i = 0; i < pages; i++) { directory.add(blank()); }
@@ -979,8 +940,8 @@ final class GpuGroundDamage implements Disposable {
     private static int filtered(Mask mask, float x, float y) {
         int width = mask.width, height = mask.height;
         int[] image = mask.texels;
-        x = MathUtils.clamp(x, 0, width - 1);
-        y = MathUtils.clamp(y, 0, height - 1);
+        x = Math.clamp(x, 0, width - 1);
+        y = Math.clamp(y, 0, height - 1);
         int x0 = (int) x, y0 = (int) y;
         int x1 = Math.min(x0 + 1, width - 1), y1 = Math.min(y0 + 1, height - 1);
         int a = image[y0 * width + x0], b = image[y0 * width + x1], c = image[y1 * width + x0], d = image[y1 * width + x1];
@@ -1021,15 +982,13 @@ final class GpuGroundDamage implements Disposable {
 
     /** Emit borrowed, tightly packed RGBA8 base levels. A failed transfer leaves the entire dirty set intact. */
     void write(boolean all, BiConsumer<Integer, ByteBuffer> receiver) {
-        pages(all, (layer, pixels) -> receiver.accept(layer, pixels.asReadOnlyBuffer()));
-        clearDirty();
-    }
-
-    private void pages(boolean all, BiConsumer<Integer, ByteBuffer> receiver) {
         for (int i = 0; i < directory.size(); i++) {
-            if (all || dirtyDirectory.get(i)) { receiver.accept(i, directory.get(i)); }
+            if (all || dirtyDirectory.get(i)) { receiver.accept(i, directory.get(i).asReadOnlyBuffer()); }
         }
-        for (var tile : all ? tiles.values() : dirty) { receiver.accept(tile.layer(), tile.pixels()); }
+        for (var tile : all ? tiles.values() : dirty) {
+            receiver.accept(tile.layer(), tile.pixels().asReadOnlyBuffer());
+        }
+        clearDirty();
     }
 
     private void clearDirty() {
@@ -1037,92 +996,14 @@ final class GpuGroundDamage implements Disposable {
         dirty.clear();
     }
 
-    void upload() {
-        paint();
-        if (dirtyLayers() == 0) { return; }
-        if (texture == null || layers() > capacity) {
-            capacity = capacityFor(capacity);
-            var previous = texture;
-            texture = new TextureArray(new TileData(capacity));
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-            texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
-            if (previous != null) { previous.dispose(); }
-        } else {
-            texture.bind();
-            pages(false, this::uploadImage);
-        }
-        clearDirty();
-    }
-
-    private static void uploadTile(int layer, int level, ByteBuffer pixels) {
-        int size = TILE_SIZE >> level;
-        Gdx.gl30.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, 0, 0, layer, size, size, 1,
-              GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, pixels);
-    }
-
-    /** Reuse one small scratch chain; a new hit must not rebuild every historical tile's mipmaps. */
-    private void uploadImage(int layer, ByteBuffer pixels) {
-        uploadTile(layer, 0, pixels);
-        if (layer < directory.size()) { return; } // Directory lookups always use texelFetch at level zero.
-        int level = 0;
-        for (var next : mipScratch) {
-            var source = pixels.asIntBuffer();
-            var target = next.asIntBuffer();
-            int width = TILE_SIZE >> level;
-            for (int y = 0; y < width / 2; y++) {
-                for (int x = 0; x < width / 2; x++) {
-                    int at = 2 * (y * width + x);
-                    int a = source.get(at), b = source.get(at + 1), c = source.get(at + width), d = source.get(at + width + 1);
-                    // Average four premultiplied texels, two independent byte channels at a time.
-                    int ga = ((a & 0xff00ff) + (b & 0xff00ff) + (c & 0xff00ff) + (d & 0xff00ff) + 0x20002) >>> 2;
-                    int rb = ((a >>> 8 & 0xff00ff) + (b >>> 8 & 0xff00ff) + (c >>> 8 & 0xff00ff) + (d >>> 8 & 0xff00ff) + 0x20002) >>> 2;
-                    target.put((ga & 0xff00ff) | (rb & 0xff00ff) << 8);
-                }
-            }
-            uploadTile(layer, ++level, next);
-            pixels = next;
-        }
-    }
-
-    private final class TileData implements TextureArrayData {
-        private final int layers;
-        private boolean prepared;
-        TileData(int layers) { this.layers = layers; }
-        @Override public boolean isPrepared() { return prepared; }
-        @Override public void prepare() { prepared = true; }
-        @Override public int getWidth() { return TILE_SIZE; }
-        @Override public int getHeight() { return TILE_SIZE; }
-        @Override public int getDepth() { return layers; }
-        @Override public boolean isManaged() { return false; }
-        @Override public int getInternalFormat() { return GL20.GL_RGBA; }
-        @Override public int getGLType() { return GL20.GL_UNSIGNED_BYTE; }
-        @Override public void consumeTextureArrayData() {
-            if (mipScratch.isEmpty()) {
-                for (int size = TILE_SIZE / 2; size > 0; size /= 2) {
-                    mipScratch.add(ByteBuffer.allocateDirect(size * size * 4));
-                }
-            }
-            // TextureArray allocates level zero; allocate the remaining levels once per capacity change.
-            for (int level = 1; level <= mipScratch.size(); level++) {
-                int size = TILE_SIZE >> level;
-                Gdx.gl30.glTexImage3D(GL30.GL_TEXTURE_2D_ARRAY, level, GL20.GL_RGBA, size, size, layers, 0,
-                      GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, null);
-            }
-            if (directory.isEmpty()) { uploadImage(0, blank()); }
-            pages(true, GpuGroundDamage.this::uploadImage);
-            prepared = false;
-        }
-    }
-
-    @Override
-    public void dispose() {
-        if (texture != null) { texture.dispose(); }
+    void clear() {
         tiles.clear();
         directory.clear();
-        mipScratch.clear();
         clearDirty();
         brushes.clear();
-        texture = null; capacity = 0; seen.clear(); marks = 0; scorched = false;
+        seen.clear();
+        marks = 0;
+        scorched = false;
         blastedHexes.clear();
         awaited = Map.of();
         incoming = Set.of();

@@ -11,13 +11,13 @@ import megamek.client.lobby.LobbyReadiness.Warning;
 import megamek.client.lobby.LobbySnapshot;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiKit.Tone;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiKit.Tone;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
@@ -25,8 +25,8 @@ import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's top bar, over the art without a panel, as the reference's ready bar: the BRIEFING title with where the

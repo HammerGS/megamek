@@ -2,16 +2,15 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Z-up, tightly tiled hex columns. Rendering and picking use these same surfaces. */
 final class BoardGeometry {
@@ -156,7 +155,7 @@ final class BoardGeometry {
         return settings == null ? revision : settings.revision();
     }
 
-    /** Terrain controls are applied on the GL thread between frames, like the board dimensions above. */
+    /** Terrain controls are applied on the render thread between frames, like the board dimensions above. */
     static void terrainChanged() {
         terrainRevision++;
         revision++;
@@ -315,37 +314,6 @@ final class BoardGeometry {
         Hit(Coords coords, float distance) { this(coords, distance, false); }
     }
 
-    /** Nearest forward intersection, measured along the ray in the mesh's own frame. */
-    static float meshDistance(Ray ray, List<Vector3> triangles) {
-        float nearest = Float.POSITIVE_INFINITY;
-        for (int i = 0; i < triangles.size(); i += 3) {
-            float t = triangleDistance(ray, triangles.get(i), triangles.get(i + 1), triangles.get(i + 2));
-            if (t < nearest) { nearest = t; }
-        }
-        return nearest;
-    }
-
-    /**
-     * Two-sided Möller–Trumbore. A ray in the plane of a wall must pass through to the roof or floor.
-     * Keep all scratch local because editor placement and live picking can overlap.
-     */
-    static float triangleDistance(Ray ray, Vector3 a, Vector3 b, Vector3 c) {
-        float bx = b.x - a.x, by = b.y - a.y, bz = b.z - a.z;
-        float cx = c.x - a.x, cy = c.y - a.y, cz = c.z - a.z;
-        var d = ray.direction;
-        float px = d.y * cz - d.z * cy, py = d.z * cx - d.x * cz, pz = d.x * cy - d.y * cx;
-        float det = bx * px + by * py + bz * pz;
-        if (Math.abs(det) < 1e-6f) { return Float.POSITIVE_INFINITY; }
-        float x = ray.origin.x - a.x, y = ray.origin.y - a.y, z = ray.origin.z - a.z;
-        float u = (x * px + y * py + z * pz) / det;
-        if (u < 0 || u > 1) { return Float.POSITIVE_INFINITY; }
-        float qx = y * bz - z * by, qy = z * bx - x * bz, qz = x * by - y * bx;
-        float v = (d.x * qx + d.y * qy + d.z * qz) / det;
-        if (v < 0 || u + v > 1) { return Float.POSITIVE_INFINITY; }
-        float t = (cx * qx + cy * qy + cz * qz) / det;
-        return t >= 0 ? t : Float.POSITIVE_INFINITY;
-    }
-
     static Coords pick(BoardScene scene, Ray ray) {
         Hit hit = hit(scene, ray);
         return hit == null ? null : hit.coords();
@@ -421,14 +389,14 @@ final class BoardGeometry {
      * The lower neighbour for a hit on the talus inside its footprint; otherwise the cliff's owner. With transitions or
      * padding a step's lower half lies in the lower hex's footprint, and a hit there belongs to it.
      */
-    private static Coords foot(BoardScene scene, Coords owner, Vector3 hit) {
+    private static Coords foot(BoardScene scene, BoardScene.Tile high, Vector3 hit) {
+        Coords owner = high.coords();
         if (contains(owner, hit.x, hit.y)) { return owner; }
-        BoardScene.Tile high = scene.tile(owner);
         for (int direction = 0; direction < 6; direction++) {
-            BoardScene.Tile neighbor = scene.tile(owner.translated(direction));
+            BoardScene.Tile neighbor = scene.neighbor(high, direction);
             if (neighbor == null || !contains(neighbor.coords(), hit.x, hit.y)) { continue; }
             float talus = level() * .3f;
-            if (tuning().stepsBetweenTops() && high != null) {
+            if (tuning().stepsBetweenTops()) {
                 talus = Math.max(talus, (high.elevation() * level() - surfaceZ(neighbor)) * .5f);
             }
             if (hit.z < surfaceZ(neighbor) + talus) { return neighbor.coords(); }
@@ -440,11 +408,12 @@ final class BoardGeometry {
      * The hex whose footprint holds a hit on a top, bank, bed or water: its owner, or the neighbour whose footprint
      * holds it where the owner's faces reach past its own, as a water hex's shore does over a land corner.
      */
-    private static Coords footprint(BoardScene scene, Coords owner, Vector3 hit) {
+    private static Coords footprint(BoardScene scene, BoardScene.Tile tile, Vector3 hit) {
+        Coords owner = tile.coords();
         if (contains(owner, hit.x, hit.y)) { return owner; }
         for (int direction = 0; direction < 6; direction++) {
-            Coords other = owner.translated(direction);
-            if (scene.tile(other) != null && contains(other, hit.x, hit.y)) { return other; }
+            BoardScene.Tile other = scene.neighbor(tile, direction);
+            if (other != null && contains(other.coords(), hit.x, hit.y)) { return other.coords(); }
         }
         return owner;
     }
@@ -471,14 +440,13 @@ final class BoardGeometry {
             // down passes over a hex and its neighbours only.
             bounds.min.set(x - halfWidth, y - halfHeight, floor - .005f);
             bounds.max.set(x + halfWidth, y + halfHeight, 1e9f);
-            bounds.update();
-            if (!Intersector.intersectRayBounds(ray, bounds, hit)) {
+            if (!Intersector.intersectRayBoundsFast(ray, bounds)) {
                 order++;
                 continue;
             }
             float high = tile.elevation() * level();
             for (int direction = 0; direction < 6; direction++) {
-                BoardScene.Tile neighbor = scene.tile(tile.coords().translated(direction));
+                BoardScene.Tile neighbor = scene.neighbor(tile, direction);
                 high = Math.max(high, BoardRoadGrade.edgeLevel(tile, neighbor, direction) * level());
                 // A neighbour's wide carriageway can reserve a sliver of this hex at its own grade.
                 if (neighbor != null && BoardRoad.carriageway(neighbor)) {
@@ -487,13 +455,12 @@ final class BoardGeometry {
             }
             high += BoardRelief.decoration(tile);
             bounds.max.z = high + .005f;
-            bounds.update();
             if (Intersector.intersectRayBounds(ray, bounds, hit)) {
                 ordered.add(new PickCandidate(tile, ray.origin.dst2(hit), order));
             }
             order++;
         }
-        ordered.sort(Comparator.comparingDouble(PickCandidate::entry));
+        ordered.sort((a, b) -> Float.compare(a.entry(), b.entry()));
         for (PickCandidate candidate : ordered) {
             // A low camera ray may cross the entire board. Do not reconstruct surfaces hidden behind the first hit.
             if (candidate.entry() > nearest) { break; }
@@ -509,7 +476,7 @@ final class BoardGeometry {
                     // Rim rocks and a waterfall's bed lip can overhang a lower hex just like its cliff.
                     // A high bed hit belongs to that upper pool; only the low talus belongs to the receiving hex.
                     result = face.finish() == BoardSurface.Finish.OUTCROP || face.finish() == BoardSurface.Finish.BED
-                          ? foot(scene, tile.coords(), hit) : footprint(scene, tile.coords(), hit);
+                          ? foot(scene, tile, hit) : footprint(scene, tile, hit);
                     hardSurface = hardSurface(tile, face);
                     struck = face;
                 }
@@ -520,7 +487,7 @@ final class BoardGeometry {
                       && nearer(ray.origin.dst2(hit), nearest, candidate.order(), nearestOrder)) {
                     nearest = ray.origin.dst2(hit);
                     nearestOrder = candidate.order();
-                    result = footprint(scene, tile.coords(), hit);
+                    result = footprint(scene, tile, hit);
                     hardSurface = false;
                     struck = null;
                 }
@@ -532,7 +499,7 @@ final class BoardGeometry {
                     nearestOrder = candidate.order();
                     // A rock face belongs to the higher hex that owns it; the scree at its foot, which spreads
                     // past the logical edge, lies on the lower hex whose footprint contains it.
-                    result = foot(scene, tile.coords(), hit);
+                    result = foot(scene, tile, hit);
                     hardSurface = hardSurface(tile, face);
                     struck = face;
                 }
@@ -589,16 +556,25 @@ final class BoardGeometry {
               || y < Math.min(a.y, Math.min(b.y, c.y)) || y > Math.max(a.y, Math.max(b.y, c.y)))) {
             return false;
         }
-        // A degenerate triangle with coincident corners has nothing to hit, but
-        // libGDX takes any ray as meeting it at the ray's own origin (its plane has no normal), so the pick would return
-        // its hex at distance 0 whatever lies under the pointer.
+        float distance = Intersector.triangleDistance(ray, a, b, c);
+        if (!Float.isFinite(distance)) { return false; }
+        // A nearly collapsed face can still pass the ray's determinant threshold. Reject those slivers
+        // by area only for actual intersections, leaving the common miss path to the ray test.
         float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
         float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         if (nx * nx + ny * ny + nz * nz <= 1e-10f) { return false; }
-        if (!Intersector.intersectRayTriangle(ray, a, b, c, hit)) { return false; }
-        // On long, thin triangles the ray distance can lose precision through cancellation. A vertical
-        // ray already fixes XY, and a horizontal triangle gives us its exact height.
-        if (vertical && a.z == b.z && a.z == c.z) { hit.z = a.z; }
+        // A distant oblique ray can lose depth precision on a thin triangle. Once inside its
+        // footprint, intersect a horizontal plane directly so adjoining triangles agree on depth.
+        if (a.z == b.z && a.z == c.z) {
+            if (vertical) {
+                hit.set(x, y, a.z);
+            } else {
+                ray.getEndPoint(hit, (a.z - ray.origin.z) / ray.direction.z);
+                hit.z = a.z;
+            }
+        } else {
+            ray.getEndPoint(hit, distance);
+        }
         return true;
     }
 

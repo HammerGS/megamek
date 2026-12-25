@@ -5,10 +5,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Vector3;
 
 /** Terrain-owned mineral GLB placements; no movement terrain or gameplay occupancy is invented. */
 final class BoardMetalDeposits {

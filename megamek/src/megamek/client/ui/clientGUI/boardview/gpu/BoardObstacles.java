@@ -11,14 +11,15 @@ import java.util.Map;
 import java.util.RandomAccess;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Configuration;
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
 import megamek.common.board.TilesetScenery;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Authored structure footprints used by cosmetic placement; no GPU resources or game occupancy state. */
 final class BoardObstacles {
@@ -227,8 +228,8 @@ final class BoardObstacles {
             x = box.min.x; y = box.min.y;
             width = Math.max(.0001f, box.getWidth()); height = Math.max(.0001f, box.getHeight());
             bounds = new float[triangles.size() / 3 * 4];
-            var bins = new com.badlogic.gdx.utils.IntArray[size * size];
-            for (int i = 0; i < bins.length; i++) { bins[i] = new com.badlogic.gdx.utils.IntArray(); }
+            var bins = new IntArray[size * size];
+            for (int i = 0; i < bins.length; i++) { bins[i] = new IntArray(); }
             for (int i = 0; i < triangles.size(); i += 3) {
                 var a = triangles.get(i); var b = triangles.get(i + 1); var c = triangles.get(i + 2);
                 int at = i / 3 * 4;
@@ -288,8 +289,7 @@ final class BoardObstacles {
 
     /**
      * The solid bodies of the structures standing on {@code tile} as placed on the board (buildings, fuel tanks,
-     * industry, a military wall's body; a civilian wall's open fencing is none): what of them hides the sky
-     * (GpuSkyVisibility).
+     * industry, a military wall's body; a civilian wall's open fencing is none): what of them hides the sky.
      */
     static List<Footprint> structures(BoardScene scene, BoardScene.Tile tile) {
         var result = new BoardObstacles();
@@ -459,7 +459,6 @@ final class BoardObstacles {
                 if (p.y >= bounds.max.y) { bounds.max.y = p.y; }
                 if (p.z >= bounds.max.z) { bounds.max.z = p.z; }
             }
-            bounds.update();
             float ground = BoardGeometry.groundZ(tile), upperGround = ground;
             // Captured dry buildings stand on the exact flat anchor. An offset or wet prop's finished support is
             // not available while dressing is being emitted: bound it conservatively from nearby terrain instead
@@ -545,10 +544,7 @@ final class BoardObstacles {
         float scale = BoardGeometry.hexScale();
         float x = BoardGeometry.centerX(tile.coords()), y = BoardGeometry.centerY(tile.coords());
         List<Vector3> points = new ArrayList<>();
-        var meshes = prepared.levels().getFirst().meshes;
-        // LibGDX Array reuses its iterator; these immutable meshes are read by several workers at once.
-        for (int m = 0; m < meshes.size; m++) {
-            var mesh = meshes.get(m);
+        for (var mesh : prepared.levels().getFirst().meshes) {
             for (var part : mesh.parts) {
                 for (short index : part.indices) {
                     int at = Short.toUnsignedInt(index) * RigidGlb.STRIDE;
@@ -697,13 +693,15 @@ final class BoardObstacles {
 
     /**
      * The deck's passage from the hex centre to each of its exit edges ({@link BoardBridge#PASSAGE_HALF_WIDTH} each
-     * side), from the slab's underside to the deck: cover tall enough to reach it, under a deck at or near the ground,
+     * side), from its underside to the deck: cover tall enough to reach it, under a deck at or near the ground,
      * does not grow through it. A raised deck leaves the ground beneath it as it is. A fallen span
      * ({@link BoardScene.Feature#ruined}) keeps only its landings' solid ramps.
      */
     private void deck(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature bridge) {
         float s = BoardGeometry.hexScale(), centreZ = BoardBridge.deckZ(tile);
         var centre = BoardGeometry.center(tile.coords(), 0);
+        var family = BoardBridge.family(tile);
+        var soffit = BoardBridge.soffit(scene, tile);
         for (int d = 0; d < 6; d++) {
             if ((bridge.connections() & (1 << d)) == 0) { continue; }
             var next = scene.tile(tile.coords().translated(d));
@@ -713,9 +711,9 @@ final class BoardObstacles {
             across.set(-across.y, across.x, 0).scl(BoardBridge.passage(tile, d) * s);
             float edgeZ = BoardBridge.deckZ(BoardBridge.edgeElevation(tile, next, d));
             if (!bridge.ruined()) {
-                passage(centre, edge, across, Math.min(centreZ, edgeZ) - BoardBridge.SLAB * s, Math.max(centreZ, edgeZ));
+                passage(centre, edge, across, Math.min(centreZ, edgeZ) - soffit.depth(d) * s, Math.max(centreZ, edgeZ));
             }
-            if (BoardBridge.family(tile) != BoardBridge.Family.NATURAL && !BoardBridge.guideway(tile)
+            if ((family == BoardBridge.Family.STANDARD || family == BoardBridge.Family.TRUSS) && !BoardBridge.guideway(tile)
                   && BoardBridge.bank(tile, next, d) && BoardRoadGrade.ground(next) < BoardBridge.deckLevel(tile)) {
                 // The solid ramp begins at the bridge inset and ends with a wider authored landing block.
                 // Reserve that whole passage, leaving the level centre of the span height-aware above.

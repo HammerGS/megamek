@@ -1,12 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
 import megamek.common.planetaryConditions.PlanetaryConditions;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** Scenario-derived visual settings owned by the GPU thread; tuning never changes planetary game conditions. */
 final class BoardAtmosphere {
@@ -142,11 +142,11 @@ final class BoardAtmosphere {
                 throw new IllegalArgumentException("Atmosphere settings must be finite");
             }
             hour = ((hour % 24) + 24) % 24;
-            clouds = MathUtils.clamp(clouds, 0, 1);
-            fog = MathUtils.clamp(fog, 0, 1);
-            groundLayerHeight = MathUtils.clamp(groundLayerHeight, MIN_GROUND_LAYER_HEIGHT, 8);
-            haze = MathUtils.clamp(haze, 0, 1);
-            exposure = MathUtils.clamp(exposure, -2, 2);
+            clouds = Math.clamp(clouds, 0, 1);
+            fog = Math.clamp(fog, 0, 1);
+            groundLayerHeight = Math.clamp(groundLayerHeight, MIN_GROUND_LAYER_HEIGHT, 8);
+            haze = Math.clamp(haze, 0, 1);
+            exposure = Math.clamp(exposure, -2, 2);
             gravity = Math.max(0, gravity);
             java.util.Objects.requireNonNull(effects);
             java.util.Objects.requireNonNull(pressure);
@@ -176,12 +176,12 @@ final class BoardAtmosphere {
                   || !Float.isFinite(lightning) || !Float.isFinite(wind) || !Float.isFinite(windDirection)) {
                 throw new IllegalArgumentException("Weather effects must be finite");
             }
-            rain = MathUtils.clamp(rain, 0, 1);
-            snow = MathUtils.clamp(snow, 0, 1);
-            hail = MathUtils.clamp(hail, 0, 1);
-            sand = MathUtils.clamp(sand, 0, 1);
-            lightning = MathUtils.clamp(lightning, 0, 1);
-            wind = MathUtils.clamp(wind, 0, 1);
+            rain = Math.clamp(rain, 0, 1);
+            snow = Math.clamp(snow, 0, 1);
+            hail = Math.clamp(hail, 0, 1);
+            sand = Math.clamp(sand, 0, 1);
+            lightning = Math.clamp(lightning, 0, 1);
+            wind = Math.clamp(wind, 0, 1);
             windDirection = ((windDirection % 360) + 360) % 360;
         }
 
@@ -201,7 +201,7 @@ final class BoardAtmosphere {
      * Derived afresh when settings change. Colors and direction are read-only to consumers. {@code direct},
      * {@code ambient} and {@code fog} are linear light, before view adaptation, in the model's unit: clear noon
      * light gives white level ground luminance 1. Direct light can exceed 1, so these colors never pass through
-     * libGDX's clamping Color operations. {@code sky} and {@code horizon} are linear radiance of the air itself;
+     * clamping color operations. {@code sky} and {@code horizon} are linear radiance of the air itself;
      * {@code tint} and {@code saturation} grade every drawn surface in the composite, which is the only
      * stage that sees the board and the sky together.
      */
@@ -353,7 +353,7 @@ final class BoardAtmosphere {
         return MathUtils.isEqual(current, previous, 0.00001f) ? next : current;
     }
 
-    /** Map a caller-owned conditions copy; publish immutable settings instead of sharing game conditions with GL. */
+    /** Map a caller-owned conditions copy; publish immutable settings instead of sharing game conditions with the renderer. */
     static Settings fromScenario(PlanetaryConditions conditions, boolean inSpace, double timeSample) {
         if (!Double.isFinite(timeSample) || timeSample < 0 || timeSample >= 1) {
             throw new IllegalArgumentException("Scenario time sample must be in [0, 1)");
@@ -585,7 +585,7 @@ final class BoardAtmosphere {
         var skySource = new BoardLightingSky.Source(new Vector3(direction),
               new Vector3(-(float) Math.cos(angle), -.35f, -.9f * altitude).nor(), altitude, daylight,
               sunlight ? sunShadows : moonShadows, density, settings.haze(), settings.clouds(), settings.taint(),
-              MathUtils.clamp(taintStrength, 0, 10), diffuseSky, gameplayFill);
+              Math.clamp(taintStrength, 0, 10), diffuseSky, gameplayFill);
         return new Lighting(direction, direct, ambient, fog, sky, horizon, tint,
               1, daylight, sunlight, 1,
               environmentSky, environmentHorizon, null, 1, skySource);
@@ -669,7 +669,7 @@ final class BoardAtmosphere {
                 case BREATHABLE -> throw new IllegalStateException("Breathable air has no taint palette");
             }));
             float toxicityStrength = (settings.taint().isToxic() ? TOXIC_COLOR_STRENGTH : TAINTED_COLOR_STRENGTH);
-            float horizonStrength = toxicityStrength * MathUtils.clamp(taintStrength, 0, 10) * scattering;
+            float horizonStrength = toxicityStrength * Math.clamp(taintStrength, 0, 10) * scattering;
             float strength = horizonStrength * MathUtils.lerp(0.4f, 1, daylight) * (1 - warmth * 0.75f);
             // Existing gradients/volumes provide depth. Weather alone decides whether scattering is rendered.
             tintAtmosphere(sky, palette, strength * 0.55f);
@@ -779,7 +779,7 @@ final class BoardAtmosphere {
     /** Blend a palette into a color at that color's own luminance: tinting adds no emission or exposure. */
     private static void tintAtmosphere(Color color, Color palette, float strength) {
         // Above 1 the lerp overshoots the luminance-matched target and channel clamping would then break it.
-        float blend = MathUtils.clamp(strength, 0, 1);
+        float blend = Math.clamp(strength, 0, 1);
         if (blend <= 0) { return; }
         float energy = luminance(color) / luminance(palette);
         // Color.mul/lerp clamp to LDR. A multiplicative linear grade can legitimately exceed one; clamping
@@ -791,12 +791,12 @@ final class BoardAtmosphere {
 
     /** 0 below zero and 1 above one; in between it rises steeply at first and levels off into 1. */
     private static float ease(float t) {
-        float clamped = MathUtils.clamp(t, 0, 1);
+        float clamped = Math.clamp(t, 0, 1);
         return clamped * (2 - clamped);
     }
 
     private static float smooth(float low, float high, float value) {
-        float t = MathUtils.clamp((value - low) / (high - low), 0, 1);
+        float t = Math.clamp((value - low) / (high - low), 0, 1);
         return t * t * (3 - 2 * t);
     }
 }

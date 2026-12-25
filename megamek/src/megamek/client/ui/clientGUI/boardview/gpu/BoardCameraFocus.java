@@ -3,12 +3,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardFocus;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Vector3;
 
 /** Render-thread camera decisions for each ordered board publication and its animation timeline. */
 final class BoardCameraFocus {
@@ -94,10 +94,10 @@ final class BoardCameraFocus {
             cameraReviewing = false;
             return;
         }
+        boolean asked = centerSequence != request.sequence() && request.sequence() == userCenterSequence;
         if (status != null && status.phase().isDeployment()) {
             // Deployment leaves the camera where the player puts it: units appearing, turns passing and selections
             // the phase display makes never move it, only the player's own locate, select and Center Here requests.
-            boolean asked = centerSequence != request.sequence() && request.sequence() == userCenterSequence;
             centerSequence = request.sequence();
             cameraSelection = scene.selectedId();
             cameraFollowingPlayback = false;
@@ -108,7 +108,7 @@ final class BoardCameraFocus {
                       .filter(listed -> listed.id() == request.entityId()).findFirst().orElse(null);
                 boardCamera.viewableArea(0, cameraWidth());
                 if (unit != null && onMap(scene, unit)) {
-                    boardCamera.frameSelection(unit, cameraWidth());
+                    boardCamera.frameSelection(unit, cameraWidth(), true);
                 } else if (request.coords() != null && scene.tile(request.coords()) != null) {
                     boardCamera.frameLocation(BoardGeometry.center(request.coords(),
                           scene.tile(request.coords()).elevation()), cameraWidth());
@@ -130,7 +130,7 @@ final class BoardCameraFocus {
                 return;
             }
         }
-        if (cameraReviewing && !playback.reviewing()) {
+        if (cameraReviewing && !playback.reviewing() && !asked) {
             // Keep the event's framing when a report replay finishes. Later explicit requests still work.
             cameraReviewing = false;
             cameraSelection = scene.selectedId();
@@ -199,7 +199,7 @@ final class BoardCameraFocus {
         boolean requested = centerSequence != request.sequence();
         boolean changedSelection = cameraSelection != scene.selectedId()
               || cameraFollowingPlayback && instantAction == null;
-        var selection = changedSelection && scene.selectedId() != Entity.NONE
+        var selection = !asked && changedSelection && scene.selectedId() != Entity.NONE
               ? scene.units().stream().filter(unit -> unit.id() == scene.selectedId()).findFirst().orElse(null) : null;
         if (selection == null && requested && request.entityId() != Entity.NONE) {
             selection = scene.units().stream().filter(unit -> unit.id() == request.entityId()).findFirst().orElse(null);
@@ -213,7 +213,7 @@ final class BoardCameraFocus {
             LOGGER.debug("[SelectionCamera] {} is off the map, the camera stays", selection.name());
         } else if (selection != null) {
             boardCamera.viewableArea(0, cameraWidth());
-            boardCamera.frameSelection(selection, cameraWidth());
+            boardCamera.frameSelection(selection, cameraWidth(), asked);
         } else if (instantAction instanceof BoardScene.Combat combat && combat.result().kind() == ResolvedAttack.Kind.SHOT) {
             boardCamera.frameAttacks(List.of(new UnitAttack(combat)), playbackCameraWidth(ui));
         } else if (instantAction instanceof BoardScene.Detonation) {

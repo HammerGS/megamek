@@ -9,9 +9,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -19,6 +16,9 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.Triangle;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardTagProjection.HexTag;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** Allied bot orders shared by both board views. Only the strikes and the pulse change between snapshots. */
 final class BoardOrderGeometry {
@@ -259,7 +259,7 @@ final class BoardOrderGeometry {
         float halfWidth = tactical ? PIXEL : .02f;
         float start = .5f / length;
         float end = 1 - .8f / length;
-        int steps = Math.max(1, MathUtils.ceil(length / .25f));
+        int steps = Math.max(1, (int) Math.ceil(length / .25f));
         for (int step = 0; step < steps; step++) {
             float a = MathUtils.lerp(start, end, step / (float) steps);
             float b = MathUtils.lerp(start, end, (step + 1) / (float) steps);
@@ -308,7 +308,7 @@ final class BoardOrderGeometry {
             for (int slot = 0; slot <= CHEVRONS; slot++) {
                 float place = slot - moved;
                 float fade = place < 0 ? 1 + place : Math.min(1, CHEVRONS - place);
-                float near = 1 - .2f * MathUtils.clamp(place / (CHEVRONS - 1), 0, 1);
+                float near = 1 - .2f * Math.clamp(place / (CHEVRONS - 1), 0, 1);
                 float opacity = Math.min(1, strike.strength() / ROUTE_SHOWN) * fade * near;
                 if (opacity > .01f) {
                     chevron.draw(sink, strike.ground(), radius, CHEVRON_BASE + place * CHEVRON_STEP, opacity);
@@ -506,7 +506,7 @@ final class BoardOrderGeometry {
      */
     void trace(GpuRoutePulse lit, Vector3 a, Vector3 b, boolean jump, boolean draped, float from, float length,
           Color color) {
-        int steps = jump ? 24 : Math.max(1, MathUtils.ceil(length / .25f));
+        int steps = jump ? 24 : Math.max(1, (int) Math.ceil(length / .25f));
         for (int step = 0; step <= steps; step++) {
             float t = step / (float) steps;
             Vector3 point = jump ? GpuMoveRoute.arc(a, b, t) : above(a, b, t, draped);

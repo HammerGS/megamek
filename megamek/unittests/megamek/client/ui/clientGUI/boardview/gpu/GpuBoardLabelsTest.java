@@ -16,22 +16,24 @@ import java.util.Set;
 import java.util.UUID;
 
 import megamek.client.ui.Messages;
+import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Contact;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Side;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Group;
-import megamek.client.ui.widgets.Rectangle;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.ResolvedAttack;
 import megamek.common.ResolvedAttack.Impact;
+import megamek.common.actions.AirGroundAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The board labels at the unit rectangles and heads the tests give them: the waypoint numbers on the plan's pins, the
@@ -90,7 +92,7 @@ class GpuBoardLabelsTest {
          * One HUD frame of the fixture's battle on {@code scene} with the named panel snapshots, the others empty: the
          * state's focus rule, then the panel, the plates and the labels.
          */
-        void show(BoardScene scene, Map<String, ?> panels, GpuHud.HudView view) {
+        GpuHud.Inputs show(BoardScene scene, Map<String, ?> panels, GpuHud.HudView view) {
             state.update(status, GpuUnitRecord.Snapshot.EMPTY, false);
             GpuHud.Inputs inputs = new GpuHud.Inputs(new GpuBoardSource.Frame(scene, List.of(), null, List.of(), "",
                   null, 0, "", null, reports, status, GpuHudFixtures.with(GpuHudData.EMPTY, panels)), view, null,
@@ -98,6 +100,7 @@ class GpuBoardLabelsTest {
             contacts.update(inputs);
             plates.update(inputs);
             boardLabels.update(inputs);
+            return inputs;
         }
 
         /** Flips a guide toggle of the contacts panel, as its click does. */
@@ -129,6 +132,87 @@ class GpuBoardLabelsTest {
             return new Line(lines.get(0).from().cpy().lerp(lines.get(1).to(), .5f),
                   lines.get(0).to().cpy().lerp(lines.get(1).from(), .5f));
         }
+    }
+
+    @Test
+    void declaredRunHasOneBadgeAndHighlightsFromEveryCoveredHex() {
+        withLabels(labels -> {
+            var tip = new GpuHexTip(labels.hud.kit, labels.state, mock(GpuContextMenu.class));
+            labels.hud.window.addActor(tip.actor());
+            tip.actor().setBounds(0, 0, labels.hud.width(), labels.hud.height());
+            labels.hud.host.pointerX = labels.hud.width() - 10;
+            labels.hud.host.pointerY = labels.hud.height() - 10;
+            var cells = List.of(new Coords(0, 0), new Coords(0, 1));
+            var tiles = cells.stream().map(c -> BoardScenes.tile(c, BoardScene.Biome.NONE, 0)).toList();
+            for (var kind : AirGroundAttack.Kind.values()) {
+                var area = new AirGroundAttack.Footprint(kind, cells.subList(0, Math.min(kind.length, cells.size())));
+                var run = new BoardTactical.GroundRun(ATLAS, "Cheetah F-11", area, cells, 2, 1, "Ranged Attack Phase");
+                var scene = GpuHudFixtures.with(UnitPlaybackFixture.scene(), Map.of("height", 2, "tiles", tiles,
+                      "tactical", BoardTactical.EMPTY.withRuns(List.of(run))));
+                labels.camera.center(GpuBoardTagProjection.hexPoint(scene, cells.getFirst()));
+                var view = view(false, Entity.NONE, Map.of(ATLAS, new Rectangle(170, 180, 40, 40)));
+                for (Coords cell : area.hexes()) {
+                    tip.update(labels.show(scene, Map.of(), GpuHudFixtures.with(view, Map.of("hovered", cell))));
+                    assertEquals(1, GpuTestSupport.<List<?>>field(labels.boardLabels, "runs").size());
+                    assertEquals(run, labels.state.hoveredRun);
+                    assertTrue(labels.lines().size() >= 6 * area.hexes().size() + 1 + 8);
+                    labels.hud.draw();
+                    Actor card = GpuTestSupport.field(tip, "card");
+                    assertTrue(card.isVisible());
+                    assertTrue(UiTestStage.texts(card).contains("2 enemies \u00b7 1 friendly\nResolves in the Ranged Attack Phase"));
+                    assertTrue(card.getX() >= 0 && card.getX() + card.getWidth() <= labels.hud.width());
+                    assertTrue(card.getY() >= 0 && card.getY() + card.getHeight() <= labels.hud.height());
+                }
+                var busy = GpuHudFixtures.with(view, Map.of("playbackBusy", true, "hovered", cells.getFirst()));
+                tip.update(labels.show(scene, Map.of(), busy));
+                assertEquals(1, GpuTestSupport.<List<?>>field(labels.boardLabels, "runs").size());
+                assertNull(labels.state.hoveredRun);
+                assertFalse(GpuTestSupport.<Actor>field(tip, "card").isVisible());
+                assertTrue(labels.lines().isEmpty());
+                tip.update(labels.show(scene, Map.of(), view));
+                assertNull(labels.state.hoveredRun);
+            }
+        });
+    }
+
+    @Test
+    void hexTagsUseTheSameSpacingAndAnchorsAtEveryDisplayScale() {
+        UiTestStage.run(ui -> {
+            var scene = UnitPlaybackFixture.scene();
+            var hex = new Coords(0, 0);
+            var roll = new GpuMovePlan.Roll(hex, scene.boardId(), "5+", "Piloting", List.of());
+            var move = GpuHudFixtures.with(GpuHudFixtures.move(true, List.of()), Map.of("rolls", List.of(roll)));
+            var frame = GpuHudFixtures.frame(GpuHudFixtures.status(),
+                  GpuHudFixtures.panels(move, GpuPhysicalOptions.Snapshot.EMPTY), scene);
+            var state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
+            var camera = new BoardCamera();
+            camera.setIsometric(false);
+            for (float scale : new float[] { .75f, 1, 1.5f, 2 }) {
+                int width = (int) (960 * scale), height = (int) (540 * scale);
+                ui.stage.resize(width, height, 1 / scale);
+                camera.resize(width, height, scene, scale);
+                camera.center(GpuBoardTagProjection.hexPoint(scene, hex));
+                for (int spacing : new int[] { 12, 18, 28, 36 }) {
+                    camera.camera.zoom = BoardGeometry.width() / (spacing * scale);
+                    camera.update();
+                    var damage = GpuBoardTagProjection.boardTags(scene, camera, ui.stage, scale, Map.of(hex, 32),
+                          List.of());
+                    var bots = GpuBoardTagProjection.boardTags(scene, camera, ui.stage, scale, Map.of(),
+                          List.of(new GpuBoardTagProjection.HexTag(hex, "Scout")));
+                    var rolls = GpuBoardTagProjection.routeRolls(scene, frame, state, camera, ui.stage, scale);
+                    String view = spacing + " HUD units per hex at scale " + scale;
+                    assertEquals(spacing >= 30 ? 1 : 0, damage.size(), view);
+                    assertEquals(spacing >= 14 ? 1 : 0, bots.size(), view);
+                    assertEquals(spacing >= 14 ? 1 : 0, rolls.size(), view);
+                    for (var tags : List.of(damage, rolls)) {
+                        if (!tags.isEmpty()) {
+                            assertEquals(480, tags.getFirst().at().x, .01f, view);
+                            assertEquals(270, tags.getFirst().at().y, .01f, view);
+                        }
+                    }
+                }
+            }
+        });
     }
 
     @Test
@@ -314,6 +398,100 @@ class GpuBoardLabelsTest {
     }
 
     @Test
+    void launchAndDoorResultsShareAHexWithoutCoveringEachOther() {
+        withLabels(labels -> {
+            var hex = new Rectangle(400, 300, 40, 100);
+            labels.show(null, Map.of(), view(false, Entity.NONE, Map.of(KING_CRAB, hex, TIMBER_WOLF, hex)));
+            labels.boardLabels.show(new GpuReportLog.PsrItem(-1, 3, GamePhase.MOVEMENT, TIMBER_WOLF, 6, 4, false,
+                  "safe launch rate exceeded", GpuReportLog.CheckKind.LAUNCH, 20));
+            labels.boardLabels.show(new GpuReportLog.PsrItem(-2, 3, GamePhase.MOVEMENT, KING_CRAB, 3, 2, false,
+                  "bay 3, door 2", GpuReportLog.CheckKind.BAY_DOOR, 0));
+            var craft = labels.pops().getFirst();
+            var door = labels.pops().getLast();
+            assertEquals(List.of("LAUNCH \u00b7 20 DAMAGE", "Timber Wolf Prime \u00b7 Needed 6+ \u00b7 rolled 4"),
+                  UiTestStage.texts(craft));
+            assertEquals(List.of("BAY DOOR DESTROYED", "bay 3, door 2 \u00b7 Needed 3+ \u00b7 rolled 2"),
+                  UiTestStage.texts(door));
+            assertTrue(door.getY() > labels.plates.top(KING_CRAB, 400));
+            assertTrue(craft.getY() > top(door));
+            labels.hud.stage.act(6.5f);
+            assertEquals(List.of(craft, door), labels.pops());
+            assertEquals(1f, craft.getColor().a);
+            assertEquals(1f, door.getColor().a);
+            labels.hud.stage.act(.3f);
+            assertEquals(.5f, craft.getColor().a, .001f);
+            assertEquals(.5f, door.getColor().a, .001f);
+            labels.hud.stage.act(.31f);
+            assertTrue(labels.pops().isEmpty());
+        });
+    }
+
+    @Test
+    void resolvedRollsAndDamageRiseAboveThePlateAndClearOtherLabelsInBothViews() {
+        withLabels(labels -> {
+            labels.state.allNameplates = true;
+            for (boolean tactical : List.of(false, true)) {
+                labels.hud.size(tactical ? 900 : 1280, tactical ? 600 : 900);
+                var body = new Rectangle(400, 350, 40, tactical ? 40 : 100);
+                var neighbour = new Rectangle(400, 545, 40, 60);
+                var units = Map.of(KING_CRAB, body, TIMBER_WOLF, neighbour);
+                labels.show(null, Map.of(), view(tactical, Entity.NONE, units));
+                labels.boardLabels.show(new GpuReportLog.PsrItem(1, 3, GamePhase.MOVEMENT, KING_CRAB, 7, 5, false,
+                      "", GpuReportLog.CheckKind.STRUCTURE, 0));
+                labels.boardLabels.show(new GpuReportLog.PsrItem(2, 3, GamePhase.MOVEMENT, KING_CRAB, 6, 4, false,
+                      "", GpuReportLog.CheckKind.PILOT_INJURY, 0));
+                labels.boardLabels.show(hit(KING_CRAB));
+                labels.boardLabels.show(shot(UUID.randomUUID(), KING_CRAB, "AC/20", false, 0));
+                float edge = labels.hud.height() - body.height - 32;
+                for (float y : List.of(100f, 350f, edge)) {
+                    body.y = y;
+                    labels.show(null, Map.of(), view(tactical, Entity.NONE, units));
+                    float plate = labels.plates.top(KING_CRAB, body.y + body.height);
+                    var occupied = new ArrayList<Rectangle>();
+                    labels.plates.addBounds(occupied, 1);
+                    assertEquals(2, occupied.size());
+                    occupied.addAll(units.values());
+                    for (Actor pop : labels.pops()) {
+                        Rectangle box = GpuHudTestStage.bounds(pop);
+                        if (y != edge) {
+                            assertTrue(box.y > plate, box::toString);
+                        } else {
+                            assertTrue(top(pop) >= plate, "At the top edge results slide beside the plate");
+                        }
+                        assertTrue(box.y >= 0 && top(pop) <= labels.hud.height()
+                              && box.x >= 0 && box.x + box.width <= labels.hud.width());
+                        assertTrue(occupied.stream().noneMatch(box::overlaps));
+                        occupied.add(box);
+                    }
+                }
+                labels.pops().forEach(Actor::remove);
+            }
+        });
+    }
+
+    @Test
+    void aSingleCheckStaysStillAndReadableEvenAtFastPlaybackThenLiftsAsItFades() {
+        withLabels(labels -> {
+            labels.state.history.speed(UnitMotion.Speed.QUADRUPLE);
+            labels.show(null, Map.of(), view(false, Entity.NONE, Map.of(KING_CRAB, new Rectangle(400, 300, 40, 100))));
+            labels.boardLabels.show(new GpuReportLog.PsrItem(-1, 3, GamePhase.MOVEMENT, KING_CRAB, 6, 5, false,
+                  "standing up"));
+            Actor check = labels.pops().getFirst();
+            float start = check.getY();
+            assertTrue(start > labels.plates.top(KING_CRAB, 400));
+            labels.hud.stage.act(3);
+            assertEquals(List.of(check), labels.pops());
+            assertEquals(1f, check.getColor().a);
+            assertEquals(start, check.getY());
+            labels.hud.stage.act(.3f);
+            assertEquals(.5f, check.getColor().a, .001f);
+            assertTrue(check.getY() > start && check.getY() <= start + 6);
+            labels.hud.stage.act(.31f);
+            assertTrue(labels.pops().isEmpty());
+        });
+    }
+
+    @Test
     void popUpsNameTheShotOrRollFollowTheirUnitStackAndEndUnlessThePlaybackHoldsTheNewest() {
         withLabels(labels -> {
             Map<Integer, Rectangle> units = new HashMap<>(Map.of(KING_CRAB, new Rectangle(400, 300, 40, 100),
@@ -337,6 +515,13 @@ class GpuBoardLabelsTest {
             board.show(shot(UUID.randomUUID(), KING_CRAB, "AC/20", false, 0));
             board.show(new GpuReportLog.PsrItem(1, 3, GamePhase.FIRING, KING_CRAB, 5, 7, true, "20+ damage"));
             board.show(new GpuReportLog.PsrItem(2, 3, GamePhase.FIRING, KING_CRAB, 5, 3, false, "20+ damage"));
+            board.show(new GpuReportLog.PsrItem(3, 3, GamePhase.MOVEMENT, KING_CRAB, 6, 3, false, "",
+                  GpuReportLog.CheckKind.LANDING, 30));
+            board.show(new GpuReportLog.PsrItem(4, 3, GamePhase.MOVEMENT, TIMBER_WOLF, 5, 5, true, "",
+                  GpuReportLog.CheckKind.LANDING, 0));
+            Actor failed = labels.pops().get(9);
+            assertTrue(failed.getY() > labels.plates.top(KING_CRAB, 400));
+            assertTrue(labels.pops().get(8).getY() > top(failed));
             board.show(entry(null, null, null, "Target not in arc.", false));
             // An attack that was made, or one at a hex or a building (no unit to show it at), pops nothing up.
             board.show(entry(null, 8, 4, null, false));
@@ -349,9 +534,20 @@ class GpuBoardLabelsTest {
                   List.of("HIT", "TAG"), // no damage
                   List.of("MISS", "4 vs 8+"),
                   List.of("MISS"), // no report entry
-                  List.of("PSR PASSED"),
-                  List.of("FALLS"),
+                  List.of("PSR PASSED", "Needed 5+ \u00b7 rolled 7"),
+                  List.of("FALLS", "Needed 5+ \u00b7 rolled 3"),
+                  List.of("LANDING FAILED \u00b7 30 DAMAGE", "Needed 6+ \u00b7 rolled 3"),
+                  List.of("LANDED", "Needed 5+ \u00b7 rolled 5"),
                   List.of("NOT FIRED")), labels.pops().stream().map(UiTestStage::texts).toList());
+            labels.pops().forEach(Actor::remove);
+
+            board.show(new GpuReportLog.PsrItem(5, 3, GamePhase.MOVEMENT, KING_CRAB, 6, 5, false, "",
+                  GpuReportLog.CheckKind.NON_FALL, 0));
+            board.show(new GpuReportLog.PsrItem(6, 3, GamePhase.MOVEMENT, TIMBER_WOLF, 7, 8, true, "",
+                  GpuReportLog.CheckKind.MANEUVER, 0));
+            assertEquals(List.of(List.of("PSR FAILED", "Needed 6+ \u00b7 rolled 5"),
+                  List.of("MANEUVER SUCCESSFUL", "Needed 7+ \u00b7 rolled 8")),
+                  labels.pops().stream().map(UiTestStage::texts).toList());
             labels.pops().forEach(Actor::remove);
 
             // A pop-up rises, follows its unit (the King Crab moves 100 to the right) and ends by itself.
@@ -526,7 +722,7 @@ class GpuBoardLabelsTest {
         assertTrue(UiTestStage.shown(disc), "Waypoint " + number + " shows");
         assertEquals(List.of(String.valueOf(number)), UiTestStage.texts(disc));
         Vector2 route = GpuNameplates.project(labels.camera.camera, BoardGeometry.center(pin.coords(), pin.level())
-              .add(0, 0, GpuBoardOverlay.ROUTE_LIFT * BoardGeometry.WIDTH / 2));
+              .add(0, 0, GpuMoveRoute.LIFT * BoardGeometry.WIDTH / 2));
         Rectangle bounds = GpuHudTestStage.bounds(disc);
         assertEquals(route.x, bounds.x + bounds.width / 2, 1, "Waypoint " + number + " at " + pin);
         assertEquals(route.y, bounds.y + bounds.height / 2, 1, "Waypoint " + number + " at " + pin);

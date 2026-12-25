@@ -42,7 +42,7 @@ final class VulkanHexLabels {
     private List<BoardScene.Tile> tiles;
     private Rectangle area;
     private float smallest, skipped;
-    private boolean tactical, types, outlines;
+    private boolean tactical, types, outlines, wireframe;
 
     VulkanHexLabels(HudFonts fonts) {
         font = fonts.face(HudFonts.WORLD).deriveFont((float) GpuBoardSkin.FONT_RESOLUTION);
@@ -86,9 +86,10 @@ final class VulkanHexLabels {
     }
 
     void update(VulkanUi.Layer layer, GlyphAtlas atlas, VulkanBoardRenderer board, BoardCamera camera,
-          BoardScene scene, boolean hexTypes, boolean outlined) {
+          BoardScene scene, boolean hexTypes, boolean outlinePreference) {
+        boolean outlined = outlinePreference || board.eid();
         boolean rebuild = tiles != scene.tiles() || camera.tactical() != tactical
-              || hexTypes != types || outlined != outlines;
+              || hexTypes != types || outlined != outlines || wireframe != board.eid();
         if (camera.tactical() && units != scene.units()) {
             var positions = new HashSet<Coords>();
             for (var unit : scene.units()) { positions.addAll(unit.footprint()); }
@@ -106,13 +107,14 @@ final class VulkanHexLabels {
         // The renderer fills this frame's reversed-depth matrix after layout, before the UI draw.
         layer.worldProjection(board.projection(), !camera.tactical() && !camera.isTopDown());
         var visible = camera.visibleArea(scene);
-        if (!rebuild && area.contains(visible) && GpuHexText.readable(smallest, pixels)
-              && !GpuHexText.readable(skipped, pixels)) { return; }
+        if (!rebuild && area.contains(visible) && BoardHexLabels.readable(smallest, pixels)
+              && !BoardHexLabels.readable(skipped, pixels)) { return; }
         // Reuse the batch through small pans. Only crossing a readability threshold or the padded area needs layout.
         visible.grow(4, 4);
         area = visible.intersection(new Rectangle(0, 0, scene.width(), scene.height()));
         tiles = scene.tiles();
         tactical = camera.tactical();
+        wireframe = board.eid();
         types = hexTypes;
         outlines = outlined;
         smallest = Float.POSITIVE_INFINITY;
@@ -122,7 +124,7 @@ final class VulkanHexLabels {
             for (int y = area.y; y < area.y + area.height; y++) {
                 var tile = scene.tile(x, y);
                 boolean occupied = tactical && covered.contains(tile.coords());
-                for (var label : GpuHexText.labels(tile, tactical, types, occupied)) {
+                for (var label : BoardHexLabels.labels(tile, tactical, types, occupied)) {
                     layout(lines, atlas, board, tile, label, pixels);
                 }
             }
@@ -147,27 +149,27 @@ final class VulkanHexLabels {
         float scale = size / font.getSize2D();
         var at = tile.coords();
         float x = BoardGeometry.centerX(at);
-        float baseline = GpuHexText.baseline(label, BoardGeometry.centerY(at));
+        float baseline = BoardHexLabels.baseline(label, BoardGeometry.centerY(at));
         var roof = label.elevation() > 0 ? board.roofBounds(at) : null;
         if (roof != null) {
-            scale *= GpuHexText.roofFit(roof, text.width() * scale);
+            scale *= BoardHexLabels.roofFit(roof.getWidth(), text.width() * scale);
             x = roof.getCenterX();
             baseline = roof.getCenterY() - cap * scale * .5f;
         }
         float fitted = Math.round(scale * font.getSize2D() * 4) / 4f;
         if (!readable(fitted, pixels)) { return; }
         smallest = Math.min(smallest, Math.min(size, fitted));
-        int contrast = GpuHexText.contrast(tile, label.argb());
-        int ink = contrast == 2 ? 0xffffffff : label.argb();
+        int contrast = BoardHexLabels.contrast(tile, label.argb(), wireframe);
+        int ink = contrast == 2 ? label.argb() | 0xffffff : label.argb();
         int sample = contrast == 1 ? at.getY() * board.scene().width() + at.getX() + 1 : 0;
         lines.add(new Line(label.elevation() > 0, tile.elevation() + label.elevation(), fitted,
               x - text.width() * scale * .5f, -baseline + (label.fromTop() ? cap * scale : 0), scale, ink, sample,
-              GpuHexText.headroom(tile, label), text,
+              BoardHexLabels.headroom(tile, label), text,
               outlines ? atlas.layout(font, label.text(), GpuBoardSkin.OUTLINE) : null));
     }
 
     private boolean readable(float size, float pixels) {
-        if (GpuHexText.readable(size, pixels)) { return true; }
+        if (BoardHexLabels.readable(size, pixels)) { return true; }
         skipped = Math.max(skipped, size);
         return false;
     }

@@ -8,11 +8,10 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** One frame's pose before visual effects. The caller owns the position and borrows the playback's motion. */
 record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, UnitMotion motion,
@@ -26,12 +25,16 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
 
     /** The share of a hex's width between a hex's centre and each unit sharing it ({@link #stackOffsets}). */
     private static final float STACK_SPREAD = 0.22f;
+    private static final float[][] SEAM_ASIDE = { { 0, 0 }, { .6f, .8f }, { -.8f, .6f }, { -.6f, -.8f }, { .8f, -.6f } };
 
-    static UnitPlacement travel(BoardScene scene, BoardScene.Unit unit, UnitPlayback playback, Vector2 stackOffset) {
+    record StackOffset(float x, float y) { }
+
+    static UnitPlacement travel(BoardScene scene, BoardScene.Unit unit, UnitPlayback playback, StackOffset stackOffset) {
         Vector3 position = BoardGeometry.center(unit.location().coords(), unit.location().elevation());
         playback.placeDisplacement(unit, position);
-        if (stackOffset != null) { position.add(stackOffset.x, stackOffset.y, 0); }
+        if (stackOffset != null) { position.add(stackOffset.x(), stackOffset.y(), 0); }
         float facing = unit.location().facing() * 60;
+        if (unit.airborne()) { facing = playback.placeFlightPass(unit, position, facing); }
         UnitMotion motion = unit.sensorContact() ? null : playback.motions.get(unit.id());
         UnitMotion.Sample sample = motion == null ? UnitMotion.Sample.STILL : motion.sample();
         BoardScene.Unit placement = sample.placement(unit);
@@ -74,16 +77,21 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
         float near = 1 - Math.abs(position.z - z) / (.25f * level);
         if (near <= 0) { return 0; }
         float aside = .3f * BoardGeometry.hexScale();
-        for (float[] offset : GpuTerrain.SEAM_ASIDE) {
+        for (float[] offset : SEAM_ASIDE) {
             float height = roof.deck(tile.coords(), position.x + offset[0] * aside, position.y + offset[1] * aside);
-            if (Float.isFinite(height)) { return near * MathUtils.clamp(height - z, 0, level / 2); }
+            if (Float.isFinite(height)) { return near * Math.clamp(height - z, 0, level / 2); }
         }
         return 0;
     }
 
+    /** Avoid building a second terrain mesh at an ordinary stop. A candidate cut still needs a dug surface. */
+    static boolean dug(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces) {
+        return BoardGroundCut.digs(tile) && surfaces.get(scene, tile).dug();
+    }
+
     /** Unrigged tokens have no feet to sample a strongpoint's cut floor. */
     static void pit(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, Vector3 position) {
-        if (!surfaces.get(scene, tile).dug()) { return; }
+        if (tile == null || !dug(scene, tile, surfaces)) { return; }
         float dug = UnitLandingSupports.terrain(scene, position.x, position.y, surfaces);
         if (dug < position.z && position.z - dug < BoardGeometry.level()) { position.z = dug; }
     }
@@ -150,16 +158,16 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
     }
 
     /** Spread ground units sharing one hex in ID order, starting at north. Troops handle their own spacing. */
-    static Map<Integer, Vector2> stackOffsets(BoardScene scene, Predicate<BoardScene.Unit> preview) {
+    static Map<Integer, StackOffset> stackOffsets(BoardScene scene, Predicate<BoardScene.Unit> preview) {
         Map<Coords, List<Integer>> stacks = new HashMap<>();
         for (BoardScene.Unit unit : scene.units()) {
-            if (unit.part() >= 0 || unit.airborne() || unit.attachment() != null || unit.sensorContact()
+            if (unit.part() >= 0 || unit.armedBuilding() || unit.airborne() || unit.attachment() != null || unit.sensorContact()
                   || unit.footprint().size() > 1 || UnitAnimator.troops(unit) || unit.dead() || preview.test(unit)) {
                 continue;
             }
             stacks.computeIfAbsent(unit.location().coords(), ignored -> new ArrayList<>()).add(unit.id());
         }
-        Map<Integer, Vector2> offsets = new HashMap<>();
+        Map<Integer, StackOffset> offsets = new HashMap<>();
         float radius = STACK_SPREAD * BoardGeometry.width();
         for (List<Integer> stack : stacks.values()) {
             if (stack.size() < 2) { continue; }
@@ -167,7 +175,7 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
             for (int index = 0; index < stack.size(); index++) {
                 float angle = MathUtils.PI2 * index / stack.size();
                 offsets.put(stack.get(index),
-                      new Vector2(MathUtils.sin(angle) * radius, MathUtils.cos(angle) * radius));
+                      new StackOffset(MathUtils.sin(angle) * radius, MathUtils.cos(angle) * radius));
             }
         }
         return offsets;

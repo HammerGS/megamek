@@ -14,23 +14,21 @@ import java.util.Map;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardRoadSlopeTest {
     @ParameterizedTest
@@ -395,7 +393,6 @@ class BoardRoadSlopeTest {
               "data/boards/unofficial/SimonLandmine/64x51/64x51 MesaCity1 N - Mesas.board"));
         var tile = scene.tile(new Coords(54, 33));
         assertTrue(BoardRoad.rendered(tile), "Use the same sculpted road metadata as the rendered map");
-        GdxNativesLoader.load();
         var camera = new BoardCamera();
         camera.resize(1440, 1080);
         camera.setIsometric(true);
@@ -533,6 +530,31 @@ class BoardRoadSlopeTest {
                 if (face.finish() != BoardSurface.Finish.TOP) { continue; }
                 var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a()));
                 assertTrue(normal.z > 0, family + " roadside top must never fold into the road");
+            }
+        }
+    }
+
+    @Test
+    void pavedRoadCutsShareInteriorStationsWithoutSlivers() {
+        var at = BoardScenes.CENTER;
+        var lower = at.translated(0);
+        var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.PAVED, 6,
+              c.equals(lower) ? 0 : 2, BoardScene.Surface.CONCRETE));
+        var surface = new BoardSurface(scene, scene.tile(at), TerrainLod.MEDIUM);
+        var tops = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
+        var vertices = tops.stream().flatMap(f -> Stream.of(f.a(), f.b(), f.c())).distinct().toList();
+        assertTrue(tops.size() > 6, "Expected a road sweep through the slab");
+        float scale = BoardGeometry.hexScale();
+        for (var face : tops) {
+            var points = List.of(face.a(), face.b(), face.c());
+            for (int i = 0; i < 3; i++) {
+                Vector3 a = points.get(i), b = points.get((i + 1) % 3);
+                if (a.z != b.z) { continue; }
+                for (var p : vertices) {
+                    if (p.z != a.z || p.dst(a) < .01f * scale || p.dst(b) < .01f * scale) { continue; }
+                    assertTrue(BoardRelief.distance(p.x, p.y, a.x, a.y, b.x, b.y) > .0001f * scale,
+                          () -> "A slab edge skips a road station " + a + " / " + p + " / " + b);
+                }
             }
         }
     }
@@ -815,6 +837,44 @@ class BoardRoadSlopeTest {
     }
 
     @Test
+    void cameraAndWalkerSampleTheInstalledRampAcrossTerrainChanges() {
+        var scene = BoardScenes.roadScene(false);
+        var from = new BoardScene.Waypoint(BoardScenes.FIRST, 2, 1);
+        var to = new BoardScene.Waypoint(BoardScenes.SECOND, 0, 1);
+        var road = new BoardSurface.Cache();
+        var movement = new UnitMotion(from, road);
+        movement.append(List.of(from, to), EntityMovementType.MOVE_WALK, 0);
+        var high = new BoardSurface(scene, scene.tile(from.coords()));
+        var low = new BoardSurface(scene, scene.tile(to.coords()));
+        var surfaces = Map.of(from.coords(), BoardTacticalGeometry.Surface.of(high, scene, -BoardGeometry.level()),
+              to.coords(), BoardTacticalGeometry.Surface.of(low, scene, -BoardGeometry.level()));
+        var queried = new ArrayList<Coords>();
+        road.installed(coords -> {
+            queried.add(coords);
+            return surfaces.get(coords);
+        });
+        movement.framingPath(scene, UnitPlaybackFixture.unit(1, 0));
+        assertTrue(queried.containsAll(surfaces.keySet()));
+        queried.clear();
+        double frame = movement.remainingSeconds() / 110;
+        for (int i = 0; i < 110; i++) {
+            var p = movement.surfacePosition(scene);
+            var tile = BoardGeometry.contains(from.coords(), p.x, p.y) ? high : low;
+            assertEquals(tile.height(p.x, p.y), p.z, .001f);
+            movement.advance(frame, 1);
+        }
+        assertEquals(110, queried.size());
+        // A board installation swaps the surface lookup while the movement object stays alive.
+        road.installed(coords -> null);
+        movement.append(List.of(to, from), EntityMovementType.MOVE_WALK, 0);
+        movement.advance(movement.remainingSeconds() / 2, 1);
+        var p = movement.surfacePosition(scene);
+        var tile = BoardGeometry.contains(from.coords(), p.x, p.y) ? high : low;
+        assertEquals(tile.height(p.x, p.y), p.z, .001f);
+        assertEquals(110, queried.size());
+    }
+
+    @Test
     void aRoadEndingAtUnpavedGroundCarriesTheWholeRampInEveryDirection() {
         for (int direction = 0; direction < 6; direction++) {
             for (boolean roadOnHighSide : List.of(true, false)) {
@@ -1035,9 +1095,6 @@ class BoardRoadSlopeTest {
               BoardFeatures.capture(hex, coords, Map.of()), List.of(), water ? BoardLiquid.WATER : BoardLiquid.NONE, null, tile.road()));
         return new BoardScene(0, scene.width(), scene.height(), tiles, List.of(), List.of(), -1, "", List.of());
     }
-
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     static Stream<Arguments> specimens() {
         var cases = new ArrayList<Arguments>();

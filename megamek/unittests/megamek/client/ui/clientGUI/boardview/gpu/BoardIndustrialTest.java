@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
@@ -20,6 +19,7 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Vector3;
 
 class BoardIndustrialTest {
     static final Coords CENTER = new Coords(4, 4);
@@ -715,7 +715,7 @@ class BoardIndustrialTest {
 
     /**
      * The vertex budget: pipework past one 16-bit mesh comes in slices, every index within its slice and every node
-     * part naming its mesh part and the kit's material (GpuAssets#industrialPipes reads them so: no slice loses it).
+     * part naming its mesh part and the kit's material.
      */
     @Test
     void pipeworkPastOneMeshKeepsItsMaterialsInSlices() {
@@ -725,8 +725,8 @@ class BoardIndustrialTest {
             float x = i % 200, y = i / 200f;
             mesh.polygon(material, List.of(corner(x, y), corner(x + .5f, y), corner(x + .5f, y + .5f), corner(x, y + .5f)));
         }
-        var data = BoardIndustrial.welded(mesh, "plant-pipes");
-        assertTrue(data.meshes.size > 1, "Past 65,536 vertices the pipework comes in slices");
+        var data = mesh.data("plant-pipes", false);
+        assertTrue(data.meshes.size() > 1, "Past 65,536 vertices the pipework comes in slices");
         java.util.Set<String> partIds = new java.util.HashSet<>();
         for (var slice : data.meshes) {
             int vertices = slice.vertices.length / RigidGlb.STRIDE;

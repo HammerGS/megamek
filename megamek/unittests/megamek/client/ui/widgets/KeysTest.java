@@ -2,26 +2,40 @@
 package megamek.client.ui.widgets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.reflect.Field;
+import java.util.HashSet;
 
-import com.badlogic.gdx.Input;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.glfw.GLFW;
 
 class KeysTest {
-    /** The OpenGL fallback's LWJGL3 input hands its codes to the stage and the board without a translation. */
     @Test
-    void codesMatchTheOpenGlFallbacksInput() throws ReflectiveOperationException {
-        for (Class<?>[] pair : new Class<?>[][] { { Keys.class, Input.Keys.class }, { Buttons.class, Input.Buttons.class } }) {
-            for (Field own : pair[0].getFields()) {
-                assertEquals(pair[1].getField(own.getName()).getInt(null), own.getInt(null), own.getName());
-            }
+    void keyCodesAreDistinctAndCanIndexTheHostsKeyState() throws IllegalAccessException {
+        var codes = new HashSet<Integer>();
+        for (var field : Keys.class.getFields()) {
+            int code = field.getInt(null);
+            assertTrue(code >= Keys.ANY_KEY && code <= Keys.MAX_KEYCODE, field.getName());
+            assertTrue(codes.add(code), field.getName());
         }
+        assertEquals(-1, Keys.ANY_KEY);
+        assertEquals(0, Keys.UNKNOWN);
     }
 
     @Test
-    void letterKeysShowTheirCap() {
-        assertEquals("A", Keys.letter(Keys.A));
-        assertEquals("Z", Keys.letter(Keys.Z));
+    void buttonsUseTheGlfwCodes() {
+        assertEquals(GLFW.GLFW_MOUSE_BUTTON_LEFT, Buttons.LEFT);
+        assertEquals(GLFW.GLFW_MOUSE_BUTTON_RIGHT, Buttons.RIGHT);
+        assertEquals(GLFW.GLFW_MOUSE_BUTTON_MIDDLE, Buttons.MIDDLE);
+    }
+
+    @Test
+    void letterKeysShowTheirCap() throws ReflectiveOperationException {
+        for (char letter = 'A'; letter <= 'Z'; letter++) {
+            String cap = Character.toString(letter);
+            assertEquals(cap, Keys.letter(Keys.class.getField(cap).getInt(null)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> Keys.letter(Keys.SPACE));
     }
 }

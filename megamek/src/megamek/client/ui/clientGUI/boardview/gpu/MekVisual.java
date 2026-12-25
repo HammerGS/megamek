@@ -4,10 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Nullable;
 import megamek.logging.MMLogger;
@@ -27,41 +23,36 @@ final class MekVisual {
         if (body == null || !"body".equals(body.descriptor().kind())) {
             throw new IllegalArgumentException("Missing Mek body");
         }
-        Model assembled = new Model();
-        try {
-            for (Node node : new ModelInstance(body.model()).nodes) {
-                filterAnatomy(node, structure.anatomy());
-                assembled.nodes.add(node);
-            }
-            // Before the weapons: detaching an unused hand or gun body must detach all its detail levels.
-            var meshes = attachBodyLevels(library, descriptor, body, structure.anatomy(), assembled);
-            assembled.calculateTransforms();
-            var bindings = UnitEquipmentAssembly.attachAll(library, descriptor, body, structure, assembled);
-            for (var binding : bindings) {
-                Node placement = assembled.getNode(binding.node(), true);
-                if (binding.embedded() || placement == null || !placement.hasChildren()) { continue; }
-                var module = library.modular(binding.asset());
-                var equipment = GpuUnitModels.attachDetailLevels(module.levels(),
-                      id -> assembled.getNode(binding.node() + "-" + id, true), node -> { }, binding.asset());
-                for (int level = 0; level < 3; level++) { meshes.get(level).addAll(equipment.get(level)); }
-            }
-            assembled.calculateTransforms();
-            return new GpuUnitModel(assembled, body.descriptor().joints().get("torso"), true, bindings, null,
-                  java.util.List.of(new UnitRig(body.descriptor())), UnitFamilyScale.forFamily(body.descriptor().family()))
-                  .detailLevels(new GpuUnitModel.DetailLevels(meshes.get(0), meshes.get(1), meshes.get(2),
-                        FormationLod.MEK_LOD1_PIXELS, FormationLod.MEK_LOD2_PIXELS));
-        } catch (RuntimeException error) {
-            assembled.dispose();
-            throw error;
+        UnitPose assembled = new UnitPose();
+        for (UnitPose.Joint node : body.model().copyRoots()) {
+            filterAnatomy(node, structure.anatomy());
+            assembled.roots.add(node);
         }
+        // Before the weapons: detaching an unused hand or gun body must detach all its detail levels.
+        var meshes = attachBodyLevels(library, descriptor, body, structure.anatomy(), assembled);
+        assembled.calculateTransforms();
+        var bindings = UnitEquipmentAssembly.attachAll(library, descriptor, body, structure, assembled);
+        for (var binding : bindings) {
+            UnitPose.Joint placement = assembled.joint(binding.node());
+            if (binding.embedded() || placement == null || placement.children.isEmpty()) { continue; }
+            var module = library.modular(binding.asset());
+            var equipment = GpuUnitModels.attachDetailLevels(module.levels(),
+                  id -> assembled.joint(binding.node() + "-" + id), node -> { }, binding.asset());
+            for (int level = 0; level < 3; level++) { meshes.get(level).addAll(equipment.get(level)); }
+        }
+        assembled.calculateTransforms();
+        return new GpuUnitModel(assembled, body.descriptor().joints().get("torso"), true, bindings, null,
+              java.util.List.of(new UnitRig(body.descriptor())), UnitFamilyScale.forFamily(body.descriptor().family()))
+              .detailLevels(new GpuUnitModel.DetailLevels(meshes.get(0), meshes.get(1), meshes.get(2),
+                    FormationLod.MEK_LOD1_PIXELS, FormationLod.MEK_LOD2_PIXELS));
     }
 
     /**
      * Adds optional detail parts to the LOD0 joints, preserving legacy separate LOD1 descriptors.
      */
-    private static List<Set<Mesh>> attachBodyLevels(GpuUnitModels library, JsonNode descriptor,
-          GpuUnitModels.ModularAsset body, @Nullable UnitModelState.MekAnatomy anatomy, Model assembled) {
-        List<Model> models = new java.util.ArrayList<>(body.levels());
+    private static List<Set<UnitGeometry>> attachBodyLevels(GpuUnitModels library, JsonNode descriptor,
+          GpuUnitModels.ModularAsset body, @Nullable UnitModelState.MekAnatomy anatomy, UnitPose assembled) {
+        List<UnitPose> models = new java.util.ArrayList<>(body.levels());
         if (body.model(1) == body.model()) {
             // Older custom recipes may still refer to a separate component.
             String asset = descriptor.path("bodyLod1").asText(descriptor.path("farBody").asText(null));
@@ -76,7 +67,7 @@ final class MekVisual {
                 }
             }
         }
-        return GpuUnitModels.attachDetailLevels(models, id -> assembled.getNode(id, true),
+        return GpuUnitModels.attachDetailLevels(models, assembled::joint,
               node -> filterAnatomy(node, anatomy), descriptor.required("body").asText());
     }
 
@@ -99,9 +90,9 @@ final class MekVisual {
         return null;
     }
 
-    private static void filterAnatomy(Node node, UnitModelState.MekAnatomy anatomy) {
-        for (int index = node.getChildCount() - 1; index >= 0; index--) {
-            Node child = node.getChild(index);
+    private static void filterAnatomy(UnitPose.Joint node, UnitModelState.MekAnatomy anatomy) {
+        for (int index = node.children.size() - 1; index >= 0; index--) {
+            UnitPose.Joint child = node.children.get(index);
             int separator = child.id.indexOf('@');
             if (separator >= 0) {
                 String arm = child.id.substring(0, separator);
@@ -112,7 +103,7 @@ final class MekVisual {
                 boolean keep = part.equals(form) || (part.equals("forearm") && !form.equals("elbow"))
                       || (part.equals("held") && form.equals("hand"));
                 if (!keep) {
-                    node.removeChild(child);
+                    child.detach();
                     continue;
                 }
             }

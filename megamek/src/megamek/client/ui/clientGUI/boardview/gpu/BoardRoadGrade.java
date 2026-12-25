@@ -46,6 +46,8 @@ final class BoardRoadGrade {
     static final float FILL = 1;
     /** Where a bridge approach leaves the level: the inset half of the hex, as the deck's footing ramp spans it. */
     static final float BRIDGE_START = .5f;
+    /** Where a level road ends under a military span that runs on over the bank (BoardBridge#overhangs). */
+    private static final float SPAN_START = .6f;
 
     private final BoardScene.Tile tile;
     private final float cx, cy, level;
@@ -604,6 +606,15 @@ final class BoardRoadGrade {
             for (int d = 0; d < 6; d++) {
                 var next = scene.neighbor(tile, d);
                 if ((arms & 1 << d) == 0 || next == null || BoardSurface.connectingBridge(tile, next, d) == null) {
+                    continue;
+                }
+                if (edges[d] == level && BoardBridge.overhangs(next, tile, (d + 3) % 6)) {
+                    // The bank keeps its own slope under the span; the road's other arms keep their ground.
+                    Area end = new Area(lane(d, BoardSurface.roadMouth(tile, next, d), SPAN_START, 1 + PAST_MOUTH / 36));
+                    for (int other = 0; other < 6; other++) {
+                        if (other != d && (arms & 1 << other) != 0) { end.subtract(new Area(lane(other, BoardSurface.ROAD_MOUTH, 0, 1))); }
+                    }
+                    local.subtract(end);
                     continue;
                 }
                 // The parapets of a ramp up from a deck run straight over the whole ramp (BoardBridgeFooting), clear

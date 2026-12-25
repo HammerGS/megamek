@@ -20,20 +20,14 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMeshPart;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNodePart;
-import com.badlogic.gdx.math.Matrix3;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.ShortArray;
 import megamek.common.board.HexTile;
+import org.megamek.render.FloatArray;
+import org.megamek.render.ShortArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix3;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /**
  * Connected structure kits ({@code models/buildings/README.md}): one GLB whose module nodes may carry tags for the
@@ -159,9 +153,7 @@ final class ConnectedKit {
     static List<Piece> parts(ModelData data) {
         List<Piece> result = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        // Terrain workers read kit metadata concurrently; libGDX's cached Array iterator is shared.
-        for (int index = 0; index < data.nodes.size; index++) {
-            var node = data.nodes.get(index);
+        for (var node : data.nodes) {
             // A corner piece's junction twins and a piece's fill and sill are placed with what they belong to, not chosen as pieces.
             if (JUNCTION.matcher(node.id).matches()) { continue; }
             require(!node.id.matches(".*\\.[0-9]{3}"), "Rename Blender's duplicate suffix: " + node.id);
@@ -287,7 +279,7 @@ final class ConnectedKit {
         for (int level = 0; level < data.size(); level++) {
             var lod = data.get(level);
             Map<String, ModelNode> nodes = new HashMap<>();
-            for (int index = 0; index < lod.nodes.size; index++) { nodes.putIfAbsent(lod.nodes.get(index).id, lod.nodes.get(index)); }
+            for (int index = 0; index < lod.nodes.size(); index++) { nodes.putIfAbsent(lod.nodes.get(index).id, lod.nodes.get(index)); }
             indexed.add(new Parts(parts.get(level), nodes));
             var meshParts = lod.meshParts();
             Map<String, BoundingBox> bounds = new HashMap<>();
@@ -319,7 +311,6 @@ final class ConnectedKit {
         int direction = Integer.numberOfTrailingZeros(piece.links());
         float angle = (float) Math.toRadians(90 - 60 * direction);
         float turn = (float) Math.PI / 2 - angle;
-        // Not Matrix4#rotateRad, whose quaternion libGDX shares between threads: kits load side by side.
         var axis = turn == 0 ? new Matrix4() : new Matrix4().rotate(new Quaternion().setFromAxisRad(Vector3.Z, turn));
         // Turned so that the arm points north, its far end is its highest y.
         float far = bounds(meshParts, node, axis).max.y;
@@ -388,7 +379,7 @@ final class ConnectedKit {
     }
 
     static ModelNode node(ModelData data, String id) {
-        for (int index = 0; index < data.nodes.size; index++) {
+        for (int index = 0; index < data.nodes.size(); index++) {
             if (data.nodes.get(index).id.equals(id)) { return data.nodes.get(index); }
         }
         throw new IllegalArgumentException("Missing kit node " + id);
@@ -593,12 +584,12 @@ final class ConnectedKit {
 
     /**
      * The levels from {@code tile}'s ground up to the foot of the structure on it, whose levels its kit counts from: a
-     * mobile structure's body stands on what it moves on, in the air or in the water ({@link BoardFeatures#mobile}),
+     * mobile structure's body stands on what it moves on, in the air or in the water ({@link BoardFeatures#structure}),
      * the cover's height still its roof; every other structure stands on the ground.
      */
     static int foot(BoardScene.Tile tile) {
         for (var feature : tile.features()) {
-            if (feature.asset().equals(BoardFeatures.MOBILE_STRUCTURE)) {
+            if (feature.asset().equals(BoardFeatures.MOBILE_STRUCTURE) || feature.asset().startsWith(BoardFeatures.MOBILE_STRUCTURE + "@")) {
                 return Math.max(1, tile.cover().height()) - Math.round(feature.height());
             }
         }
@@ -649,7 +640,7 @@ final class ConnectedKit {
      * direction {@code d} (0 where it does not), and the whole assembly turns clockwise by {@code steps} sixths. Each
      * piece stacks through the levels where its tags hold: a base on the ground or a floor where it starts higher, and
      * its own roof where it stops. Module variants are chosen as for a plain building ({@link GpuBuilding#select}).
-     * UVs, images and material factors remain authored. No GL resource belongs here.
+     * UVs, images and material factors remain authored. No GPU resource belongs here.
      */
     static RigidGlb.Data model(Kit kit, int lod, int height, int[] reach, int steps, long seed, String id) {
         var source = kit.lods().get(lod);
@@ -665,16 +656,7 @@ final class ConnectedKit {
     /** Adds {@code source}'s materials, with their images and finishes, to {@code result} for its placed nodes. */
     static void materials(RigidGlb.Data result, RigidGlb.Data source) {
         result.inheritMaterials(source);
-        // libGDX Array reuses its iterator: immutable kit data is read concurrently by terrain workers.
-        for (int index = 0; index < source.materials.size; index++) {
-            var material = source.materials.get(index);
-            var copy = new ModelMaterial();
-            copy.id = material.id;
-            copy.ambient = material.ambient; copy.diffuse = material.diffuse; copy.specular = material.specular;
-            copy.emissive = material.emissive; copy.reflection = material.reflection;
-            copy.shininess = material.shininess; copy.opacity = material.opacity; copy.textures = material.textures;
-            result.materials.add(copy);
-        }
+        result.materials.addAll(source.materials);
     }
 
     /**
@@ -880,7 +862,7 @@ final class ConnectedKit {
 
     /** Adds {@code node}'s parts, placed by {@code frame}, to {@code result} as a mesh of their own. */
     static void append(RigidGlb.Data result, RigidGlb.Data source, ModelNode node, Matrix4 frame, String prefix) {
-        for (int index = 0; index < source.meshes.size; index++) {
+        for (int index = 0; index < source.meshes.size(); index++) {
             append(result, source.meshes.get(index), node, frame, prefix + index + "/");
         }
     }
@@ -891,9 +873,6 @@ final class ConnectedKit {
         var point = new Vector3();
         var included = new HashSet<String>();
         for (var part : node.parts) { included.add(part.meshPartId); }
-        var copy = new ModelMesh();
-        copy.id = prefix + mesh.id;
-        copy.attributes = mesh.attributes;
         var vertices = new FloatArray();
         int[] remap = new int[mesh.vertices.length / RigidGlb.STRIDE];
         Arrays.fill(remap, -1);
@@ -914,26 +893,16 @@ final class ConnectedKit {
                 }
                 indices.add((short) remap[old]);
             }
-            var part = new ModelMeshPart();
-            part.id = prefix + original.id;
-            part.primitiveType = original.primitiveType;
-            part.indices = indices.toArray();
-            parts.add(part);
+            parts.add(new ModelMeshPart(prefix + original.id, indices.toArray()));
         }
         if (parts.isEmpty()) { return; }
-        copy.vertices = vertices.toArray();
-        copy.parts = parts.toArray(ModelMeshPart[]::new);
-        result.meshes.add(copy);
+        result.meshes.add(new ModelMesh(prefix + mesh.id, vertices.shrink(), parts.toArray(ModelMeshPart[]::new)));
         var copiedNode = new ModelNode();
-        copiedNode.id = prefix + node.id; copiedNode.meshId = copy.id;
-        copiedNode.children = new ModelNode[0];
+        copiedNode.id = prefix + node.id;
         List<ModelNodePart> nodeParts = new ArrayList<>();
         for (var original : node.parts) {
             if (parts.stream().noneMatch(part -> part.id.equals(prefix + original.meshPartId))) { continue; }
-            var part = new ModelNodePart();
-            part.meshPartId = prefix + original.meshPartId;
-            part.materialId = original.materialId;
-            nodeParts.add(part);
+            nodeParts.add(new ModelNodePart(prefix + original.meshPartId, original.materialId));
         }
         copiedNode.parts = nodeParts.toArray(ModelNodePart[]::new);
         result.nodes.add(copiedNode);

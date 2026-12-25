@@ -8,10 +8,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Vector3;
 
 /**
  * Cosmetic scatter placement and the independently editable LOD0 meshes in scatter/*.glb; a bush's far levels are its
@@ -27,9 +27,23 @@ final class BoardScatter {
     private BoardScatter() { }
 
     // Scene capture needs only placement; defer geometry loading until a renderer requests a shape.
-    private static final BoardKit<Map<String, BoardShape>> KIT = new BoardKit<>(BoardScatter::load);
+    private static final BoardKit<Map<String, Piece>> KIT = new BoardKit<>(BoardScatter::load);
 
-    private static Map<String, BoardShape> load() {
+    /** A plant turns about Z. Its footprint radius and bottom are invariant across all placements. */
+    record Piece(BoardShape shape, float radius, float bottom) {
+        static Piece of(BoardShape shape) {
+            float radius2 = 0, bottom = Float.POSITIVE_INFINITY;
+            for (var polygon : shape.polygons()) {
+                for (var p : polygon.points()) {
+                    radius2 = Math.max(radius2, p.x * p.x + p.y * p.y);
+                    bottom = Math.min(bottom, p.z);
+                }
+            }
+            return new Piece(shape, (float) Math.sqrt(radius2), bottom);
+        }
+    }
+
+    private static Map<String, Piece> load() {
         List<String> names = new ArrayList<>(List.of("grass"));
         for (int variant = 0; variant < BUSHES; variant++) { names.add("bush-" + variant); }
         for (boolean block : new boolean[] { true, false }) {
@@ -37,7 +51,7 @@ final class BoardScatter {
                 names.add("stone-" + BoardRocks.name(block, variant));
             }
         }
-        Map<String, BoardShape> shapes = new HashMap<>();
+        Map<String, Piece> shapes = new HashMap<>();
         for (String name : names) {
             Map<String, BoardShape> mesh = BoardShape.loadKit("scatter/" + name);
             String node = name + "-lod0";
@@ -45,13 +59,13 @@ final class BoardScatter {
                 throw new IllegalArgumentException("Scatter " + name + " must contain only " + node);
             }
             var shape = mesh.get(node);
-            shapes.put(name, name.startsWith("stone-") ? shape.indexedStone() : shape);
+            shapes.put(name, Piece.of(name.startsWith("stone-") ? shape.indexedStone() : shape));
         }
         return Map.copyOf(shapes);
     }
 
     static BoardShape shape(String name) {
-        return KIT.get().get(name);
+        return KIT.get().get(name).shape();
     }
 
     /** Replace the complete immutable LOD0 kit. */
@@ -62,7 +76,7 @@ final class BoardScatter {
         return BoardRocks.name(slab || BoardRocks.blocks(surface), variant);
     }
 
-    /** Low-poly support and picking mesh, also used by the scatter atlas. */
+    /** Low-poly support and picking mesh for loose stones. */
     static BoardShape rock(BoardScene.Surface surface, int variant, boolean slab) {
         return shape("stone-" + stoneName(surface, variant, slab));
     }
@@ -82,11 +96,11 @@ final class BoardScatter {
     }
 
     /** The small scatter plant is its biome's first bush (the former plant meshes were byte-identical copies). */
-    static BoardShape plant(BoardScene.Surface surface) {
-        return bush(surface, 0);
-    }
+    static Piece plant(BoardScene.Surface surface) { return KIT.get().get(bushName(surface, 0)); }
 
-    /** A bush's levels file, which the scatter stand draws (GpuTerrain#scatterPlant). */
+    static Piece grass() { return KIT.get().get("grass"); }
+
+    /** The instanced model for a captured bush. */
     static String bushAsset(BoardScene.Surface surface, int variant) {
         return "scatter/" + bushName(surface, variant) + "-levels";
     }
@@ -107,7 +121,7 @@ final class BoardScatter {
     /** Bushes stand just above tall grass, with a level cap to keep unusually shallow boards readable. */
     static float bushScale(BoardShape shape, float scale) {
         float variation = Math.clamp((scale - .7f) / .5f, 0, 1);
-        float height = BoardGeometry.width() * GpuGroundCover.MAX_HEIGHT_FRACTION * (1.15f + .15f * variation);
+        float height = BoardGeometry.width() * GroundCoverPlan.MAX_HEIGHT_FRACTION * (1.15f + .15f * variation);
         return Math.min(height, BoardGeometry.level() * .45f) / shape.height();
     }
 
@@ -118,6 +132,13 @@ final class BoardScatter {
     static boolean allowed(BoardScene.Tile tile) {
         return !tile.ultraSublevel() && !tile.backdrop().present() && !tile.bare() && !tile.liquid().volcanic()
               && !BoardFeatures.shaft(tile) && (!tile.liquid().present() || tile.waterDepth() == 0);
+    }
+
+    /** Only live scatter needs a separate plant support. Stones and dry grass use the displayed terrain. */
+    static boolean plantable(BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
+        return (feature.asset().equals("scatter-plant") || BoardFungus.asset(feature.asset()))
+              && !feature.authoredPlacement() && feature.decoration() == null
+              && !tile.liquid().present() && surface.ramps == 0 && allowed(tile);
     }
 
     /** Scatter never enters a pit; dry-bank placements stay above water and shallow stones break its surface. */

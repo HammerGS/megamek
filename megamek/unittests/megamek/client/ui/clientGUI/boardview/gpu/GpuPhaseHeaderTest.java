@@ -23,13 +23,12 @@ import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
-import megamek.client.ui.gdx.UiTestStage;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiTestStage;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.common.enums.GamePhase;
@@ -38,6 +37,7 @@ import megamek.common.planetaryConditions.Light;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
 
 /**
  * The phase header's turn order (the blocks' width and the scroll that keeps the current turn in view) and what the
@@ -90,6 +90,12 @@ class GpuPhaseHeaderTest {
             header.update(inputs(hud, roster));
             assertEquals(List.of("MOVEMENT", upper("GpuBoard.hud.phase.yourTurn"), "You", "· 5 to move", "Enemy",
                   "· 4 to move", "Next:", "Princess"), UiTestStage.texts(header.actor()));
+
+            header.update(inputs(hud, GpuHudFixtures.with(roster, Map.of("phase", GamePhase.FIRING))));
+            assertEquals(List.of(upper("GpuBoard.hud.phase.firing"), upper("GpuBoard.hud.phase.yourTurn")),
+                  UiTestStage.texts(header.actor()));
+            header.update(inputs(hud, roster));
+            assertTrue(UiTestStage.texts(header.actor()).contains("· 5 to move"));
 
             List<GpuBattleStatus.UnitStatus> moved = List.of(GpuHudFixtures.unit(1, OWN, false, false),
                   GpuHudFixtures.unit(2, OWN, false, false), GpuHudFixtures.unit(7, ENEMY, false, true),

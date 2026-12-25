@@ -7,10 +7,10 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Cosmetic portals at authored road exits blocked by a tall wall. Never adds a game connection. */
 record BoardTunnel(Coords road, int direction, Vector3 origin, Vector3 along, BoardRoad.Kind kind, boolean bridge,
@@ -143,9 +143,13 @@ record BoardTunnel(Coords road, int direction, Vector3 origin, Vector3 along, Bo
             for (var mesh : model.meshes) {
                 var vertices = mesh.vertices;
                 var fitted = new BitSet();
-                for (var part : mesh.parts) {
+                for (int p = 0; p < mesh.parts.length; p++) {
+                    var part = mesh.parts[p];
                     boolean lining = part.id.equals("tunnel-lining");
-                    if (lining && open()) { part.indices = withoutEndWall(vertices, part.indices); }
+                    if (lining && open()) {
+                        part = new ModelMeshPart(part.id, withoutEndWall(vertices, part.indices));
+                        mesh.parts[p] = part;
+                    }
                     boolean floor = part.id.equals("tunnel-floor");
                     if (!lining && !floor) { continue; }
                     for (short index : part.indices) {

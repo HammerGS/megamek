@@ -75,6 +75,8 @@ public final class VulkanMaterials implements AutoCloseable {
     private final boolean acceptsArtwork;
     private final VulkanImage[] images;
     private final TextureCache cache;
+    VulkanTarget pipelineTarget;
+    final int vertexBindings;
     private final boolean[] borrowed = new boolean[UNIT_METAL + 1];
     private final VulkanLayerUpdate[] updates = new VulkanLayerUpdate[UNIT_METAL + 1];
     private VulkanBuffer unitParameters;
@@ -504,7 +506,9 @@ public final class VulkanMaterials implements AutoCloseable {
                 if (p == null || borrowed[i]) { continue; }
                 if (cache != null && i < MATERIAL_PLANES) {
                     if (images[i] == null) {
-                        int capacity = VulkanLayerUpdate.capacity(p.layers, gpu.maxImageArrayLayers());
+                        // Only paired palettes grow by single layers. Ice and lava replace complete map sets.
+                        int capacity = textures.colors == textures.data
+                              ? VulkanLayerUpdate.capacity(p.layers, gpu.maxImageArrayLayers()) : p.layers;
                         images[i] = VulkanImage.layerAtlas(gpu, p.width, p.levels, capacity, p.format);
                     }
                 } else {
@@ -537,6 +541,7 @@ public final class VulkanMaterials implements AutoCloseable {
             int extra = cover == null ? 0 : cover.parameters.length;
             parameterBytes = (COVER_OFFSET + extra) * Float.BYTES;
             var bindings = VkDescriptorSetLayoutBinding.calloc(ENVIRONMENT + 1, stack);
+            int vertexMask = 0;
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 // Water spray also reads the board scale on maps without vegetation.
@@ -545,9 +550,11 @@ public final class VulkanMaterials implements AutoCloseable {
                       || ocean != null && (i == ATLAS || i == SHAPE)
                       || cover != null && (i == NOISE || i == OVERLAY)) {
                     stages |= VK_SHADER_STAGE_VERTEX_BIT;
+                    vertexMask |= 1 << i;
                 }
                 bindings.get(i).binding(i).descriptorCount(1).descriptorType(type(i)).stageFlags(stages);
             }
+            vertexBindings = vertexMask;
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(bindings), null, result), "Create material layout");
             layout = result.get(0);
@@ -589,6 +596,12 @@ public final class VulkanMaterials implements AutoCloseable {
             check(vkCreateSampler(device, info, null, result), "Create material sampler");
             return result.get(0);
         }
+    }
+
+    /** Reuse compatible programs on this target. Their shader bytes must remain immutable across revisions. */
+    public VulkanMaterials retainPipelines(VulkanTarget target) {
+        pipelineTarget = target;
+        return this;
     }
 
     long layout() { return layout; }
@@ -724,11 +737,13 @@ public final class VulkanMaterials implements AutoCloseable {
         current.board.mapped().putFloat(ENVIRONMENT_OFFSET * Float.BYTES, image == null ? -1 : gain);
     }
 
-    public void gridShade(float shade) {
-        current.board.mapped().putFloat((REFLECTION_OFFSET + 2) * Float.BYTES, shade);
+    public void boardView(float gridShade, float detailTime) {
+        var board = current.board.mapped();
+        board.putFloat((REFLECTION_OFFSET + 2) * Float.BYTES, gridShade);
+        board.putFloat((ENVIRONMENT_OFFSET + 1) * Float.BYTES, detailTime);
     }
 
-    /** The ice pipeline has its own maps but reads this command slot's board light lists directly. */
+    /** Ice and magma have their own maps but read this command slot's board light lists directly. */
     public void borrowLights(VulkanMaterials terrain) {
         var lights = terrain == null ? null : terrain.current.params;
         var target = current.board.mapped();
@@ -1100,7 +1115,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
         target.put(REFLECTION_OFFSET + 1, 0).put(REFLECTION_OFFSET + 3, 0);
         target.position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);
-        target.put(-1).position(COVER_OFFSET);
+        target.put(-1).put(0).position(COVER_OFFSET);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

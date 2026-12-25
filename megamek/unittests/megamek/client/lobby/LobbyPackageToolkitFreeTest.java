@@ -18,8 +18,8 @@ class LobbyPackageToolkitFreeTest {
 
     private static final Path SOURCES = Path.of("src/megamek/client/lobby");
     private static final Pattern TOOLKIT_IMPORT =
-          Pattern.compile("^\\s*import\\s+(static\\s+)?(javax\\.swing|java\\.awt|com\\.badlogic)\\b.*$",
-                Pattern.MULTILINE);
+          Pattern.compile("^\\s*import\\s+(static\\s+)?(javax\\.swing|java\\.awt|org\\.lwjgl"
+                + "|megamek\\.client\\.ui\\.(toolkit|widgets))\\b.*$", Pattern.MULTILINE);
 
     @Test
     void lobbySourcesImportNoUiToolkit() throws IOException {

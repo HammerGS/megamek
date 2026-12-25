@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
 import megamek.client.ui.util.PlayerColour;
 import megamek.common.Player;
 import megamek.common.board.Coords;
@@ -22,6 +21,7 @@ import megamek.common.units.ConvInfantry;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.FighterSquadron;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanShapes;
 
@@ -83,18 +83,13 @@ record VulkanFamilyCheck(BoardScene.Unit turret, BoardScene.Unit unlit, BoardSce
         }
         var jets = new GpuJumpJets();
         var pilots = new GpuPilotFlames();
-        try {
-            units.effects(jets, pilots, null, .1f);
-            if (pilots.pilotCount() != 1 || pilots.collect(camera.camera) == 0) {
-                throw new AssertionError("Missing pilot flame on the posed turret");
-            }
-            frame(view, readback, scene.withUnits(List.of(unlit, platoon)), new UnitPlayback(), 0);
-            units.effects(jets, pilots, null, .1f);
-            if (pilots.pilotCount() != 0) { throw new AssertionError("Broken flamer kept its pilot"); }
-        } finally {
-            pilots.dispose();
-            jets.dispose();
+        units.effects(jets, pilots, null, .1f);
+        if (pilots.pilotCount() != 1 || pilots.collect(camera.camera) == 0) {
+            throw new AssertionError("Missing pilot flame on the posed turret");
         }
+        frame(view, readback, scene.withUnits(List.of(unlit, platoon)), new UnitPlayback(), 0);
+        units.effects(jets, pilots, null, .1f);
+        if (pilots.pilotCount() != 0) { throw new AssertionError("Broken flamer kept its pilot"); }
         var start = platoon.location();
         var end = turret.location();
         var move = new BoardScene.Movement(platoon.id(), scene.boardId(), List.of(start, end),

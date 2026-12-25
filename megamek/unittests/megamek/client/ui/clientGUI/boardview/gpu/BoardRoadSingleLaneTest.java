@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -25,6 +24,7 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Vector2;
 
 /** Single-lane, one-way roads on the 3D board: their width, markings, direction arrows and the signs where they join. */
 class BoardRoadSingleLaneTest {

@@ -9,14 +9,13 @@ import java.io.File;
 import java.util.HashSet;
 import java.util.List;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardMagmaBedTest {
     @ParameterizedTest
@@ -185,7 +184,6 @@ class BoardMagmaBedTest {
 
     @Test
     void descendingDomeVentLavaDoesNotCreateAnInternalOccludingLip() {
-        GdxNativesLoader.load();
         BoardScene scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 1.board"));
         Coords at = new Coords(15, 13);
         BoardSurface surface = new BoardSurface(scene, scene.tile(at));

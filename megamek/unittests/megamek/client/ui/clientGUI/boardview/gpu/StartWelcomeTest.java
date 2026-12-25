@@ -9,8 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ClickListener;

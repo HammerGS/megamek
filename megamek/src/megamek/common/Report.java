@@ -171,6 +171,11 @@ public class Report implements ReportEntry {
      */
     public int messageId = Report.MESSAGE_NONE;
 
+    /** Opaque identity shared by a check's live lines and their phase-report copies. Zero for ordinary reports. */
+    public long checkId;
+    /** The line containing the target, modifiers, dice and outcome, as opposed to the reason or consequences. */
+    public boolean checkResult;
+
     /**
      * Additional sections to add to raw message prior to inserting tags
      */
@@ -285,6 +290,8 @@ public class Report implements ReportEntry {
     @SuppressWarnings("unchecked")
     public Report(Report r) {
         messageId = r.messageId;
+        checkId = r.checkId;
+        checkResult = r.checkResult;
         extensions = (Vector<Integer>) r.getExtensions().clone();
         indentation = r.indentation;
         newlines = r.newlines;
@@ -483,6 +490,13 @@ public class Report implements ReportEntry {
      * @return This Report to allow chaining
      */
     public Report add(TargetRoll targetRoll) {
+        return add(targetRoll, false);
+    }
+
+    public Report add(TargetRoll targetRoll, boolean obscure) {
+        if (obscure) {
+            obscuredIndexes.put(tagData.size(), Boolean.TRUE);
+        }
         addDataWithTooltip(targetRoll.getValueAsString(), targetRoll.getDesc());
         return this;
     }

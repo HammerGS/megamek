@@ -40,8 +40,8 @@ import org.mockito.MockedStatic;
 
 /**
  * The client's MESSAGE chokepoints routed through the native modal bridge: each returns what its Swing dialog returns
- * for the same answer, and Swing stays in use while no native window draws dialogs. The test thread plays the GL
- * thread; no GL is used. Its helpers are the bridge tests' shared ones: the presented window, the native requests
+ * for the same answer, and Swing stays in use while no native window draws dialogs. The test thread plays the render
+ * thread. Its helpers are the bridge tests' shared ones: the presented window, the native requests
  * awaited and answered, and the Swing dialog's components and buttons.
  */
 @ExtendWith(GpuTestSupport.StagedData.class)

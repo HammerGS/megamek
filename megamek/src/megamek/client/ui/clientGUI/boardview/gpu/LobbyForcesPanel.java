@@ -24,16 +24,16 @@ import megamek.client.lobby.LobbyUnitMenu;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.LobbyForcesController.Target;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChipRow;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiKit.Tone;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiSegmented;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChipRow;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiKit.Tone;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiSegmented;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
@@ -55,9 +55,9 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.force.Force;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's centre column at rest: the forces. Its header holds Random army, Add unit and a ⋮ menu of the force

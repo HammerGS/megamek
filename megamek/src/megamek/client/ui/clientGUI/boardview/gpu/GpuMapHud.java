@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.onChange;
 
 import java.awt.EventQueue;
 import java.io.IOException;
@@ -16,28 +16,27 @@ import megamek.client.lobby.RandomMapForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiFileDialog;
-import megamek.client.ui.gdx.UiHexSides;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiMessageDialog;
-import megamek.client.ui.gdx.UiModal;
-import megamek.client.ui.gdx.UiPopover;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiFileDialog;
+import megamek.client.ui.toolkit.UiHexSides;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiMessageDialog;
+import megamek.client.ui.toolkit.UiModal;
+import megamek.client.ui.toolkit.UiPopover;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Keys;
-import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * Native map workspace: the standalone editor uses UIKit panels; previews use a corner hex card and native LOS.
@@ -80,10 +79,6 @@ final class GpuMapHud implements GpuBoardHud {
     private final Container<Table> menuSlot;
     private final GpuCommandTree tree;
     private final Table bottom = new Table();
-    /** The running print's card at the bottom centre, hidden while nothing prints. */
-    private final Table printSlot = new Table();
-    private UiKit.Progress printProgress;
-    private GpuBoardPrint shownPrint;
     private final GpuLosPanel losPanel;
     private final UiPopover contextMenu;
     private long boardGeneration;
@@ -99,7 +94,7 @@ final class GpuMapHud implements GpuBoardHud {
 
     /** {@code tuningModel} is the model the board view reads; {@code history} the view's (no game plays here). */
     GpuMapHud(BoardSource source, Skin skin, Batch batch, BoardCamera camera, GpuBoardTuning tuningModel,
-          GpuPlaybackHistory history, java.util.function.Supplier<GpuTerrain> terrain) {
+          GpuPlaybackHistory history) {
         this.source = source;
         this.camera = camera;
         this.tuningModel = tuningModel;
@@ -141,11 +136,6 @@ final class GpuMapHud implements GpuBoardHud {
         bottom.setTouchable(Touchable.disabled);
         bottom.bottom().right();
         stage.addActor(bottom);
-        printSlot.setName("map-print-progress");
-        printSlot.setFillParent(true);
-        printSlot.setTouchable(Touchable.childrenOnly);
-        printSlot.setVisible(false);
-        stage.addActor(printSlot);
         losPanel = new GpuLosPanel(ui, stage, source, camera);
         stage.addActor(losPanel.actor());
         contextMenu = new UiPopover(ui);
@@ -163,7 +153,7 @@ final class GpuMapHud implements GpuBoardHud {
         menuLayer.addActor(menuSlot);
         stage.addActor(menuLayer);
         metrics = GpuHud.Metrics.of(stage.getWidth(), stage.getHeight());
-        editor = source.isEditor() ? new GpuBoardEditor(source, ui, stage, terrain, this::frameHex, camera::azimuth) : null;
+        editor = source.isEditor() ? new GpuBoardEditor(source, ui, stage, this::frameHex, camera::azimuth) : null;
         if (editor != null) {
             UiButton settings = utility(GpuUtilityBar.compact(ui, ui.button("hud-utility", "settings",
                   Messages.getString("BoardEditor.settingsButton"), null)));
@@ -193,7 +183,7 @@ final class GpuMapHud implements GpuBoardHud {
     }
 
     @Override
-    public megamek.client.ui.gdx.UiKit uiKit() { return kit.ui; }
+    public megamek.client.ui.toolkit.UiKit uiKit() { return kit.ui; }
 
     @Override
     public void resize(int width, int height, float displayScale) {
@@ -224,7 +214,7 @@ final class GpuMapHud implements GpuBoardHud {
         if (!contextMenu.isVisible() && frame.context() != null) { source.inspect(null); }
         isometric.setDisabled(camera.tactical());
         tactical.pressed(camera.tactical());
-        wireframe.pressed(tuningModel.wireframe()).setDisabled(!tuningModel.supportsWireframe());
+        wireframe.pressed(tuningModel.wireframe());
         menu.pressed(state.dialog == Dialog.MENU);
         tuning.update(new GpuHud.Inputs(frame, view, dialog, preferences, metrics, List.of()));
         if (state.dialog == Dialog.TUNING && UiModal.active(stage) == null) { tuningSlot.toFront(); }
@@ -257,35 +247,6 @@ final class GpuMapHud implements GpuBoardHud {
     }
 
     float displayScale() { return scale; }
-
-    private void createPrintCard() {
-        var ui = kit.ui;
-        printProgress = ui.progress(Messages.getString("GpuBoard.print.preparing"));
-        UiButton cancelPrint = ui.button("hud-mini", null, UiKit.text("Cancel"), null);
-        cancelPrint.setName("map-print-cancel");
-        onChange(cancelPrint, () -> { if (shownPrint != null) { shownPrint.cancel(); } });
-        Table printCard = ui.panel();
-        printCard.setTouchable(Touchable.enabled);
-        printCard.add(ui.header(Messages.getString("CommonMenuBar.PrintMenu"), null, cancelPrint)).growX().row();
-        printCard.add(printProgress).growX().pad(0, 14, 6, 14).row();
-        Label printHint = ui.roleTypeLabel("overline", Messages.getString("GpuBoard.print.hint"), "text.muted");
-        printHint.setWrap(true);
-        printCard.add(printHint).growX().pad(0, 14, 14, 14);
-        printSlot.bottom().add(printCard).width(CARD_WIDTH);
-    }
-
-    /** Shows the running print's step and share done, and Cancel for it; {@code null} hides the card. */
-    void print(GpuBoardPrint print) {
-        shownPrint = print;
-        printSlot.setVisible(print != null);
-        if (print == null) { return; }
-        if (printProgress == null) { createPrintCard(); }
-        var progress = print.progress();
-        printProgress.caption(progress.step()).set(progress.done());
-        // Centred in the board area the editor's panels leave free, above its corner panels, as Fit board frames it.
-        float left = framingLeft() / scale;
-        printSlot.pad(0, left, framingBottom() / scale + metrics.gap(), metrics.width() - left - framingWidth() / scale);
-    }
 
     boolean measuring() { return losPanel.pending(); }
 
@@ -386,7 +347,6 @@ final class GpuMapHud implements GpuBoardHud {
     public void draw() {
         showFilePrompt();
         kit.update(Set.of());
-        GpuHost.windowViewport(stage);
         stage.act(Math.min(stage.host().delta(), .1f));
         stage.draw();
     }
@@ -523,7 +483,7 @@ final class GpuMapHud implements GpuBoardHud {
             return stage.keyDown(key);
         }
         // A tree that holds the keyboard focus (Layers, after a click on a row) takes its navigation keys.
-        if (stage.getKeyboardFocus() instanceof megamek.client.ui.gdx.UiTree && stage.keyDown(key)) { return true; }
+        if (stage.getKeyboardFocus() instanceof megamek.client.ui.toolkit.UiTree && stage.keyDown(key)) { return true; }
         if (key == Keys.ESCAPE) { escape(); return true; }
         // Bare tool keys win inside the editor only; B waits for a picker click without ending a stroke.
         if (editor != null && modifiers == 0 && (key == Keys.B || editor.toolKey(key))) { return true; }

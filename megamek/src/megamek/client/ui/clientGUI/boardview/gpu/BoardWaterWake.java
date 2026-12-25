@@ -208,6 +208,7 @@ final class BoardWaterWake {
         float sx = waders.flows[i * 4], sy = waders.flows[i * 4 + 1];
         float piled = waders.flows[i * 4 + 2], flowing = waders.flows[i * 4 + 3];
         float windy = exposure(wind), surf = surf(windy, clock, cx, cy), half = waders.cutHalf(i);
+        boolean hull = (waders.multiHex & (1 << i)) != 0;
         // The waterline where the cut has nothing: a thin band just outside the footprint.
         float waterline = .15f * radius, rim = .08f * radius + .5f * texel;
         // The lee: downwind of the unit, as wide as it across the wind, widening and filling in over 2.5 radii.
@@ -235,10 +236,14 @@ final class BoardWaterWake {
                 float facing = nx * sx + ny * sy, ahead = Math.max(-facing, 0);
                 float windward = Math.max(-(nx * windX + ny * windY), 0);
                 float near = (float) Math.exp(-Math.max(outside, 0) / (.5f * radius));
-                float off = (outside - waterline) / rim;
-                line[local] = Math.max(line[local], (float) Math.exp(-off * off));
+                if (!hull) {
+                    float off = (outside - waterline) / rim;
+                    line[local] = Math.max(line[local], (float) Math.exp(-off * off));
+                }
                 float shed = Math.max(Math.max(facing, 0), 1 - Math.abs(facing)) * near * flowing;
-                float f = Math.max(Math.max(ahead * ahead * near * piled, shed),
+                // Large hulls only deposit a trailing wake here. The posed cut supplies bow and windward foam.
+                if (hull) { shed *= Math.max(facing, 0); }
+                float f = hull ? shed : Math.max(Math.max(ahead * ahead * near * piled, shed),
                       (float) Math.pow(windward, 1.5) * near * surf);
                 foam[t] = Math.max(foam[t], Math.min(f, 1));
                 float down = dx * windX + dy * windY, abreast = dx * acrossWindX + dy * acrossWindY;

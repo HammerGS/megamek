@@ -7,14 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMeshPart;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNodePart;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -22,6 +14,9 @@ import megamek.common.units.Entity;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 class ConnectedKitTest {
     private record Box(String node, float x0, float y0, float z0, float x1, float y1, float z1) { }
@@ -370,11 +365,8 @@ class ConnectedKitTest {
     private static RigidGlb.Data kit(List<Box> boxes) {
         var data = new RigidGlb.Data();
         data.id = "kit-lod0";
-        var material = new ModelMaterial();
-        material.id = "paint";
+        var material = new ModelMaterial("paint", org.megamek.render.math.Color.WHITE);
         data.materials.add(material);
-        var mesh = new ModelMesh();
-        mesh.id = "mesh";
         var vertices = new FloatArray();
         List<ModelMeshPart> parts = new ArrayList<>();
         for (Box box : boxes) {
@@ -383,10 +375,7 @@ class ConnectedKitTest {
                 vertices.addAll((corner & 1) == 0 ? box.x0() : box.x1(), (corner & 2) == 0 ? box.y0() : box.y1(),
                       (corner & 4) == 0 ? box.z0() : box.z1(), 0, 0, 1, 1, 1, 1, 1, 0, 0);
             }
-            var part = new ModelMeshPart();
-            part.id = box.node() + "/part";
-            part.primitiveType = 4;
-            part.indices = new short[12];
+            var part = new ModelMeshPart(box.node() + "/part", new short[12]);
             int[] corners = { 0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6 };
             for (int i = 0; i < corners.length; i++) { part.indices[i] = (short) (first + corners[i]); }
             parts.add(part);
@@ -395,15 +384,10 @@ class ConnectedKitTest {
             node.translation = new Vector3();
             node.rotation = new Quaternion();
             node.scale = new Vector3(1, 1, 1);
-            var nodePart = new ModelNodePart();
-            nodePart.meshPartId = part.id;
-            nodePart.materialId = material.id;
-            node.parts = new ModelNodePart[] { nodePart };
+            node.parts = new ModelNodePart[] { new ModelNodePart(part.id, material.id) };
             data.nodes.add(node);
         }
-        mesh.vertices = vertices.toArray();
-        mesh.parts = parts.toArray(ModelMeshPart[]::new);
-        data.meshes.add(mesh);
+        data.meshes.add(new ModelMesh("mesh", vertices.toArray(), parts.toArray(ModelMeshPart[]::new)));
         return data;
     }
 

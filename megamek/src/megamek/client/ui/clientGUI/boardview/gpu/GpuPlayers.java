@@ -128,7 +128,7 @@ final class GpuPlayers {
         return snapshot;
     }
 
-    /** GL thread: continues the paused game, else pauses it when it may be paused. */
+    /** Render thread: continues the paused game, else pauses it when it may be paused. */
     void togglePause() {
         source.command(() -> {
             GamePause gamePause = gamePause();
@@ -138,7 +138,7 @@ final class GpuPlayers {
         });
     }
 
-    /** GL thread: asks the player to confirm, then requests victory, as the Commands menu's Request victory does. */
+    /** Render thread: asks the player to confirm, then requests victory, as the Commands menu's Request victory does. */
     void requestVictory() {
         source.command(() -> {
             var gui = source.currentView().getClientgui();
@@ -148,7 +148,7 @@ final class GpuPlayers {
         });
     }
 
-    /** GL thread: ends the hex pick that runs, as its Done ({@code send}: the order goes out) or Cancel does. */
+    /** Render thread: ends the hex pick that runs, as its Done ({@code send}: the order goes out) or Cancel does. */
     void endPick(boolean send) {
         source.command(() -> {
             BoardHexPick picker = picker();
@@ -160,7 +160,7 @@ final class GpuPlayers {
         });
     }
 
-    /** GL thread: the board's left click on {@code coords} goes to the hex pick that runs, and to nothing else. */
+    /** Render thread: the board's left click on {@code coords} goes to the hex pick that runs, and to nothing else. */
     void pickHex(Coords coords) {
         source.command(() -> {
             BoardHexPick picker = picker();

@@ -10,12 +10,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.megamek.render.math.Vector3;
 
 class BoardBridgeMaterialsTest {
     @ParameterizedTest
@@ -231,7 +231,7 @@ class BoardBridgeMaterialsTest {
         scene = BoardScenes.replace(scene, BridgeScenes.withDeckRoad(scene.tile(at), BoardRoad.Kind.DIRT, 1));
         var deck = BoardBridge.deck(scene, scene.tile(at));
         var patches = GpuRoads.deckPatches(scene.tile(at), deck, deck.road(at));
-        assertTrue(patches.stream().anyMatch(patch -> !patch.shape().isEmpty() && GpuRoadMaterial.attribute(patch).value == -5),
+        assertTrue(patches.stream().anyMatch(patch -> !patch.shape().isEmpty() && GpuRoads.finish(patch) == -5),
               "A rock arch has ground-like loose shoulders");
         assertTrue(patches.stream().anyMatch(patch -> !patch.shape().isEmpty() && patch.fade() != null
               && patch.fade().end() > 0), "A dirt road ending on the arch must wear out rather than stop square");

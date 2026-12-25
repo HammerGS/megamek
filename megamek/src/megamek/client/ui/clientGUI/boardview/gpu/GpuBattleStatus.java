@@ -194,7 +194,9 @@ final class GpuBattleStatus {
           * deploy or move waits for a later turn of the deployment or movement phase ({@link Wait}). {@code turns} is
           * whether its facing means anything ({@code GpuMovePlan.facingMatters}); deployment offers no turning otherwise.
           * {@code stranded} is whether an own unit still to deploy or walk on has no hex of its zone it may stand in
-          * ({@code DeploymentReach.hasLegalHex}), so it can never enter.
+          * ({@code DeploymentReach.hasLegalHex}), so it can never enter. {@code conditions} are what it is set to do
+          * beyond its next move, a self-destruct, a shutdown or an abandonment, as the local player may know them
+          * ({@link GpuUnitConditions#of}).
           */
     record UnitStatus(int id, Side side, boolean sensorContact, String name, String chassis, String model,
           double tons, String weightClass, String formation, String pilot, int gunnery, int piloting, double armor,
@@ -204,11 +206,31 @@ final class GpuBattleStatus {
           int boardId, BoardScene.Pixels icon, List<UnitStatusWords.StatusWord> statusWords, int weightClassIndex,
           int declaredAttacks, int ownerId, List<UnitStatusWords.StatusWord> statusTiles, String label, Marks marks,
           int twist, int moveRgb, boolean tmmShown, int walkOnZone, int walkOnRound, Wait deployWait, boolean turns,
-          boolean stranded) {
+          boolean stranded, List<GpuUnitConditions.Condition> conditions, boolean dfaPending, int altitude,
+          boolean groundFacing) {
         UnitStatus {
             destroyedLocations = List.copyOf(destroyedLocations);
             statusWords = List.copyOf(statusWords);
             statusTiles = List.copyOf(statusTiles);
+            conditions = List.copyOf(conditions);
+        }
+
+        /** A unit without conditions, as the HUD tests build it. */
+        UnitStatus(int id, Side side, boolean sensorContact, String name, String chassis, String model,
+              double tons, String weightClass, String formation, String pilot, int gunnery, int piloting, double armor,
+              double structure, int heat, int heatRgb, String heatCapacity, int walk, String run, int jump,
+              String moved, int mpUsed, int hexesMoved, int facing, int tmm, boolean canActNow, boolean pending,
+              boolean done, boolean destroyed, int damageLevel, List<String> destroyedLocations, String heatEffects,
+              Coords position, int boardId, BoardScene.Pixels icon, List<UnitStatusWords.StatusWord> statusWords,
+              int weightClassIndex, int declaredAttacks, int ownerId, List<UnitStatusWords.StatusWord> statusTiles,
+              String label, Marks marks, int twist, int moveRgb, boolean tmmShown, int walkOnZone, int walkOnRound,
+              Wait deployWait, boolean turns, boolean stranded) {
+            this(id, side, sensorContact, name, chassis, model, tons, weightClass, formation, pilot, gunnery,
+                  piloting, armor, structure, heat, heatRgb, heatCapacity, walk, run, jump, moved, mpUsed, hexesMoved,
+                  facing, tmm, canActNow, pending, done, destroyed, damageLevel, destroyedLocations, heatEffects,
+                  position, boardId, icon, statusWords, weightClassIndex, declaredAttacks, ownerId, statusTiles,
+                  label, marks, twist, moveRgb, tmmShown, walkOnZone, walkOnRound, deployWait, turns, stranded,
+                  List.of(), false, 0, true);
         }
 
         /** A unit whose facing means something, as the HUD tests build it. */
@@ -259,7 +281,8 @@ final class GpuBattleStatus {
                   now.mpUsed, now.hexesMoved, now.facing, now.tmm, canActNow, now.pending, now.done, destroyed,
                   damageLevel, destroyedLocations, heatEffects, now.position, now.boardId, icon, statusWords,
                   weightClassIndex, declaredAttacks, ownerId, statusTiles, label, marks, now.twist, now.moveRgb,
-                  now.tmmShown, walkOnZone, walkOnRound, deployWait, turns, stranded);
+                  now.tmmShown, walkOnZone, walkOnRound, deployWait, turns, stranded, conditions, now.dfaPending,
+                  now.altitude, now.groundFacing);
         }
 
         /** A unit without a twist, movement colour or shown modifier, as the HUD tests that do not draw bases build it. */
@@ -367,6 +390,7 @@ final class GpuBattleStatus {
         boolean deploying = game.getPhase().isDeployment();
         GameTurn nextLocal = !deploying && !game.getPhase().isMovement() ? null
               : remaining.stream().filter(turn -> turn.isValid(localId, game)).findFirst().orElse(null);
+        int round = GpuReportLog.displayRound(game.getRoundCount(), game.getReports(0));
         List<UnitStatus> units = new ArrayList<>();
         for (Entity entity : listed) {
             Side side = side(entity.getOwnerId() == localId, entity.getOwner(), local);
@@ -400,12 +424,12 @@ final class GpuBattleStatus {
             boolean stranded = side == Side.OWN && !carried && (deploying || game.getPhase().isMovement())
                   && stranded(game, entity);
             units.add(unit(game, entity, side, canActNow, pending,
-                  icon.apply(entity), words, tiles, attacks.getOrDefault(entity.getId(), 0), wait, stranded));
+                  icon.apply(entity), words, tiles, attacks.getOrDefault(entity.getId(), 0), wait, stranded,
+                  GpuUnitConditions.of(game, entity, entity.getOwnerId() == localId, round)));
         }
         boolean doubleBlind = game.getOptions().booleanOption(OptionsConstants.ADVANCED_DOUBLE_BLIND);
         // The arcs follow the pointer and the focus, which the source knows only later: they stay until arcs() runs.
-        Snapshot next = new Snapshot(GpuReportLog.displayRound(game.getRoundCount(), game.getReports(0)),
-              game.getPhase(), activeTurn != null, localId, actorId, slots, turnIndex, units, initiative(game, local),
+        Snapshot next = new Snapshot(round, game.getPhase(), activeTurn != null, localId, actorId, slots, turnIndex, units, initiative(game, local),
               doubleBlind, links(game, units, c3), snapshot.arc(),
               doubleBlind ? List.of() : incoming(game, localId, local), deploying && emplacementsOnly(game));
         if (!next.equals(snapshot)) {
@@ -541,8 +565,8 @@ final class GpuBattleStatus {
     /**
      * The attack actions the units have declared in a phase, one per weapon, from the game's pending actions (the list
      * BoardView.refreshAttacks draws its arrows from). Searchlight illumination is no attack and is left out. In a
-     * {@code physical} phase the charges, death from above attacks and rams declared while moving count too, although
-     * the board draws no arrow for them: the game keeps them in lists of their own until they resolve at the end of
+     * {@code physical} phase the charges, death from above attacks and rams declared while moving count too:
+     * the game keeps them in lists of their own until they resolve at the end of
      * that phase. As in BoardView.addAttack, a handheld weapon's attack counts for the unit carrying it
      * ({@link #attacker}, never null here), and an artillery attack aimed at a hex stays secret when its owner is the
      * local player's enemy. During the local player's firing turn the pending actions also hold the attacks
@@ -705,7 +729,7 @@ final class GpuBattleStatus {
     /** The values the Swing unit display and tooltip show; no rule is recomputed here. */
     private static UnitStatus unit(Game game, Entity entity, Side side, boolean canActNow, boolean pending,
           BoardScene.Pixels icon, List<UnitStatusWords.StatusWord> statusWords, List<UnitStatusWords.StatusWord> statusTiles,
-          int declaredAttacks, Wait wait, boolean stranded) {
+          int declaredAttacks, Wait wait, boolean stranded, List<GpuUnitConditions.Condition> conditions) {
         Force formation = game.getForces().getForce(entity);
         boolean tracksHeat = entity.getHeatCapacity() != Entity.DOES_NOT_TRACK_HEAT;
         String heatEffects = "";
@@ -744,7 +768,12 @@ final class GpuBattleStatus {
               GUIPreferences.getInstance().getColorForMovement(entity.moved).getRGB(),
               UnitAnnotations.tmmShown(entity, game.getPhase()),
               walkOnZone(entity), Math.max(Math.max(1, entity.getDeployRound()), game.getRoundCount()), wait,
-              GpuMovePlan.facingMatters(entity), stranded);
+              GpuMovePlan.facingMatters(entity), stranded, conditions,
+              entity.moved == EntityMovementType.MOVE_JUMP && game.getPhase().isDuringOrAfter(GamePhase.MOVEMENT)
+                    && game.getPhase().isBefore(GamePhase.PHYSICAL_REPORT) && entity.isMakingDfa(),
+              entity.isAero() && entity.isAirborne() && !game.isOnSpaceMap(entity) ? entity.getAltitude() : 0,
+              !entity.isAero() && !game.isOnSpaceMap(entity)
+                    && !(entity instanceof megamek.common.units.AbstractBuildingEntity));
     }
 
     /**

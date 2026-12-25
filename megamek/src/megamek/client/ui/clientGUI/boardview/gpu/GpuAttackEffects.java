@@ -8,20 +8,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.WeaponType;
 import megamek.common.weapons.handlers.AreaEffectHelper;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** Bounded procedural effects using the posed assembly's actual muzzle/launcher emitters. No rules or hit tests. */
-final class GpuAttackEffects implements Disposable {
+final class GpuAttackEffects {
     private static final MMLogger LOGGER = MMLogger.create(GpuAttackEffects.class);
     private static final int MAX_MUZZLES = 512;
     private static final int FLAME_PUFFS = 32;
@@ -58,10 +56,10 @@ final class GpuAttackEffects implements Disposable {
     private final Vector3 direction = new Vector3();
     private final Vector3 point = new Vector3();
     private final Vector3 end = new Vector3();
+    private final Vector3 intercept = new Vector3();
     private UnitAttack attack;
     private List<UnitAttack> volley = List.of();
-    private GpuUnitModels library;
-    private Map<String, ? extends ModelInstance> instances = Map.of();
+    private Map<String, GpuUnitInstance> instances = Map.of();
     private final GpuMissileEffects missiles = new GpuMissileEffects();
     private final GpuExplosionEffects explosions = new GpuExplosionEffects();
     /** The brightest effect lights a frame hands the terrain: binning stays cheap under the heaviest barrage. */
@@ -100,8 +98,8 @@ final class GpuAttackEffects implements Disposable {
     private final List<GpuLavaLighting.Source> weaponLights = new ArrayList<>();
     private final GpuArtilleryBlast artilleryBlasts = new GpuArtilleryBlast();
     private final GpuEffectBatch flames = new GpuEffectBatch(2048);
-    private final GpuEffectBatch beams = new GpuEffectBatch(MAX_MUZZLES * 4, "beams");
-    private final GpuEffectBatch projectiles = new GpuEffectBatch(2048, "projectiles");
+    private final GpuEffectBatch beams = new GpuEffectBatch(MAX_MUZZLES * 4);
+    private final GpuEffectBatch projectiles = new GpuEffectBatch(2048);
     private final Vector3 electricAxis = new Vector3(), electricSide = new Vector3(), electricUp = new Vector3();
     private final Vector3 electricStart = new Vector3(), electricEnd = new Vector3();
     private final Vector3 flameWidth = new Vector3(), flameLength = new Vector3();
@@ -116,7 +114,6 @@ final class GpuAttackEffects implements Disposable {
      */
     record Trace(Vector3 origin, Vector3 forward, Vector3 target, boolean impact, Vector3 aim, float progress,
           boolean opening, boolean infantryFigure) {
-        Trace(Vector3 origin, Vector3 forward, Vector3 target, boolean impact) { this(origin, forward, target, impact, target, 1); }
         Trace(Vector3 origin, Vector3 forward, Vector3 target, boolean impact, Vector3 aim, float progress) {
             this(origin, forward, target, impact, aim, progress, false, false);
         }
@@ -128,27 +125,21 @@ final class GpuAttackEffects implements Disposable {
     private final Map<UnitAttack, Map<String, GpuMissileEffects.Launch>> launches = new HashMap<>();
     private final java.util.Set<UnitAttack> groundComplete = new java.util.HashSet<>();
     private int muzzleCount;
-    private final java.util.List<Trace> interceptionBeams = new java.util.ArrayList<>();
-    private int airbursts;
 
-    List<Trace> interceptionBeams() { return List.copyOf(interceptionBeams); }
-    int airburstCount() { return airbursts; }
-
-    void update(UnitAttack next, GpuUnitModels library, Map<String, ? extends ModelInstance> instances) {
-        update(next == null ? List.of() : List.of(next), library, instances);
+    void update(UnitAttack next, Map<String, GpuUnitInstance> instances) {
+        update(next == null ? List.of() : List.of(next), instances);
     }
 
-    void update(List<UnitAttack> next, GpuUnitModels library, Map<String, ? extends ModelInstance> instances) {
-        update(next, List.of(), library, instances);
+    void update(List<UnitAttack> next, Map<String, GpuUnitInstance> instances) {
+        update(next, List.of(), instances);
     }
 
-    void update(List<UnitAttack> next, List<UnitAttack> completed, GpuUnitModels library,
-          Map<String, ? extends ModelInstance> instances) {
+    void update(List<UnitAttack> next, List<UnitAttack> completed,
+          Map<String, GpuUnitInstance> instances) {
         // A completed shot holds callbacks into the terrain that was installed during its flight.
         attack = null;
         camera = null;
         this.volley = next;
-        this.library = library;
         this.instances = instances;
         if (!launches.isEmpty() || !traces.isEmpty() || !groundComplete.isEmpty()) {
             var retained = new java.util.HashSet<>(next);
@@ -158,7 +149,7 @@ final class GpuAttackEffects implements Disposable {
             groundComplete.retainAll(retained);
         }
         missiles.begin();
-        // Keep the last frame's fireballs until render() so lights() can illuminate the opaque pass.
+        // Keep the last frame's fireballs until collect() so lights() can illuminate the opaque pass.
     }
 
     /** Area rounds contribute once from the actual blast, including a server-placed scatter landing. */
@@ -191,11 +182,6 @@ final class GpuAttackEffects implements Disposable {
         return shake.apply(view);
     }
 
-    private GpuUnitModel assembly(BoardScene.Unit unit, ModelInstance instance) {
-        if (library != null) { return library.loaded(unit.model(), unit.id(), unit.part()); }
-        return instance instanceof GpuUnitInstance posed ? posed.visual() : null;
-    }
-
     private void prepare(UnitAttack next) {
         attack = next;
         muzzleCount = 0;
@@ -207,9 +193,7 @@ final class GpuAttackEffects implements Disposable {
               attack.event.attacker().location().coords().distance(attack.event.destination().coords()));
         var event = attack.event;
         var unit = event.attacker();
-        var shown = instances.get(unit.id() + ":" + unit.part());
-        var assembly = assembly(unit, shown);
-        var instance = GpuUnitInstance.pose(shown);
+        var instance = instances.get(unit.id() + ":" + unit.part());
         var receiving = event.target();
         var victim = receiving != null && receiving.sensorContact() ? null : GpuUnitInstance.pose(instances, receiving);
         UnitAttack.center(instance, unit.location(), point);
@@ -222,8 +206,8 @@ final class GpuAttackEffects implements Disposable {
         var paths = traces.computeIfAbsent(attack, ignored -> new HashMap<>());
         captured.values().forEach(missiles::add);
         var represented = new java.util.HashSet<String>();
-        if (assembly != null && instance != null) {
-            for (var binding : assembly.equipment()) {
+        if (instance != null) {
+            for (var binding : instance.visual().equipment()) {
                 int owner = binding.memberId() < 0 ? event.entityId() : binding.memberId();
                 represented.add(owner + ":" + binding.index());
                 if (captured.containsKey(binding.node())) { continue; }
@@ -252,7 +236,7 @@ final class GpuAttackEffects implements Disposable {
                     var emitter = emitters.get(barrel);
                     liveMuzzle();
                     emitter.world(instance, muzzles[muzzleCount], forwards[muzzleCount]);
-                    float size = MathUtils.clamp(attachment.bounds().getDimensions(point).len()
+                    float size = Math.clamp(attachment.bounds().getDimensions(point).len()
                           * instance.transform.getScaleX() * .5f, 1.5f, 14);
                     String key = binding.node() + ":" + (barrel + 1) + (bullet && index > 0 ? ":round-" + index : "");
                     // A TAG is a designator whatever its model's emitter says.
@@ -373,7 +357,6 @@ final class GpuAttackEffects implements Disposable {
         return endpoints[index];
     }
 
-    int missileCount() { return missiles.missileCount(); }
     int smokeCount() { return missiles.smokeCount(); }
     GpuMissileEffects missiles() { return missiles; }
     GpuEffectBatch exhaust() { return missiles.exhaust(); }
@@ -432,7 +415,6 @@ final class GpuAttackEffects implements Disposable {
             }
         }
     }
-    int flameParticleCount() { return flames.size(); }
 
     private float contactSeconds(int index) {
         float start = UnitAttack.ANTICIPATION_SECONDS + roundDelays[index];
@@ -449,7 +431,7 @@ final class GpuAttackEffects implements Disposable {
     /** The live nuclear blasts' shock fronts (GpuArtilleryBlast#shocks); how many. */
     int shocks(float[] out) { return artilleryBlasts.shocks(out); }
 
-    /** A different board ends persistent blasts; their reusable GPU effects and warm programs stay owned here. */
+    /** A different board ends persistent blasts and their lighting. */
     void clearArtilleryBlasts() {
         artilleryBlasts.clear();
         weaponLights.clear();
@@ -498,8 +480,6 @@ final class GpuAttackEffects implements Disposable {
     }
 
     void setSmokeLight(Color light) {
-        flames.setSmokeLight(light);
-        missiles.setSmokeLight(light);
         explosions.setSmokeLight(light);
     }
 
@@ -509,14 +489,6 @@ final class GpuAttackEffects implements Disposable {
     /** How fuel-air rounds burn in the board's atmosphere, which their blast follows as the rules do. */
     void setFuelAirStrength(AreaEffectHelper.FuelAirStrength strength) { artilleryBlasts.setFuelAirStrength(strength); }
 
-    float flameSize() {
-        float size = 0;
-        for (int index = 0; index < muzzleCount; index++) {
-            if ("flame".equals(effects[index])) { size = Math.max(size, flameSizes[index]); }
-        }
-        return size;
-    }
-
     private Vector3 origin(int index) {
         if (origins[index] == null) {
             origins[index] = new Vector3();
@@ -524,41 +496,8 @@ final class GpuAttackEffects implements Disposable {
         return origins[index];
     }
 
-    void render(Camera camera) {
-        render(camera, null);
-    }
-
-    void render(Camera camera, GpuEffectDepth depth) {
-        render(camera, depth, List.of());
-    }
-
-    void render(Camera camera, GpuEffectDepth depth, List<MeepleCasualties.Casualty> casualties) {
-        render(camera, depth, casualties, List.of());
-    }
-
-    /** With the dust of the structures coming down ({@code collapses}) beside the casualties' explosions. */
-    void render(Camera camera, GpuEffectDepth depth, List<MeepleCasualties.Casualty> casualties,
-          List<java.util.function.Consumer<GpuExplosionEffects>> collapses) {
-        if (!collectShots(camera, casualties, collapses)) { return; }
-        missiles.render(camera);
-        if (depth == null) { explosions.render(camera); }
-        else { explosions.render(camera, depth); }
-        // Alpha blending retains orange/red detail where flame puffs overlap instead of bleaching into a beam.
-        flames.render(camera, flames.size());
-        projectiles.render(camera, 0);
-        beams.render(camera, 0);
-    }
-
-    /** Generate the same quads and projectile poses as render, without an OpenGL context. */
     void collect(Camera camera, GpuMissileEffects.Bodies bodies, List<MeepleCasualties.Casualty> casualties,
           List<Consumer<GpuExplosionEffects>> collapses) {
-        if (collectShots(camera, casualties, collapses)) { missiles.collect(camera, bodies); }
-    }
-
-    private boolean collectShots(Camera camera, List<MeepleCasualties.Casualty> casualties,
-          List<Consumer<GpuExplosionEffects>> collapses) {
-        interceptionBeams.clear();
-        airbursts = 0;
         explosions.begin();
         weaponLights.clear();
         missiles.begin();
@@ -566,7 +505,7 @@ final class GpuAttackEffects implements Disposable {
         beams.begin();
         projectiles.begin();
         if (volley.isEmpty() && artilleryBlasts.size() == 0 && casualties.isEmpty()
-              && collapses.isEmpty()) { return false; }
+              && collapses.isEmpty()) { return; }
         this.camera = camera;
         for (var casualty : casualties) {
             casualty.explosions(explosions);
@@ -584,7 +523,7 @@ final class GpuAttackEffects implements Disposable {
         }
         renderInterceptions();
         artilleryBlasts.emit(explosions);
-        return true;
+        missiles.collect(camera, bodies);
     }
 
     private record CounterMuzzle(Vector3 origin, String effect) { }
@@ -602,12 +541,10 @@ final class GpuAttackEffects implements Disposable {
                 if (!counter.defensive() || counter.interception() == null || counter.event.attacker().sensorContact()
                       || !counter.interception().id().equals(salvo.interception().id())) { continue; }
                 var unit = counter.event.attacker();
-                var shown = instances.get(unit.id() + ":" + unit.part());
-                var assembly = assembly(unit, shown);
-                var instance = GpuUnitInstance.pose(shown);
+                var instance = instances.get(unit.id() + ":" + unit.part());
                 int before = counters.size();
-                if (assembly != null && instance != null) {
-                    for (var binding : assembly.equipment()) {
+                if (instance != null) {
+                    for (var binding : instance.visual().equipment()) {
                         if (!counter.fires(binding)) { continue; }
                         for (var emitter : binding.emitters()) {
                             if (!firingEmitter(emitter) || instance.joint(emitter.node()) == null) { continue; }
@@ -634,12 +571,11 @@ final class GpuAttackEffects implements Disposable {
                     float contact = destroyed ? launch.endSeconds(missile)
                           : MathUtils.lerp(start, salvo.roundContactSeconds(launch.profile(), 0), stop);
                     float age = salvo.seconds - contact;
-                    var intercept = GpuMissileEffects.position(launch, missile, stop, new Vector3());
+                    GpuMissileEffects.position(launch, missile, stop, intercept);
                     if (destroyed && age >= 0 && age < UnitAttack.RECOVERY_SECONDS) {
                         float fade = 1 - age / UnitAttack.RECOVERY_SECONDS;
                         explosions.playbackSource(launch, salvo.seconds);
                         explosions.burst(intercept, 7, 1 - fade, launch.seed() + missile);
-                        airbursts++;
                     }
                     if (counters.isEmpty()) { continue; }
                     var counter = counters.get(ordinal++ % counters.size());
@@ -648,7 +584,6 @@ final class GpuAttackEffects implements Disposable {
                         GpuMissileEffects.position(launch, missile,
                               Math.min(stop, GpuMissileEffects.progress(launch, missile, salvo.seconds)), end);
                         beam(counter.origin(), end, .5f, LASER, 1 - Math.max(0, age) / .06f, salvo.seconds);
-                        interceptionBeams.add(new Trace(counter.origin().cpy(), new Vector3(), end.cpy(), destroyed));
                     } else {
                         if (destroyed && age >= 0 && age < UnitAttack.RECOVERY_SECONDS) {
                             impactSparks(counter.origin(), intercept, age / UnitAttack.RECOVERY_SECONDS, .7f, 8, launch.seed() + missile, true);
@@ -739,7 +674,7 @@ final class GpuAttackEffects implements Disposable {
                     }
                 }
                 if (attack.seconds >= contact) { continue; }
-                float t = MathUtils.clamp(age / Math.max(.0001f, contact - UnitAttack.ANTICIPATION_SECONDS - roundDelays[index]), 0, 1);
+                float t = Math.clamp(age / Math.max(.0001f, contact - UnitAttack.ANTICIPATION_SECONDS - roundDelays[index]), 0, 1);
                 switch (effect) {
                     case "laser" -> {
                         float power = Math.min(1, t * 8);
@@ -855,7 +790,7 @@ final class GpuAttackEffects implements Disposable {
 
     /** A Gauss discharge grows with its slug's damage: the Light Gauss's 8 to the Heavy Gauss's 25, a HAG's small slugs. */
     private static float gaussSize(ResolvedAttack.Shot profile) {
-        return profile == null ? 1.6f : MathUtils.clamp((float) Math.sqrt(Math.max(1, profile.damagePerHit()) / 5), .6f, 2.4f);
+        return profile == null ? 1.6f : Math.clamp((float) Math.sqrt(Math.max(1, profile.damagePerHit()) / 5), .6f, 2.4f);
     }
 
     private void muzzlePuff(float radius, float kind, float alpha) {
@@ -869,7 +804,7 @@ final class GpuAttackEffects implements Disposable {
         float contact = attack.roundContactSeconds(profiles[index], 0);
         int seed = attack.event.result().id().hashCode() ^ index * 7919 ^ (int) (attack.seconds * 36) * 109;
         if (attack.seconds < UnitAttack.ANTICIPATION_SECONDS) {
-            float charge = MathUtils.clamp(attack.seconds / UnitAttack.ANTICIPATION_SECONDS, 0, 1);
+            float charge = Math.clamp(attack.seconds / UnitAttack.ANTICIPATION_SECONDS, 0, 1);
             float radius = .4f + charge * 3.5f;
             electricGlow(muzzle, radius, charge);
             light(muzzle.cpy(), PPC_CHARGE_LIGHT * charge * beamScale, PPC_LIGHT, BoardGeometry.width() * .35f);
@@ -880,7 +815,7 @@ final class GpuAttackEffects implements Disposable {
                 electricArc(muzzle, point, radius * .3f, 3, seed + arc * 31, charge);
             }
         } else if (attack.seconds < contact) {
-            float fade = MathUtils.clamp((contact - attack.seconds) / .05f, 0, 1);
+            float fade = Math.clamp((contact - attack.seconds) / .05f, 0, 1);
             electricGlow(muzzle, 5, fade);
             beam(muzzle, finish, PPC_BEAM_WIDTH, PPC, fade, attack.seconds);
             electricArc(muzzle, finish, 7, 16, seed, fade);
@@ -931,7 +866,7 @@ final class GpuAttackEffects implements Disposable {
         boolean ppc = weapon != null && weapon.hasFlag(WeaponType.F_PPC);
         if (weapon == null || !ppc && !weapon.hasFlag(WeaponType.F_LASER)) { return 1; }
         int damage = weapon.getDamage(range);
-        return damage <= 0 ? 1 : MathUtils.clamp(damage / (ppc ? 10f : 5f), .4f, 3);
+        return damage <= 0 ? 1 : Math.clamp(damage / (ppc ? 10f : 5f), .4f, 3);
     }
 
     /** A laser's light: its tint in linear light, as bright as a muzzle flash. */
@@ -995,8 +930,8 @@ final class GpuAttackEffects implements Disposable {
             }
             return;
         }
-        float fadeIn = MathUtils.clamp(on / .08f, 0, 1);
-        float fadeOut = MathUtils.clamp((attack.duration - attack.seconds) / .3f, 0, 1);
+        float fadeIn = Math.clamp(on / .08f, 0, 1);
+        float fadeOut = Math.clamp((attack.duration - attack.seconds) / .3f, 0, 1);
         float pulse = GpuDesignators.pulse(on);
         GpuDesignators.draw(beams, camera, muzzle, target, fadeIn * fadeOut * pulse, pulse);
     }
@@ -1020,7 +955,7 @@ final class GpuAttackEffects implements Disposable {
      * A beam lights all along its length, from the weapon to where it ends, as a tube as wide as the beam, and most
      * where it strikes.
      */
-    static void beamLights(Vector3 start, Vector3 finish, float width, Vector3 color, float beam, float strike,
+    private static void beamLights(Vector3 start, Vector3 finish, float width, Vector3 color, float beam, float strike,
           List<GpuLavaLighting.Source> lights) {
         float size = BoardGeometry.width() * .35f;
         light(lights, start.cpy(), finish.cpy(), beam, color, size, width);
@@ -1032,13 +967,13 @@ final class GpuAttackEffects implements Disposable {
         direction.set(finish).sub(start);
         float time = (attack.seconds - UnitAttack.ANTICIPATION_SECONDS)
               / Math.max(.18f, attack.flightSeconds);
-        float fade = MathUtils.clamp((UnitAttack.ANTICIPATION_SECONDS + attack.flightSeconds
+        float fade = Math.clamp((UnitAttack.ANTICIPATION_SECONDS + attack.flightSeconds
               + UnitAttack.RECOVERY_SECONDS - attack.seconds) / .16f, 0, 1);
         float seed = (attack.event.result().id().hashCode() & 255) * .17f;
         flameSide.set(direction).crs(Vector3.Z).nor();
         if (flameSide.isZero()) { flameSide.set(Vector3.X); }
         flameUp.set(flameSide).crs(direction).nor();
-        float burning = MathUtils.clamp(time, 0, 1) * fade;
+        float burning = Math.clamp(time, 0, 1) * fade;
         // The stream lights from the nozzle to its leading packet, growing with it, as wide as its packets midway.
         light(weaponLights, start.cpy(), start.cpy().mulAdd(direction, Math.min(1, time)), .9f * burning, FLAMER_LIGHT,
               size * 10, size * 2);
@@ -1085,8 +1020,8 @@ final class GpuAttackEffects implements Disposable {
             flameLength.set(camera.direction).crs(flameWidth).nor()
                   .scl(Math.max(radius * 1.35f, direction.len() / FLAME_PUFFS));
             flameWidth.scl(radius);
-            float opacity = .8f * MathUtils.clamp(age * 16, 0, 1)
-                  * (1 - MathUtils.clamp((age - 1) / .12f, 0, 1)) * fade;
+            float opacity = .8f * Math.clamp(age * 16, 0, 1)
+                  * (1 - Math.clamp((age - 1) / .12f, 0, 1)) * fade;
             // Integer part identifies a packet; the fractional part is its normalized age for the flame shader.
             flames.quad(point, flameWidth, flameLength, -1, 2 + puff + age / 1.12f, opacity);
         }
@@ -1217,33 +1152,6 @@ final class GpuAttackEffects implements Disposable {
     }
 
     private void glow(Vector3 center, float radius, int kind, float phase, float alpha) {
-        projectiles.billboard(camera, center, radius, kind + MathUtils.clamp(phase, 0, .99f), alpha);
-    }
-
-    /** Links the programs of every weapon effect now (GpuBattleView's warm-up), not at the first shot in play. */
-    void prepare() {
-        flames.prepare();
-        beams.prepare();
-        projectiles.prepare();
-        missiles.prepare();
-        explosions.prepare();
-    }
-
-    @Override
-    public void dispose() {
-        attack = null;
-        camera = null;
-        volley = List.of();
-        instances = Map.of();
-        library = null;
-        launches.clear();
-        traces.clear();
-        groundComplete.clear();
-        missiles.dispose();
-        explosions.dispose();
-        artilleryBlasts.clear();
-        flames.dispose();
-        beams.dispose();
-        projectiles.dispose();
+        projectiles.billboard(camera, center, radius, kind + Math.clamp(phase, 0, .99f), alpha);
     }
 }

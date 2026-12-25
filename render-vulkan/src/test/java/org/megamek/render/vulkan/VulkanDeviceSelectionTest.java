@@ -13,6 +13,15 @@ import org.lwjgl.vulkan.VkSurfaceFormatKHR;
 
 class VulkanDeviceSelectionTest {
     @Test
+    void missingDriverReportsTheProblemAndKeepsTheNativeDiagnostic() {
+        var error = assertThrows(IllegalStateException.class,
+              () -> VulkanDevice.check(VK_ERROR_INCOMPATIBLE_DRIVER, "vkCreateInstance"));
+        assertTrue(error.getMessage().contains("Vulkan driver"));
+        assertTrue(error.getMessage().contains("vkCreateInstance"));
+        assertTrue(error.getMessage().contains("VkResult " + VK_ERROR_INCOMPATIBLE_DRIVER));
+    }
+
+    @Test
     void softwareNeverDisplacesHardwareOnHybridSystems() {
         int intel = 0x8086, nvidia = 0x10DE;
         int integrated = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, discrete = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
@@ -24,6 +33,14 @@ class VulkanDeviceSelectionTest {
             assertTrue(VulkanDevice.rank(integrated, intel, null) > VulkanDevice.rank(type, 0, null));
             assertTrue(VulkanDevice.rank(discrete, nvidia, powerSaving) > VulkanDevice.rank(type, 0, powerSaving));
         }
+    }
+
+    @Test
+    void storageBufferLimitsAreComparedAsUnsignedVulkanValues() {
+        assertFalse(VulkanDevice.supportsStorageBuffers(0));
+        assertFalse(VulkanDevice.supportsStorageBuffers(VulkanInstancePass.STORAGE_COUNT - 1));
+        assertTrue(VulkanDevice.supportsStorageBuffers(VulkanInstancePass.STORAGE_COUNT));
+        assertTrue(VulkanDevice.supportsStorageBuffers(-1));
     }
 
     @Test

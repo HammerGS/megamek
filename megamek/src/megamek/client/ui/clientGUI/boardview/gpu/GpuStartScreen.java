@@ -14,7 +14,6 @@ import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -36,17 +35,17 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.DesignTokens.Presentation;
 import megamek.client.ui.design.swing.TokenFonts;
-import megamek.client.ui.gdx.DisplayScale;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiListPopup;
-import megamek.client.ui.gdx.UiModal;
-import megamek.client.ui.gdx.UiOptionBar;
-import megamek.client.ui.gdx.UiPixels;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.settings.ClientSettingsForm;
+import megamek.client.ui.toolkit.DisplayScale;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiListPopup;
+import megamek.client.ui.toolkit.UiModal;
+import megamek.client.ui.toolkit.UiOptionBar;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Affine;
@@ -54,7 +53,6 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -69,9 +67,10 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The start screen: a greeting typed over a dark field, the art revealed over it tile by tile, then the main menu
@@ -163,7 +162,7 @@ final class GpuStartScreen implements GpuHost.Screen {
     private StartSkinEditor skinEditor;
     /** The menu column's left edge, as last laid out. */
     private float menuLeft;
-    /** The screen's libGDX dialogs, such as the briefing's camo, rules and conditions; null before it is made. */
+    /** The screen's native dialogs, such as the briefing's camo, rules and conditions; null before it is made. */
     LobbyNativeDialogs dialogs;
 
     private BufferedImage art;
@@ -274,7 +273,7 @@ final class GpuStartScreen implements GpuHost.Screen {
         art = artFile == null ? null : readImage(artFile);
         BufferedImage logoImage = content.logo();
         if (logoImage != null) {
-            logoTexture = texture(logoImage, true);
+            logoTexture = UiPixels.rgba(logoImage, Texture.Filter.MIPMAP);
             logo = new Image(logoTexture);
             stage.addActor(logo);
         }
@@ -283,18 +282,9 @@ final class GpuStartScreen implements GpuHost.Screen {
         }
         if (command) {
             effects = new StartCommandEffects(mint);
-            if (!effects.ready()) {
-                effects.dispose();
-                effects = null;
-            } else {
-                chartStars();
-            }
+            chartStars();
         } else {
             battle = new StartBattleEffects();
-            if (!battle.ready()) {
-                battle.dispose();
-                battle = null;
-            }
         }
         bottomRow = bottomRow();
         stage.addActor(bottomRow);
@@ -464,7 +454,7 @@ final class GpuStartScreen implements GpuHost.Screen {
     /** Saves the frame just drawn as the developer switch's PNG, then quits when it asks to. */
     private void saveShot() {
         shotSaved = true;
-        GpuHost.capture(probe.shot(), bw, bh, () -> {
+        GpuHost.desktop.capture(probe.shot(), () -> {
             if (probe.quit()) {
                 window.quit();
             }
@@ -1161,16 +1151,13 @@ final class GpuStartScreen implements GpuHost.Screen {
         scale = DisplayScale.read(stage.host(), preferences.getGUIScale());
         boardSkin.uiTheme().wantScale(scale);
         stage.resize(width, height, 1 / scale);
-        bw = stage.host().pixelWidth();
-        bh = stage.host().pixelHeight();
+        bw = stage.host().width();
+        bh = stage.host().height();
         w = bw / scale;
         h = bh / scale;
         pixels.setToOrtho(bw, bh);
         if (effects != null) {
             effects.resize(bw, bh);
-        }
-        if (battle != null) {
-            battle.resize(bw, bh);
         }
         layoutTiles();
         rebuildBackdrop();
@@ -1229,7 +1216,7 @@ final class GpuStartScreen implements GpuHost.Screen {
         if (backdrop != null) {
             backdrop.dispose();
         }
-        backdrop = texture(image, false);
+        backdrop = UiPixels.rgba(image, Texture.Filter.LINEAR);
         if (effects != null) {
             findLights();
         }
@@ -1374,24 +1361,12 @@ final class GpuStartScreen implements GpuHost.Screen {
         g.setColor(color);
         g.drawString(line, 0, ascent);
         g.dispose();
-        return new TextLine(texture(image, false), widths, ascent, charWidth);
+        return new TextLine(UiPixels.rgba(image, Texture.Filter.LINEAR), widths, ascent, charWidth);
     }
 
     private static void textHints(Graphics2D g) {
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-    }
-
-    static Texture texture(BufferedImage image, boolean mipMaps) {
-        int width = image.getWidth();
-        int height = image.getHeight();
-        int[] row = new int[width];
-        ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
-        for (int y = 0; y < height; y++) {
-            image.getRGB(0, y, width, 1, row, 0, width);
-            for (int argb : row) { pixels.putInt(Integer.rotateLeft(argb, 8)); }
-        }
-        return UiPixels.rgba(width, height, pixels.flip(), mipMaps ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR);
     }
 
     private static Path2D hexPath(double cx, double cy, double r) {
@@ -1421,7 +1396,7 @@ final class GpuStartScreen implements GpuHost.Screen {
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
         double t = introTime();
         float dt = Math.min(0.1f, stage.host().delta());
-        GpuHost.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
+        GpuHost.desktop.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
         if (motion) {
             stepParticles(dt);
         }
@@ -1486,8 +1461,7 @@ final class GpuStartScreen implements GpuHost.Screen {
             batch.setColor(1, 1, 1, 1);
             batch.draw(backdrop, 0, 0, bw, bh);
             batch.end();
-            if (effects != null) { effects.drawAmbience(batch, time, strength, scale); }
-            if (battle != null && motion) { battle.drawAmbience(batch, backdrop, time, strength); }
+            if (effects != null) { effects.drawAmbience(time, strength, scale); }
         }
         drawMotes();
     }
@@ -1501,7 +1475,7 @@ final class GpuStartScreen implements GpuHost.Screen {
             } else if (t >= rs) {
                 // The art boots up as a hologram once the view has dived into the star map
                 double progress = StartTimeline.revealProgress(t);
-                effects.drawHologram(batch, backdrop, (progress - 0.35) / 0.65, (float) t);
+                effects.drawHologram(backdrop, (progress - 0.35) / 0.65, (float) t);
             }
             return;
         }

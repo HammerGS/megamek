@@ -7,11 +7,31 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class GpuWaterWavesTest {
+    @Test
+    void moltenSurfaceSharesEveryMovingVertexWithTheBoardCut() {
+        var scene = BoardScenes.scene(at -> BoardScenes.tile(at, BoardSurfaceBlend.BANK, 0));
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM)) {
+            var surface = new BoardSurface(scene, scene.tile(new Coords(3, 8)), lod);
+            var vertices = new HashSet<Vector3>();
+            for (var face : GpuWaterWaves.faces(surface.waterFaces, lod, true)) {
+                vertices.addAll(List.of(face.a(), face.b(), face.c()));
+            }
+            var rim = new HashSet<Vector3>();
+            for (var face : surface.cutFaces) {
+                for (var p : List.of(face.a(), face.b(), face.c())) {
+                    if (p.z == BoardGeometry.waterZ(surface.tile)) { rim.add(p); }
+                }
+            }
+            assertTrue(rim.size() > BoardSurface.SHORE_SEGMENTS);
+            assertTrue(vertices.containsAll(rim), lod + " leaves a gap between a rising lava face and its cut");
+        }
+    }
+
     @Test
     void lodRetainsTheWetOutlineAndSamplesOnlyTheInterior() {
         List<BoardScene.Tile> tiles = new ArrayList<>();
@@ -49,7 +69,7 @@ class GpuWaterWavesTest {
     }
 
     @Test
-    void descentsBelowMediumKeepTheirOutlineAndFollowTheirHeight() {
+    void sampledDescentsKeepTheirOutlineAndFollowTheirHeight() {
         List<BoardScene.Tile> tiles = new ArrayList<>();
         for (int x = 0; x < 5; x++) {
             for (int y = 0; y < 5; y++) {
@@ -61,10 +81,14 @@ class GpuWaterWavesTest {
         var surface = new BoardSurface(scene, scene.tile(new Coords(2, 2)));
         List<BoardSurface.Face> original = List.copyOf(surface.waterFaces);
         assertTrue(original.stream().anyMatch(face -> face.a().z != face.b().z), "The fixture's water must descend");
-        assertSame(original, GpuWaterWaves.faces(original, TerrainLod.MEDIUM), "Close levels keep the rounded descent");
-        for (TerrainLod lod : List.of(TerrainLod.COARSE, TerrainLod.DISTANT)) {
+        assertSame(original, GpuWaterWaves.faces(original, TerrainLod.MEDIUM));
+        for (TerrainLod lod : List.of(TerrainLod.FULL, TerrainLod.COARSE, TerrainLod.DISTANT)) {
             var faces = GpuWaterWaves.faces(original, lod);
-            assertTrue(faces.size() * 4 < original.size(), lod + " keeps " + faces.size() + " of " + original.size());
+            if (lod == TerrainLod.FULL) {
+                assertTrue(faces.size() > original.size(), "Short crests need samples between the rings");
+            } else {
+                assertTrue(faces.size() * 4 < original.size(), lod + " keeps " + faces.size() + " of " + original.size());
+            }
             assertEquals(area(original), area(faces), .01, "LOD may not add water across its shore");
             var vertices = new HashSet<Vector3>();
             for (var face : faces) {
@@ -77,7 +101,7 @@ class GpuWaterWavesTest {
                           "Shared boundary sample missing at " + lod + ": " + p);
                 }
             }
-            // Between its samples the coarse surface stays within a tenth of a level of the drawn descent.
+            // Between samples the surface stays within a tenth of a level of the drawn descent.
             for (var face : original) {
                 for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
                     assertEquals(p.z, BoardSurface.sampleHeight(faces, p.x, p.y, Float.NaN), .1f * BoardGeometry.level(),

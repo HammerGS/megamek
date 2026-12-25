@@ -131,7 +131,7 @@ class GpuMoveNagBridgeTest {
                 SwingUtilities.invokeLater(ready);
                 DialogRequest shown = GpuDialogFixture.awaitDialog(source);
                 assertEquals(declined.request().message(), shown.message());
-                // While the nag waits, a board drag, a click and a plan command arrive from the GL side.
+                // While the nag waits, a board drag, a click and a plan command arrive from the native UI.
                 BoardScene before = source.takeFrame().scene();
                 source.hover(BEYOND, 0);
                 source.click(BEYOND, false, 0);

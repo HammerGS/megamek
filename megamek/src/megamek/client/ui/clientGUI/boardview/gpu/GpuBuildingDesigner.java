@@ -5,24 +5,24 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Doors;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.BoardDoors;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * The selected building's designer, on the building itself: while the editor's Select tool has a building hex, what

@@ -48,7 +48,7 @@ class GpuOverlayCaptureTest {
                         preferences.setDemolitionChargeHazardOutline(stripes);
                         var fills = marks(fixture.view).fills();
                         assertEquals(hexes.size() * (stripes ? 2 : 1), fills.size());
-                        assertPlanes(fills, hexes, BoardTactical.Playback.LIVE);
+                        assertPlanes(fills, hexes, BoardTactical.Playback.HIDE_DURING_MOVEMENT);
                         if (stripes) {
                             assertTrue(fills.stream().filter(fill -> fill.argb() != Color.BLACK.getRGB())
                                   .allMatch(fill -> fill.contours().size() > 1), "Hazard stripe gaps must survive capture");

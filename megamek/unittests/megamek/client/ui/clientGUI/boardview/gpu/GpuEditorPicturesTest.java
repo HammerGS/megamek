@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.imageio.ImageIO;
 
-import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

@@ -102,6 +102,19 @@ class BoardOrchardTest {
         }
     }
 
+    @Test
+    void winterForestAndOrchardShareTheAtlasButKeepTheirOwnDistantCoverage() {
+        File root = new File(Configuration.dataDir(), "models/board");
+        for (String species : List.of("birch", "orchard-leaning")) {
+            var source = RigidGlb.source(root, "vegetation/" + species + "-snow");
+            var distant = (RigidGlb.Data) RigidGlb.loadLods(source, root.toPath()).get(2);
+            var crown = distant.surfaces.get("canopy-snow-cutout");
+            assertEquals("vegetation/broadleaf-snow-cutout", crown.board());
+            float cutoff = distant.alphaTests.get("canopy-snow-cutout");
+            assertEquals(species.equals("birch") ? .12f : .30f, crown.card().cutoff(2, cutoff), species);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void shippedOrchardsHaveDistinctGeometryAndTexturedLods(boolean snow) {
@@ -114,7 +127,7 @@ class BoardOrchardTest {
             assertNotSame(levels.get(0), levels.get(1));
             assertNotSame(levels.get(1), levels.get(2));
             assertNotSame(levels.get(2), levels.get(3));
-            shapes.add(java.util.Arrays.hashCode(levels.getFirst().meshes.first().vertices));
+            shapes.add(java.util.Arrays.hashCode(levels.getFirst().meshes.getFirst().vertices));
             int previous = Integer.MAX_VALUE;
             for (int lod = 0; lod < 3; lod++) {
                 var data = levels.get(lod);
@@ -129,7 +142,7 @@ class BoardOrchardTest {
                 }
                 assertTrue(triangles > 0 && triangles < previous);
                 assertTrue(triangles <= List.of(34000, 10000, 3200).get(lod));
-                assertTrue(data.meshes.first().parts.length >= 3,
+                assertTrue(data.meshes.getFirst().parts.length >= 3,
                       "The crown, wood and attached apples retain separate materials: " + name);
                 assertEquals(0, low, .001f, name);
                 assertEquals(30, high, 1f, "LOD preserves the tree height: " + name);
@@ -138,10 +151,17 @@ class BoardOrchardTest {
                     hasSnow |= material.id.equals("snow") || material.id.equals("canopy-snow-cutout");
                     boolean cutout = material.id.endsWith("-cutout");
                     if (cutout) {
-                        assertEquals(.3f, ((RigidGlb.Data) data).alphaTests.get(material.id), .0001f);
+                        var model = (RigidGlb.Data) data;
+                        float cutoff = model.alphaTests.get(material.id);
+                        assertEquals(.3f, cutoff, .0001f);
+                        if (snow) {
+                            var crown = model.surfaces.get(material.id);
+                            assertEquals("vegetation/broadleaf-snow-cutout", crown.board());
+                            assertEquals(cutoff, crown.card().cutoff(lod, cutoff), name);
+                        }
                     }
-                    // Crowns and bark carry albedo, normal and surface maps; the impostor its colour and shape.
-                    assertEquals(material.id.equals("impostor") ? 2 : 3, material.textures.size,
+                    // The camera-facing quad samples the crown, bark and fruit materials of the last mesh.
+                    assertEquals(material.id.equals("impostor") ? 0 : 3, material.textures.size(),
                           name + " LOD" + lod + ": " + material.id);
                     for (var texture : material.textures) {
                         var image = ((RigidGlb.Data) data).images.get(texture.fileName);

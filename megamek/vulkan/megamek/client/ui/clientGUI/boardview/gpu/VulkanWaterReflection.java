@@ -3,10 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Rectangle;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -97,7 +97,7 @@ final class VulkanWaterReflection implements AutoCloseable {
         }
         crop.invProjectionView.set(crop.combined).inv();
         crop.updateFrustum();
-        GpuIndirectInstances.sidePlanes(crop, view.planes);
+        VulkanCamera.sidePlanes(crop, view.planes);
         System.arraycopy(frame.camera, 0, view.camera, 0, view.camera.length);
         for (int col = 0; col < 16; col += 4) {
             view.camera[col] = matrix[col];

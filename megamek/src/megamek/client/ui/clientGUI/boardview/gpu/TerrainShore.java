@@ -5,10 +5,10 @@ import java.util.ArrayDeque;
 import java.util.BitSet;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** Shoreline selection and the water heights, depths and tints carried by terrain vertices. */
 final class TerrainShore {
@@ -27,7 +27,7 @@ final class TerrainShore {
     }
 
     /**
-     * Whether a hex holds still water: open clear water whose surface current (GpuWaterShader#surfaceCurrents, in hex
+     * Whether a hex holds still water: open clear water whose surface current (WaterField#surfaceCurrents, in hex
      * widths a second) is slower than .05, where the surface's own measure of running water (water-pool.glsl's flowing)
      * crosses one half. Where it is open water too ({@link #openWaters}), its shore is a beach, sand down to a shelf
      * under the water; running water, a pond and a small lake keep the soil bank's earth and
@@ -93,8 +93,7 @@ final class TerrainShore {
           BitSet open) {
         for (int direction = -1; direction < 6; direction++) {
             var next = direction < 0 ? tile : scene.neighbor(tile, direction);
-            if (next != null && (next.groundCover().sand() > 0
-                  || (open.get(scene.index(next.coords())) && stillWater(next, currents)))) { return true; }
+            if (next != null && open.get(scene.index(next.coords())) && stillWater(next, currents)) { return true; }
         }
         return false;
     }
@@ -108,7 +107,7 @@ final class TerrainShore {
         }
     }
 
-    /** Store the midpoint in metres, water level and edge slope. An offset of four confines sand to existing cover. */
+    /** Store the midpoint in metres, water level and edge slope. */
     static void appendBank(BoardScene scene, BoardScene.Tile land, Map<Coords, BoardFlow.Current> currents,
           BitSet open, FloatArray edges) {
         if (!BoardSurfaceBlend.natural(land)
@@ -120,12 +119,11 @@ final class TerrainShore {
             BoardScene.Tile water = scene.neighbor(land, BoardGeometry.edgeDirection(edge));
             if (water == null || !clearWater(water) || land.elevation() < water.elevation()
                   || land.elevation() > water.elevation() + 1) { continue; }
-            boolean beach = open.get(scene.index(water.coords())) && stillWater(water, currents);
-            if (!beach && (land.groundCover().sand() == 0 || land.elevation() != water.elevation())) { continue; }
+            if (!open.get(scene.index(water.coords())) || !stillWater(water, currents)) { continue; }
             Vector3 a = BoardGeometry.corner(land.coords(), 0, edge);
             Vector3 b = BoardGeometry.corner(land.coords(), 0, edge + 1);
             edges.add((a.x + b.x) / (2 * metre), (a.y + b.y) / (2 * metre), water.elevation(),
-                  Math.signum((b.x - a.x) * (b.y - a.y)) + (beach ? 0 : 4));
+                  Math.signum((b.x - a.x) * (b.y - a.y)));
         }
     }
 

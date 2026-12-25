@@ -7,10 +7,10 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanEffects;
@@ -130,7 +130,6 @@ final class VulkanStarShells implements AutoCloseable {
 
     @Override
     public void close() {
-        shells.dispose();
         if (pool != null) { pool.close(); }
         if (canopies != null) { canopies.close(); }
         pool = null;

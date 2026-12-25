@@ -12,12 +12,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -63,7 +63,12 @@ record VulkanSpaceCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffe
                   var current = scenes.getFirst();
                   var settings = current.tile(CENTER).backdrop() == BoardBackdrop.SKY
                         ? BoardAtmosphere.DEFAULTS : VACUUM;
-                  return new VulkanScene.Load(current, camera, settings).build();
+                  var revision = new VulkanScene.Load(current, camera, settings).build();
+                  if (current.tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SKY)
+                        && revision.projectedOnly()) {
+                      throw new AssertionError("Sky planes need the backdrop shader path");
+                  }
+                  return revision;
               }, true, offsets, null, view -> {
                   var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
                   Files.createDirectories(path);

@@ -10,18 +10,18 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 /** Graphics pipeline state shared by the scene and the 2D overlay. The caller owns the pipeline and layout. */
-final class VulkanGraphicsPipeline {
+public final class VulkanGraphicsPipeline {
     private VulkanGraphicsPipeline() { }
 
     /** A solid shadow omits the fragment shader. Pass null for absent depth or color attachments. */
-    static long create(VulkanDevice device, long cache, long renderPass, long layout, ByteBuffer vertex,
+    public static long create(VulkanDevice device, long cache, long renderPass, long layout, ByteBuffer vertex,
           ByteBuffer fragment, VkPipelineVertexInputStateCreateInfo input, int topology,
           VkPipelineDepthStencilStateCreateInfo depth, VkPipelineColorBlendAttachmentState.Buffer attachments) {
         return create(device, cache, renderPass, layout, vertex, fragment, input, topology, depth, attachments,
               VK_CULL_MODE_NONE);
     }
 
-    static long create(VulkanDevice device, long cache, long renderPass, long layout, ByteBuffer vertex,
+    public static long create(VulkanDevice device, long cache, long renderPass, long layout, ByteBuffer vertex,
           ByteBuffer fragment, VkPipelineVertexInputStateCreateInfo input, int topology,
           VkPipelineDepthStencilStateCreateInfo depth, VkPipelineColorBlendAttachmentState.Buffer attachments,
           int cullMode, int... fragmentConstants) {
@@ -99,7 +99,7 @@ final class VulkanGraphicsPipeline {
         return blend;
     }
 
-    static void viewport(VkCommandBuffer cmd, int width, int height, MemoryStack stack) {
+    public static void viewport(VkCommandBuffer cmd, int width, int height, MemoryStack stack) {
         var viewport = VkViewport.calloc(1, stack).width(width).height(height).maxDepth(1);
         vkCmdSetViewport(cmd, 0, viewport);
         var scissor = VkRect2D.calloc(1, stack);

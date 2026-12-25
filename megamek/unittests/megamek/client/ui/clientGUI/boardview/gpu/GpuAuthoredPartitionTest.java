@@ -8,21 +8,17 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BuildingInteriors;
 import megamek.common.board.BuildingVolumes;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 
 class GpuAuthoredPartitionTest {
     @Test void authoredFramesStayIdenticalWhenWorkersAndTheRenderThreadRotateDifferentObjects() throws Exception {
-        GdxNativesLoader.load();
         var at = new Coords(4, 6);
         var objects = List.of(
               new BoardDecoration("a", "prop", "buildings/test-frame", null, .2, -.3, 75, false, 2,
@@ -48,7 +44,6 @@ class GpuAuthoredPartitionTest {
     }
 
     @Test void tiltedSlicesHaveHorizontalRoofSupportsAtTheirBakedHeightAndNoInteriorGeometry() {
-        GdxNativesLoader.load();
         var anchor = new Coords(8, 8);
         for (double[] angles : new double[][] {{45, 0}, {0, -45}, {23, -31}, {90, 0}, {0, 90}}) {
             var object = new BoardDecoration("tilted-debug", "prop", "buildings/debug/debug-authored", null,
@@ -62,7 +57,7 @@ class GpuAuthoredPartitionTest {
                 var layout = new GpuAuthoredBuilding.Layout(entry.getKey(), anchor, object, 3, 0, entry.getValue(),
                       BuildingInteriors.YES, members, 16, 16);
                 var prepared = GpuAuthoredBuilding.prepare(layout, source);
-                assertTrue(prepared.floors().isEmpty()); assertTrue(prepared.columns().isEmpty());
+                assertTrue(prepared.floors().isEmpty()); assertTrue(prepared.bodies().isEmpty());
                 assertFalse(prepared.roof().isEmpty(), "Every baked building hex has a roof support: " + entry);
                 assertTrue(prepared.roof().stream().allMatch(p -> p.z == entry.getValue() * HexTile.LEVEL_HEIGHT));
                 assertFalse(prepared.levels().getFirst().meshes.isEmpty());
@@ -81,7 +76,6 @@ class GpuAuthoredPartitionTest {
     }
 
     @Test void debugAuthoredAssetUsesItsVolumesForInteriorFloorsAndRoofSupport() {
-        GdxNativesLoader.load();
         var at = new Coords(4, 4);
         var object = new BoardDecoration("debug", "prop", "buildings/debug/debug-authored", null,
               0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0);
@@ -104,7 +98,6 @@ class GpuAuthoredPartitionTest {
     }
 
     @Test void sharesConserveSurfaceAreaAndOwnOnlyTheirVoronoiRegionIncludingDistantOverhangs() {
-        GdxNativesLoader.load();
         var source = partitionBox();
         var anchor = new Coords(3, 3);
         var members = List.of(new Coords(2, 2), new Coords(4, 2), anchor, new Coords(2, 4), new Coords(4, 4));
@@ -139,7 +132,6 @@ class GpuAuthoredPartitionTest {
     }
 
     @Test void orientedEnvelopeOnlyContainsTheRetainedMapPart() {
-        GdxNativesLoader.load();
         var at = new Coords(0, 0);
         var object = new BoardDecoration("clipped-box", "prop", "buildings/test-partition", null,
               0, 0, 90, false, 1, BoardDecoration.Placement.ground(), 0);
@@ -153,14 +145,15 @@ class GpuAuthoredPartitionTest {
     private static ModelData partitionBox() {
         var mesh = new GeneratedMesh();
         mesh.slab("body", List.of(new double[] {-120, -90}, new double[] {170, -90}, new double[] {170, 90}, new double[] {-120, 90}), 0, 30, true);
-        var materials = new ModelData(); var material = new ModelMaterial(); material.id = "body"; materials.materials.add(material);
+        var materials = new ModelData();
+        materials.materials.add(new ModelMaterial("body", org.megamek.render.math.Color.WHITE));
         return mesh.data("partition-fixture-lod0", materials);
     }
 
     private static boolean covers(List<Vector3> triangles, float x, float y) {
         for (int i = 0; i < triangles.size(); i += 3) {
             var a = triangles.get(i); var b = triangles.get(i + 1); var c = triangles.get(i + 2);
-            if (com.badlogic.gdx.math.Intersector.isPointInTriangle(x, y, a.x, a.y, b.x, b.y, c.x, c.y)) { return true; }
+            if (org.megamek.render.math.Intersector.isPointInTriangle(x, y, a.x, a.y, b.x, b.y, c.x, c.y)) { return true; }
         }
         return false;
     }

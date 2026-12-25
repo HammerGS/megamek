@@ -19,10 +19,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.BoardDecalArt;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector3;
 
 /** Artwork on the first solid support, clipped at drops; shared by both terrain presentations. */
 final class BoardDecals {
@@ -259,6 +259,7 @@ final class BoardDecals {
 
         /** Ground paint from the receiving hex's stamps ({@link #index}), or null when nothing paints it. */
         static Opacity of(List<Stamp> stamps) {
+            if (stamps.isEmpty()) { return null; }
             float margin = BoardGeometry.hexScale();
             List<Placed> paints = new ArrayList<>();
             for (Stamp stamp : stamps) {

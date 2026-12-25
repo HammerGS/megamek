@@ -3,6 +3,7 @@ layout(location=0) noperspective in vec3 barycentric;
 layout(location=5) flat in uint objectID;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
+layout(constant_id=0) const bool pane = false;
 
 void main() {
     // Differentiate the three affine coordinates before choosing the nearest edge. The gradient
@@ -11,6 +12,8 @@ void main() {
     vec3 gradient = sqrt(dx * dx + dy * dy);
     vec3 pixels = barycentric / max(gradient, vec3(1e-8));
     float nearest = min(pixels.x, min(pixels.y, pixels.z));
+    // Only the edge of a glass face owns depth. Keep the interior visible and pickable through it.
+    if (pane && nearest >= 1.1) { discard; }
     float edge = 1.0 - smoothstep(0.0, 1.1, nearest);
 
     // When even the incenter lies inside the line, attenuate the mesh continuously. Keep more

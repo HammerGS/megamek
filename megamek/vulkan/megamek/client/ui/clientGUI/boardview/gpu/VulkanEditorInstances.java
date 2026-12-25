@@ -8,11 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 
 /** Only the installed editor board retains source records for pieces that can change before the next build. */
@@ -37,6 +37,7 @@ final class VulkanEditorInstances {
         float[] shown() { return hidden ? HIDDEN : preview == null ? original : preview; }
     }
 
+    private final FloatArray compact = new FloatArray(8);
     private final Map<Coords, List<Entry>> infrastructure = new HashMap<>();
     private final Map<String, List<Entry>> objects = new HashMap<>();
     private final Map<Integer, float[]> changes = new HashMap<>();
@@ -76,11 +77,11 @@ final class VulkanEditorInstances {
                 var pose = new Matrix4(delta).mul(VulkanPlacement.original(entry.original));
                 if (entry.tree != null && GpuTreeInstances.instanceable(pose)) {
                     // Upright trees continue to sway and use their usual impostor at long range.
-                    var compact = new FloatArray(8);
-                    GpuTreeInstances.append(compact, pose, 0);
+                    compact.clear();
+                    GpuTreeInstances.append(compact, pose);
                     System.arraycopy(compact.items, 0, record, 0, 7);
                 } else {
-                    VulkanPlacement.place(record, pose);
+                    VulkanPlacement.place(record, 0, pose);
                 }
                 record[13] = owner;
                 entry.preview = record;

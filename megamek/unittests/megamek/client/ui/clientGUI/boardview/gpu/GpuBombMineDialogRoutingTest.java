@@ -64,7 +64,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 /**
  * The bomb payload and mine dialogs (swing-inventory table 3, R1) asked in the native battle window: each returns what
  * its Swing dialog returns for the same choices, cancelling included, and shows as before while no native window draws
- * dialogs. The test thread plays the GL thread; the Swing dialogs need a display.
+ * dialogs. The test thread plays the render thread; the Swing dialogs need a display.
  */
 @ExtendWith(GpuTestSupport.StagedData.class)
 @Timeout(120)

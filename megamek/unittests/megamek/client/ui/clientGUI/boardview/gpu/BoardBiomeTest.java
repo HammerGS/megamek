@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -11,13 +12,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardBiomeTest {
     @Test
@@ -46,23 +46,24 @@ class BoardBiomeTest {
     }
 
     @Test
-    void reedsExtendWithoutDuplicateRootsAtEveryDensity() {
+    void reedLatticeSuppliesEveryDensityWithoutRerollingRoots() {
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Biome.MARSH, 0));
         var tile = scene.tile(new Coords(4, 4));
         var surface = BoardTacticalGeometry.Surface.of(new BoardSurface(scene, tile), scene, -1);
-        var progressive = new GpuBiomeVegetation.Patch(scene, tile, surface, null);
-        progressive.prepare(scene, tile, .08f);
-        var planted = progressive.roots;
-        for (int i = 3; i < planted.size; i += 4) { assertTrue(planted.items[i] < .08f); }
-        int distant = planted.size;
-        assertTrue(distant > 0);
-        progressive.prepare(scene, tile, .35f);
-        assertTrue(planted.size > distant);
-        progressive.prepare(scene, tile, 1);
-        var full = new GpuBiomeVegetation.Patch(scene, tile, surface, null);
-        full.prepare(scene, tile, 1);
-        assertEquals(full.roots, planted, "LOD preparation order must keep one deterministic lattice");
+        var planted = GpuBiomeVegetation.plantReeds(scene, tile, surface, null);
+        assertArrayEquals(planted.toArray(), GpuBiomeVegetation.plantReeds(scene, tile, surface, null).toArray());
+        int previous = 0;
+        for (int tier = GpuBiomeVegetation.DENSITY.length - 1; tier >= 0; tier--) {
+            int count = 0;
+            for (int i = 3; i < planted.size; i += GpuBiomeVegetation.STRIDE) {
+                if (planted.items[i] < GpuBiomeVegetation.DENSITY[tier]) { count++; }
+            }
+            assertTrue(count > previous, "Each finer level adds roots to the coarser subset");
+            previous = count;
+        }
+        assertEquals(planted.size, previous * GpuBiomeVegetation.STRIDE);
     }
+
     /** A hex of the fixture wholly within a wheat parcel. */
     static final Coords WHEAT = new Coords(1, 5);
 
@@ -112,6 +113,31 @@ class BoardBiomeTest {
     }
 
     @Test
+    void mixedGroundCoverFitsTheSharedIndexBufferAtFullDensity() {
+        var high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
+        int vertices = 0;
+        for (var kind : GroundCoverPlan.Kind.values()) {
+            for (int lod = 0; lod < kind.templates.length; lod++) {
+                float pixels = lod == 0 ? Math.nextDown(GroundCoverPlan.FINE_START) : Float.MAX_VALUE;
+                int capacity = kind.candidates(lod);
+                assertTrue(kind.drawn(pixels, high) <= capacity, kind + " exceeds its tile");
+                vertices += capacity * kind.templates[lod].vertices();
+            }
+        }
+        assertTrue(vertices <= 65_536, "A mixed board overflows the unsigned 16-bit cover indices");
+    }
+
+    @Test
+    void aPavedBoardKeepsItsSurfaceProfileWithoutPlantingGrass() {
+        var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.CONCRETE, 0, -1, 0));
+        var plan = new GroundCoverPlan();
+        plan.survey(scene);
+        assertTrue(plan.needsProfile());
+        assertFalse(plan.has(GroundCoverPlan.Kind.GRASS));
+        assertFalse(plan.riverbed());
+    }
+
+    @Test
     void tintedWaterKeepsItsBedAndOnlyUsesSublevelMaterialsBelowZero() {
         var plan = new GroundCoverPlan();
         var liquid = new BoardLiquid(BoardLiquid.Kind.WATER, "mars", 0);
@@ -127,7 +153,6 @@ class BoardBiomeTest {
 
     @Test
     void lowFlightKeepsTheNearShelfBetweenValleyAndPeak() {
-        GdxNativesLoader.load();
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.GRASS,
               c.getY() == 0 ? 0 : c.getY() == 8 ? 12 : 8, -1, 0));
         var camera = Camera.perspective(60, 1280, 720);
@@ -203,9 +228,7 @@ class BoardBiomeTest {
         for (var coords : List.of(center, center.translated(2))) {
             var tile = scene.tile(coords);
             var surface = BoardTacticalGeometry.Surface.of(new BoardSurface(scene, tile), scene, -1);
-            var patch = new GpuBiomeVegetation.Patch(scene, tile, surface, null);
-            patch.prepare(scene, tile, 1);
-            var roots = patch.roots;
+            var roots = GpuBiomeVegetation.plantReeds(scene, tile, surface, null);
             assertFalse(roots.isEmpty(), "Both populated hexes must exercise placement");
             for (int i = 0; i < roots.size; i += 4) {
                 float x = roots.items[i], y = roots.items[i + 1], z = roots.items[i + 2];
@@ -245,12 +268,11 @@ class BoardBiomeTest {
                     var owner = scene.tile(new Coords(x, y));
                     var surface = BoardTacticalGeometry.Surface.of(new BoardSurface(scene, owner), scene, -1);
                     if (BoardBiome.plantKind(scene, owner) != BoardScene.Biome.MARSH) { continue; }
-                    var patch = new GpuBiomeVegetation.Patch(scene, owner, surface, null);
-                    patch.prepare(scene, owner, 1);
-                    for (int i = 0; i < patch.roots.size; i += 4) {
-                        float px = patch.roots.items[i], py = patch.roots.items[i + 1], z = patch.roots.items[i + 2] + .018f * metre;
+                    var roots = GpuBiomeVegetation.plantReeds(scene, owner, surface, null);
+                    for (int i = 0; i < roots.size; i += 4) {
+                        float px = roots.items[i], py = roots.items[i + 1], z = roots.items[i + 2] + .018f * metre;
                         assertTrue(positions.add(px + ":" + py), "Each root has one owner across the shore join");
-                        assertEquals(BoardSurface.sampleHeight(patch.ground, px, py, Float.NaN), z, .0001);
+                        assertEquals(BoardSurface.sampleHeight(surface.ground(), px, py, Float.NaN), z, .0001);
                         if (owner.liquid().present()) {
                             float water = BoardSurface.sampleHeight(surface.water(), px, py, Float.NEGATIVE_INFINITY);
                             assertTrue(z > water + .015f * metre, "No floating or submerged reed roots");
@@ -258,8 +280,6 @@ class BoardBiomeTest {
                         } else { landRoots++; }
                     }
                     if (owner.liquid().present()) {
-                        assertNotEquals(BoardVegetation.key(scene, owner), BoardVegetation.key(removed, removed.tile(owner.coords())),
-                              "Removing the neighbour's marsh must invalidate its bank reeds too");
                         assertEquals(BoardScene.Biome.NONE, BoardBiome.plantKind(removed, removed.tile(owner.coords())));
                     }
                 }

@@ -53,9 +53,11 @@ import megamek.common.LosEffects;
 import megamek.common.Messages;
 import megamek.common.RangeType;
 import megamek.common.Report;
+import megamek.common.ResolvedAttack;
 import megamek.common.SpecialHexDisplay;
 import megamek.common.TagInfo;
 import megamek.common.ToHitData;
+import megamek.common.actions.AirGroundAttack;
 import megamek.common.actions.ArtilleryAttackAction;
 import megamek.common.actions.TeleMissileAttackAction;
 import megamek.common.actions.WeaponAttackAction;
@@ -139,6 +141,16 @@ public class WeaponHandler implements AttackHandler, Serializable {
         for (var mount : firingMounts()) { reportArtilleryAnimation(landing, height, mount); }
     }
 
+    private ResolvedAttack.Shot fromFlight(ResolvedAttack.Shot shot) {
+        if (shot != null && weaponAttackAction.isDeclaredInMovement()) {
+            UnitLocation origin = AirGroundAttack.launch(attackingEntity, target.getPosition());
+            if (origin != null) {
+                return shot.withLaunch(origin);
+            }
+        }
+        return shot;
+    }
+
     /** Specialized bays can resolve each physical gun separately, including interception of a homing round. */
     protected final void reportFiringMount(int ordinal, boolean hit, Integer missileHits) {
         var mounts = firingMounts();
@@ -149,7 +161,7 @@ public class WeaponHandler implements AttackHandler, Serializable {
         animationReported = true;
         var gun = attackingEntity.getEquipment(mount.equipmentIndex());
         var shot = mount.shot() == null ? megamek.common.ResolvedAttack.Shot.capture(gun) : mount.shot();
-        if (shot != null) { shot = shot.withResolution(null, missileHits); }
+        if (shot != null) { shot = fromFlight(shot.withResolution(null, missileHits)); }
         gameManager.sendAttackAnimation(attackingEntity, target, megamek.common.ResolvedAttack.Kind.SHOT,
               mount.equipmentIndex(), gun.getLocation(), hit, shot,
               java.util.List.of(new megamek.common.ResolvedAttack.Mount(mount.entityId(), mount.equipmentIndex(), shot)));
@@ -194,8 +206,8 @@ public class WeaponHandler implements AttackHandler, Serializable {
         if (animationOrigin == null) { return; }
         animationReported = true;
         int index = attackingEntity.getEquipmentNum(bomb);
-        var placed = shot.withTrajectory(animationOrigin,
-              new megamek.common.units.UnitLocation(Entity.NONE, landing, 0, height, target.getBoardId()));
+        var placed = fromFlight(shot.withTrajectory(animationOrigin,
+              new megamek.common.units.UnitLocation(Entity.NONE, landing, 0, height, target.getBoardId())));
         gameManager.sendAttackAnimation(attackingEntity, target, megamek.common.ResolvedAttack.Kind.SHOT, index,
               bomb.getLocation(), !bMissed, placed,
               java.util.List.of(new megamek.common.ResolvedAttack.Mount(attackingEntity.getId(), index, placed)));
@@ -243,8 +255,8 @@ public class WeaponHandler implements AttackHandler, Serializable {
                 animationIntercepted = firingMounts().stream().filter(mount -> mount.shot() != null)
                       .mapToInt(mount -> mount.shot().missiles()).sum();
             }
-            var resolved = shot == null ? null : shot.withResolution(ammoType, hit ? animationMissileHits : Integer.valueOf(0))
-                  .withInterception(interceptionId(), animationIntercepted);
+            var resolved = shot == null ? null : fromFlight(shot.withResolution(ammoType,
+                  hit ? animationMissileHits : Integer.valueOf(0)).withInterception(interceptionId(), animationIntercepted));
             if (animationFiringMounts == null) {
                 gameManager.sendAttackAnimation(attackingEntity, target, megamek.common.ResolvedAttack.Kind.SHOT,
                       attackingEntity.getEquipmentNum(weapon), weapon.getLocation(), hit, resolved);

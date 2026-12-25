@@ -4,27 +4,13 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** One owned unit model with shared placement and annotation geometry. */
-final class GpuUnitModel implements Disposable {
+final class GpuUnitModel {
     /**
      * The Atlas bare body spans two terrain levels at unit scale 1. Every modular family uses this same
      * conversion, retaining the library's proportions and relative sizes around the Atlas and Mackie.
@@ -34,9 +20,7 @@ final class GpuUnitModel implements Disposable {
      */
     private static final float REFERENCE_ASSAULT_HEIGHT = 54.858f;
 
-    private final Model model;
-    final ModelInstance instance;
-    private UnitPose rest;
+    private final UnitPose rest;
     /** The arm nodes an authored Mek body carries, named as the game names those locations. */
     private static final String[] ARM_NODES = { "LA", "RA" };
 
@@ -50,44 +34,9 @@ final class GpuUnitModel implements Disposable {
     private DetailLevels detailLevels = DetailLevels.NONE;
     private List<WallAnchor> walls = List.of();
     private float roofX, roofY;
-    /**
-     * World units between a casemate's back and its facade, which stands on the hex edge: no part of it may be buried in
-     * the wall, where the see-through pass would outline it.
-     */
-    private static final float WALL_GAP = .15f;
-    /** The share of a face's length casemates side by side may span, clear of its corners. */
-    private static final float WALL_SPAN = .8f;
-    /** Kit units the plating of an Angled hull stands out of its wall line (mm-data mobile_structures.py). */
-    private static final float PLATING = 1;
 
-    /**
-     * A building hex's wall casemate, the node {@code node} of this model, placed on the face {@code face} (0-5 clockwise
-     * from the building's front) at the middle of floor {@code floor} of a hex {@code height} levels high. The model
-     * stands on that hex's roof. It is number {@code slot} of {@code slots} casemates side by side on that wall, each
-     * within {@code bounds} in its own model units, +Y out of the wall; {@code nose}: the mobile structure's nose it
-     * stands on (UnitModelState.Wall), or null for a wall on the hexside.
-     */
-    record WallAnchor(String node, int face, int floor, int height, int slot, int slots, BoundingBox bounds,
-          UnitModelState.Nose nose) { }
-
-    /**
-     * Where casemate {@code slot} of the {@code slots} on a face stands on an Angled hull's nose: the first half on the
-     * nose's wall toward the face before it, the rest toward the face after, spaced along that wall from the apex. The
-     * wall runs from the apex to the next face's nose, or, across a joined side, out to the hex corner there. In the
-     * face's frame, kit units (KitOutline: x out along the face's axis, y along it toward the next face clockwise): the
-     * point on the wall's line and the wall's outward normal.
-     */
-    static float[] noseSpot(UnitModelState.Nose nose, int slot, int slots) {
-        int before = slots / 2;
-        boolean after = slot >= before;
-        int index = after ? slot - before : slot, count = after ? slots - before : before;
-        boolean joined = after ? nose.afterJoined() : nose.beforeJoined();
-        double ex = joined ? KitOutline.H : KitOutline.NOSE / 2, ey = (after ? 1 : -1) * KitOutline.R / 2;
-        double u = (index + 1.0) / (count + 1), dx = ex - KitOutline.NOSE, length = Math.hypot(dx, ey);
-        double nx = ey / length, ny = -dx / length;
-        if (nx < 0) { nx = -nx; ny = -ny; }
-        return new float[] { (float) (KitOutline.NOSE + dx * u), (float) (ey * u), (float) nx, (float) ny };
-    }
+    /** A casemate's wall contact, floor relative to the roof and unscaled dimensions. Its +Y axis points outside. */
+    record WallAnchor(String node, BuildingMounts.Seat seat, int floor, Vector3 size) { }
 
     /**
      * Resolved mesh sets at each detail level. Sets overlap when a component reuses a preceding level.
@@ -98,7 +47,7 @@ final class GpuUnitModel implements Disposable {
      * @param lod1Pixels the height on screen, in framebuffer pixels, below which LOD1 shows
      * @param lod2Pixels the height on screen, in framebuffer pixels, below which LOD2 shows
      */
-    record DetailLevels(Set<Mesh> lod0, Set<Mesh> lod1, Set<Mesh> lod2, float lod1Pixels, float lod2Pixels) {
+    record DetailLevels(Set<UnitGeometry> lod0, Set<UnitGeometry> lod1, Set<UnitGeometry> lod2, float lod1Pixels, float lod2Pixels) {
         static final DetailLevels NONE = new DetailLevels(Set.of(), Set.of(), Set.of(), 0, 0);
 
         DetailLevels {
@@ -107,7 +56,7 @@ final class GpuUnitModel implements Disposable {
             lod2 = Set.copyOf(lod2);
         }
 
-        Set<Mesh> meshes(int level) {
+        Set<UnitGeometry> meshes(int level) {
             return level == 2 ? lod2 : level == 1 ? lod1 : lod0;
         }
 
@@ -117,7 +66,7 @@ final class GpuUnitModel implements Disposable {
         }
     }
 
-    GpuUnitModel(Model model) {
+    GpuUnitModel(UnitPose model) {
         this(model, null);
     }
 
@@ -125,74 +74,55 @@ final class GpuUnitModel implements Disposable {
      * @param upperBodyNode the part of the model that carries everything above the waist, as named by the model's
      *                      descriptor, or {@code null} for a model that turns as one piece
      */
-    GpuUnitModel(Model model, @Nullable String upperBodyNode) {
+    GpuUnitModel(UnitPose model, @Nullable String upperBodyNode) {
         this(model, upperBodyNode, false);
     }
 
-    GpuUnitModel(Model model, @Nullable String upperBodyNode, UnitFamilyScale familyScale) {
+    GpuUnitModel(UnitPose model, @Nullable String upperBodyNode, UnitFamilyScale familyScale) {
         this(model, upperBodyNode, false, List.of(), null, List.of(), familyScale);
     }
 
-    GpuUnitModel(Model model, @Nullable String upperBodyNode, boolean modularCoordinates) {
+    GpuUnitModel(UnitPose model, @Nullable String upperBodyNode, boolean modularCoordinates) {
         this(model, upperBodyNode, modularCoordinates, List.of());
     }
 
-    GpuUnitModel(Model model, @Nullable String upperBodyNode, boolean modularCoordinates, List<UnitEquipmentAssembly.Binding> equipment) {
+    GpuUnitModel(UnitPose model, @Nullable String upperBodyNode, boolean modularCoordinates, List<UnitEquipmentAssembly.Binding> equipment) {
         this(model, upperBodyNode, modularCoordinates, equipment, null, List.of());
     }
 
-    GpuUnitModel(Model model, @Nullable String upperBodyNode, boolean modularCoordinates,
+    GpuUnitModel(UnitPose model, @Nullable String upperBodyNode, boolean modularCoordinates,
           List<UnitEquipmentAssembly.Binding> equipment, @Nullable Vector3 restDimensions,
           List<UnitRig> rigs) {
         this(model, upperBodyNode, modularCoordinates, equipment, restDimensions, rigs, UnitFamilyScale.DEFAULT);
     }
 
-    GpuUnitModel(Model model, @Nullable String upperBodyNode, boolean modularCoordinates,
+    GpuUnitModel(UnitPose model, @Nullable String upperBodyNode, boolean modularCoordinates,
           List<UnitEquipmentAssembly.Binding> equipment, @Nullable Vector3 restDimensions,
           List<UnitRig> rigs, UnitFamilyScale familyScale) {
         this.modularCoordinates = modularCoordinates;
         this.familyScale = familyScale;
         this.equipment = List.copyOf(equipment);
         this.rigs = List.copyOf(rigs);
-        this.upperBodyNode = ((upperBodyNode != null) && (model.getNode(upperBodyNode) != null))
+        model.rigs = this.rigs;
+        model.index();
+        this.upperBodyNode = ((upperBodyNode != null) && (model.joint(upperBodyNode) != null))
               ? upperBodyNode : null;
-        this.model = model;
+        rest = model;
         damageLocations = java.util.Arrays.stream(UnitDamageDisplay.Location.values())
-              .anyMatch(location -> location != UnitDamageDisplay.Location.ALL && model.getNode(location.node) != null);
-        instance = new ModelInstance(model);
+              .anyMatch(location -> location != UnitDamageDisplay.Location.ALL && model.joint(location.node) != null);
         if (restDimensions != null) {
             this.restDimensions = new Vector3(restDimensions);
         } else {
-            var bounds = instance.calculateBoundingBox(new BoundingBox());
+            var bounds = model.meshBounds();
             this.restDimensions = bounds.isValid() ? bounds.getDimensions(new Vector3()) : new Vector3();
         }
     }
 
-    /** Flat artwork for unavailable models in 3D Models mode. */
-    static GpuUnitModel sprite(BoardScene.Pixels pixels, TextureRegion region) {
-        ModelBuilder builder = new ModelBuilder();
-        builder.begin();
-        MeshPartBuilder mesh = builder.part("sprite", GL20.GL_TRIANGLES,
-              VertexAttributes.Usage.Position | VertexAttributes.Usage.TextureCoordinates | VertexAttributes.Usage.Normal,
-              new Material(TextureAttribute.createDiffuse(region.getTexture()), new BlendingAttribute(1f),
-                    FloatAttribute.createAlphaTest(.1f), IntAttribute.createCullFace(GL20.GL_NONE)));
-        mesh.setUVRange(region);
-        float x = pixels.width() * .5f, y = pixels.height() * .5f;
-        mesh.rect(-x, -y, 0, x, -y, 0, x, y, 0, -x, y, 0, 0, 0, 1);
-        return new GpuUnitModel(builder.end());
+    static GpuUnitModel meeple(BoardScene.Pixels pixels) {
+        return new GpuUnitModel(MeepleVisual.build(pixels));
     }
 
-    /** Backported libGDX token: textured alpha contour and solid walls. */
-    static GpuUnitModel meeple(BoardScene.Pixels pixels, TextureRegion region) {
-        return new GpuUnitModel(MeepleVisual.build(pixels, region));
-    }
-
-    /** The Tactical View's token: the unit's flat icon. */
-    static GpuUnitModel icon(BoardScene.Pixels pixels, TextureRegion region) {
-        return new GpuUnitModel(MeepleVisual.icon(pixels, region));
-    }
-
-    boolean meeple() { return MeepleVisual.isMeeple(instance); }
+    boolean meeple() { return MeepleVisual.isMeeple(rest); }
 
     /** @return {@code true} if the upper body can turn on its own, so a torso twist leaves the legs where they are */
     boolean turnsUpperBody() {
@@ -207,10 +137,7 @@ final class GpuUnitModel implements Disposable {
         return equipment;
     }
 
-    UnitPose restPose() {
-        if (rest == null) { rest = GpuUnitInstance.pose(instance); }
-        return rest;
-    }
+    UnitPose restPose() { return rest; }
 
     List<UnitRig> rigs() {
         return rigs;
@@ -237,7 +164,7 @@ final class GpuUnitModel implements Disposable {
         return this;
     }
 
-    /** Where the roof turret (node "roof") stands off its hex's middle, kit units (UnitModelState.Building). */
+    /** Where the roof turret (node "roof") stands off its hex's middle, kit units (BuildingMounts). */
     GpuUnitModel roof(float x, float y) {
         roofX = x;
         roofY = y;
@@ -258,7 +185,7 @@ final class GpuUnitModel implements Disposable {
 
     String damageLocation(UnitDamageDisplay.Location selected) {
         if (!damageLocations || selected == UnitDamageDisplay.Location.ALL) { return "*"; }
-        return model.getNode(selected.node) == null ? null : selected.node;
+        return rest.joint(selected.node) == null ? null : selected.node;
     }
 
     /** Apply to a fresh instance, alongside location damage, so repairs restore the original shared artwork. */
@@ -415,40 +342,19 @@ final class GpuUnitModel implements Disposable {
         return anchor(placed, cameraUp);
     }
 
-    /**
-     * Casemates stand on the facade of their face at the middle of their floor, in world units below the roof the
-     * model stands on, whatever the unit scale: walls and floors are the board's, not the unit's. On a mobile
-     * structure's nose ({@link #noseSpot}) each stands flush on its wall, turned to it.
-     */
+    /** The frame's authored Y=0 lies on the wall. Fit the entire casemate within its share of the wall and storey. */
     private void placeWalls(UnitPose placed, float scale, float thickness) {
-        float apothem = BoardGeometry.height() / 2, side = BoardGeometry.height() / (float) Math.sqrt(3);
-        float unit = apothem / (float) KitOutline.H;
+        float unit = BoardGeometry.hexScale();
         for (var wall : walls) {
             var node = placed.joint(wall.node());
             if (node == null) { continue; }
-            // In the face's frame: out along its axis, along it toward the next face clockwise; the casemate's turn off
-            // the axis.
-            float out, along, turn;
-            if (wall.nose() != null) {
-                float[] spot = noseSpot(wall.nose(), wall.slot(), wall.slots());
-                float clear = (PLATING * unit + WALL_GAP) / scale - wall.bounds().min.y;
-                out = spot[0] * unit / scale + spot[2] * clear;
-                along = spot[1] * unit / scale + spot[3] * clear;
-                turn = (float) Math.toDegrees(Math.atan2(spot[3], spot[2]));
-            } else {
-                // Casemates side by side close up rather than run past the face's corners.
-                float width = wall.bounds().getWidth(), span = side * WALL_SPAN / scale;
-                float spacing = wall.slots() < 2 ? 0 : Math.max(0, Math.min(width * 1.15f, (span - width) / (wall.slots() - 1)));
-                out = (apothem + WALL_GAP) / scale - wall.bounds().min.y;
-                along = (wall.slot() - (wall.slots() - 1) / 2f) * spacing;
-                turn = 0;
-            }
-            // Faces run clockwise like facings, and rotation about Z the other way, as in placeScaled.
-            float angle = wall.face() * 60;
-            float sin = com.badlogic.gdx.math.MathUtils.sinDeg(angle), cos = com.badlogic.gdx.math.MathUtils.cosDeg(angle);
-            node.rotation.set(Vector3.Z, -angle - turn);
-            node.translation.set(sin * out + cos * along, cos * out - sin * along,
-                  ((wall.floor() + .5f - wall.height()) * BoardGeometry.level() - .5f) / thickness);
+            var seat = wall.seat();
+            float fit = Math.min(seat.width() * unit / (wall.size().x * scale),
+                  BoardGeometry.level() / (wall.size().z * thickness));
+            node.scale.set(1, 1, 1).scl(Math.min(1, .94f * fit));
+            node.rotation.set(Vector3.Z, -seat.angle());
+            node.translation.set(seat.x() * unit / scale, seat.y() * unit / scale,
+                  ((wall.floor() + .5f) * BoardGeometry.level() - .5f) / thickness);
         }
         var roof = roofX == 0 && roofY == 0 ? null : placed.joint("roof");
         if (roof != null) { roof.translation.set(roofX * unit / scale, roofY * unit / scale, roof.translation.z); }
@@ -465,10 +371,5 @@ final class GpuUnitModel implements Disposable {
             top = Math.max(top, point.rot(placed.transform).dot(cameraUp));
         }
         return placed.transform.getTranslation(point).mulAdd(cameraUp, top);
-    }
-
-    @Override
-    public void dispose() {
-        model.dispose();
     }
 }

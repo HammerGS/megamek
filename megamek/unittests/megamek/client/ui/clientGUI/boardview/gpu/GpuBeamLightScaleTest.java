@@ -29,7 +29,7 @@ class GpuBeamLightScaleTest {
 
     private static WeaponType weapon(String name) { return (WeaponType) EquipmentType.get(name); }
 
-    private static float luminance(com.badlogic.gdx.math.Vector3 linear) {
+    private static float luminance(org.megamek.render.math.Vector3 linear) {
         return .2126f * linear.x + .7152f * linear.y + .0722f * linear.z;
     }
 

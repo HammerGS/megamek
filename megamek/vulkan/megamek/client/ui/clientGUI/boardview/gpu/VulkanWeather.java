@@ -6,10 +6,10 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import java.io.IOException;
 import java.util.Arrays;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanCloudField;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;

@@ -25,7 +25,6 @@ public final class VulkanKitSmoke {
     public static void main(String[] args) throws IOException {
         String filter = args.length > 0 ? args[0] : "";
         boolean present = Boolean.getBoolean("present");
-        boolean compare = !present && Boolean.getBoolean("compareOpenGl");
         long start = System.nanoTime();
         var frames = new VulkanModel[NAMES.length * 3];
         var trees = KitFrame.trees(3);
@@ -62,10 +61,9 @@ public final class VulkanKitSmoke {
                     shader("mesh.vert"), shader("mesh.frag"), 1);
               var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
                     shader("shadow.vert"), shader("shadow.frag"), true);
-              var gl = compare ? new GlKitReference(VulkanShaders.mesh("mesh.vert", false, false),
-                    VulkanShaders.mesh("mesh.frag", false, false), VulkanShaders.mesh("mesh.vert", false, true),
-                    VulkanShaders.mesh("mesh.frag", false, true), WIDTH, HEIGHT, shadow.size(), light) : null;
               var swapchain = present ? new VulkanSwapchain(gpu) : null;
+              var reference = present ? null : new VulkanBuffer(gpu, WIDTH * HEIGHT * 12,
+                    VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
               var readback = present ? null : new VulkanBuffer(gpu, WIDTH * HEIGHT * 12,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             materials.parameters(new float[0], BoardGeometry.width(), BoardGeometry.level(), light,
@@ -128,16 +126,15 @@ public final class VulkanKitSmoke {
                         System.out.printf("%s %d triangles x %d objects in %d indirect calls%n",
                               label, view.indices.length / 3, view.objects, calls);
                         transition.endpoint(readback.mapped());
-                        var reference = gl == null ? null : gl.compare(view, textures);
                         try {
-                            KitPixels.verify(label, WIDTH, HEIGHT, readback.mapped(), reference, view.objects, output);
+                            verifyDraws(commands, target, mesh, readback, reference, batch, view, null, null, label, output);
                             if (i == 0) { verifyParallelView(commands, target, mesh, readback, batch, view); }
                             if (i == 6) {
                                 verifyUpdates(gpu, compute, commands, target, mesh, readback, view, frames[i].bounds(), offsets);
                             }
                             if (sweep) {
                                 sweep(commands, target, mesh, readback, batch, view, old, previous, transition,
-                                      gl, textures, label, output);
+                                      reference, label, output);
                             }
                         } catch (AssertionError mismatch) {
                             failures.addSuppressed(mismatch);
@@ -148,7 +145,7 @@ public final class VulkanKitSmoke {
             }
             if (failures.getSuppressed().length != 0) { throw failures; }
         }
-        if (compare) { KitFrame.verifyIndexedPlacement(); }
+        KitFrame.verifyIndexedPlacement();
     }
 
     private static void read(VkCommandBuffer cmd, VulkanTarget target, VulkanBuffer readback, VulkanCommands commands) {
@@ -235,7 +232,7 @@ public final class VulkanKitSmoke {
 
     private static void sweep(VulkanCommands commands, VulkanTarget target, VulkanMeshPass mesh, VulkanBuffer readback,
           VulkanIndexedBatch current, KitView view, VulkanIndexedBatch old, KitView previous, KitTransition transition,
-          GlKitReference gl, VulkanTextures textures, String label, Path output) throws IOException {
+          VulkanBuffer reference, String label, Path output) throws IOException {
         for (int step = 0; step <= 4; step++) {
             var cmd = commands.begin();
             if (step == 0) {
@@ -253,10 +250,24 @@ public final class VulkanKitSmoke {
             read(cmd, target, readback, commands);
             transition.check(readback.mapped(), progress);
             if (step == 2) {
-                var reference = gl == null ? null : gl.compare(view, textures, previous);
-                KitPixels.verify(label + "-mid", WIDTH, HEIGHT, readback.mapped(), reference, view.objects, output);
+                verifyDraws(commands, target, mesh, readback, reference, current, view, old, previous,
+                      label + "-mid", output);
             }
         }
+    }
+
+    /** Compare all three attachments against direct draws that skip the GPU compaction and indirect commands. */
+    private static void verifyDraws(VulkanCommands commands, VulkanTarget target, VulkanMeshPass mesh,
+          VulkanBuffer readback, VulkanBuffer reference, VulkanIndexedBatch current, KitView view,
+          VulkanIndexedBatch old, KitView previous, String label, Path output) throws IOException {
+        var cmd = commands.begin();
+        target.begin(cmd);
+        mesh.bind(cmd, WIDTH, HEIGHT, view.camera);
+        view.drawVisible(cmd, current);
+        if (old != null) { previous.drawVisible(cmd, old); }
+        target.end(cmd);
+        read(cmd, target, reference, commands);
+        KitPixels.verify(label, WIDTH, HEIGHT, readback.mapped(), reference.mapped(), view.objects, output);
     }
 
     private static int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanMeshPass mesh,

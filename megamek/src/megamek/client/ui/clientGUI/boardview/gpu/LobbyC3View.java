@@ -24,17 +24,16 @@ import megamek.client.lobby.C3NetworkBoard.Target;
 import megamek.client.lobby.C3NetworkBoard.Tint;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiKit.Tone;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiKit.Tone;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.DragAndDrop;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
@@ -45,8 +44,9 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's C3 network manager, in the forces' place: the configuration templates and Plan Force over the network

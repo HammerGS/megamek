@@ -33,6 +33,7 @@
 
 package megamek.server.totalWarfare;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -42,10 +43,16 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.spy;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 
+import megamek.client.ui.SharedUtility;
 import megamek.common.Player;
 import megamek.common.board.Board;
+import megamek.common.board.BoardType;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
@@ -58,6 +65,7 @@ import megamek.common.options.OptionsConstants;
 import megamek.common.rules.RulesManager;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
+import megamek.common.units.IAero;
 import megamek.common.units.LandAirMek;
 import megamek.common.units.QuadVee;
 import megamek.common.units.StartingModes;
@@ -102,6 +110,40 @@ class WalkOnStartingModeTest {
     @AfterEach
     void tearDown() {
         Game.rulesManager = previousRules;
+    }
+
+    @Test
+    void vectorEntrySurvivesServerDeploymentAndRecompilation() throws Exception {
+        game.setBoard(ClearBoard.of(32, 28));
+        game.getBoard().setBoardType(BoardType.FAR_SPACE);
+        game.getOptions().getOption(OptionsConstants.ADVANCED_AERO_RULES_ADVANCED_MOVEMENT).setValue(true);
+        Entity fighter = serverUnit("Cheetah F-11.blk");
+        fighter.setStartingPos(Board.START_S);
+        ((IAero) fighter).setCurrentVelocity(4);
+        ((IAero) fighter).setNextVelocity(4);
+        fighter.setPosition(new Coords(12, 27));
+        fighter.setFacing(1);
+        MovePath draft = new MovePath(game, fighter);
+        draft.previewDeploymentVectors();
+        draft.addStep(MoveStepType.DEPLOY).addStep(MoveStepType.TURN_LEFT).addStep(MoveStepType.THRUST);
+        var expanded = SharedUtility.previewVectorMove(draft);
+        assertEquals("1725", expanded.getLastStep().getPosition().getBoardNum());
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new ObjectOutputStream(bytes)) {
+            out.writeObject(expanded);
+        }
+        fighter.setPosition(null);
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            MovePath submitted = (MovePath) in.readObject();
+            submitted.setGame(game);
+            submitted.setEntity(fighter);
+            new MovePathHandler(manager, fighter, submitted, null).processMovement();
+        }
+        assertEquals("1725", fighter.getPosition().getBoardNum());
+        assertEquals(0, fighter.getFacing());
+        assertArrayEquals(new int[] { 1, 4, 0, 0, 0, 0 }, fighter.getVectors());
+        assertEquals("2122", new MovePath(game, fighter).getFinalCoords().getBoardNum());
+        assertArrayEquals(new int[] { 0, 0, 0, 0, 2, 0 }, fighter.deploymentVectors(0));
     }
 
     @Test

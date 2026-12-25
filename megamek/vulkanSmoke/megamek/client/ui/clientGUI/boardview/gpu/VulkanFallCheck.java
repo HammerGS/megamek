@@ -124,7 +124,13 @@ final class VulkanFallCheck {
         int depth = Float.BYTES * (2 * count + pixel);
         try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
               VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            if (step == 1 && board.wideShadowPasses() != 0) {
+                throw new AssertionError("Cast a board shadow before placing the falling pieces");
+            }
             var initial = render(view, buffer);
+            if (step == 1 && board.wideShadowPasses() != 1) {
+                throw new AssertionError("Expected one board shadow on the first collapse frame");
+            }
             if (initial.getInt(Integer.BYTES * (count + pixel)) != VulkanScene.id(board.scene(), CENTER)) {
                 throw new AssertionError("Wrong owner at collapse step " + step);
             }
@@ -136,6 +142,7 @@ final class VulkanFallCheck {
                       || Math.abs(initial.getFloat(depth) - roof) > 1e-4f) {
                     throw new AssertionError("Destroyed skipped the original structure");
                 }
+                if (expectedSites > 1) { shockPlayback(view, buffer); }
                 tick(board, .32);
                 var falling = copy(render(view, buffer));
                 int active = board.falls().source(board.picking().bridges()).moving().size();
@@ -159,6 +166,31 @@ final class VulkanFallCheck {
             }
         }
         return ++step < 3;
+    }
+
+    /** Skipping over the front must give the same poses, owners and shadows as watching it cross the district. */
+    private void shockPlayback(VulkanBoardSession view, VulkanBuffer buffer) {
+        var scene = before.scene();
+        var strike = new NuclearDetonation(new UUID(3, 4), scene.boardId(), OTHER, 0, 100, 10, 5, 2);
+        var loss = BoardScene.TileTransition.of(scene, after.scene(), at -> BoardScene.TileTransition.blast(strike, at));
+        var event = new BoardScene.Detonation(strike, loss.collapses());
+        var falls = view.board().falls();
+        var clock = new VulkanFallClock();
+        clock.strike(event);
+        clock.present(after.scene());
+        falls.track(clock, 1);
+        var standing = copy(render(view, buffer));
+        for (int i = 0; i < 8; i++) {
+            clock.advance(.03125, null, 0);
+            render(view, buffer);
+        }
+        var moving = copy(render(view, buffer));
+        if (standing.equals(moving)) { throw new AssertionError("Blast did not reach the district"); }
+        clock.clear();
+        clock.strike(event);
+        clock.present(after.scene());
+        clock.advance(.25, null, 0);
+        if (!moving.equals(render(view, buffer))) { throw new AssertionError("Throw depended on intervening frames"); }
     }
 
     /** Equivalent editor captures can enumerate the same grove in a different hash order in another JVM. */

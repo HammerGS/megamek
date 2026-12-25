@@ -5,13 +5,13 @@ import javax.swing.SwingUtilities;
 
 import megamek.MMConstants;
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widgets.Table;
 
 /**
- * The libGDX About card, which replaces the Swing {@code MMAboutDialog} over the battle, in the lobby and in the 3D map
+ * The Vulkan About card, which replaces the Swing {@code MMAboutDialog} over the battle, in the lobby and in the 3D map
  * editor and preview: the program's version, then the suite's legal notice as the start screen's welcome shows it, with
  * its links, and Close.
  */

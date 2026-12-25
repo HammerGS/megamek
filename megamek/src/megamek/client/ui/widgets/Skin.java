@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
+import org.megamek.render.math.Color;
 
 /**
  * Named styles, fonts and artwork owned by a HUD theme. Names are local to a

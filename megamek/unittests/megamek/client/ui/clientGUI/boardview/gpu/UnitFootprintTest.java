@@ -13,8 +13,6 @@ import java.util.Vector;
 import java.util.stream.Stream;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -28,6 +26,8 @@ import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import megamek.common.units.UnitLocation;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 class UnitFootprintTest {
     @Test

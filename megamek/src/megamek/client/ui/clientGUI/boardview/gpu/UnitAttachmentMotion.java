@@ -5,9 +5,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** One exterior or bay transition on UnitPlayback's clock. The poses belong to playback, never game state. */
 final class UnitAttachmentMotion {
@@ -27,7 +26,7 @@ final class UnitAttachmentMotion {
 
     float duration() { return bay() ? BAY_DURATION : DURATION; }
 
-    float progress() { return MathUtils.clamp(seconds / duration(), 0, 1); }
+    float progress() { return Math.clamp(seconds / duration(), 0, 1); }
 
     boolean boarding() { return event.release() == BoardScene.Release.BOARD; }
 
@@ -92,7 +91,7 @@ final class UnitAttachmentMotion {
     /** Exact endpoints with zero terminal velocity; a lateral bow keeps same-hex falls outside the hull. */
     static Vector3 trajectory(Vector3 origin, Vector3 destination, Vector3 outward, float progress,
           float lift, float clearance, Vector3 result) {
-        float t = MathUtils.clamp(progress, 0, 1);
+        float t = Math.clamp(progress, 0, 1);
         float travel = UnitAttack.smooth(t);
         float arc = 16 * t * t * (1 - t) * (1 - t);
         return result.set(origin).lerp(destination, travel).mulAdd(outward, clearance * arc).add(0, 0, lift * arc);

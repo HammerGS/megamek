@@ -83,7 +83,7 @@ final class VulkanBoardPrint implements AutoCloseable {
         worker.close();
     }
 
-    private static void draw(GpuBoardPrint print, VulkanBoardSession view) {
+    private static void draw(GpuBoardPrint print, VulkanBoardSession view) throws IOException {
         var target = view.target();
         var commands = view.commands();
         boolean space = BoardBackdrop.hasSpaceTiles(view.board().scene());
@@ -98,19 +98,9 @@ final class VulkanBoardPrint implements AutoCloseable {
                 VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
                 commands.submit();
                 commands.await();
-                var data = pixels.mapped();
-                // Space has no depth, but its star field is part of the map.
-                if (space) { return data; }
-                // Reversed depth clears to zero. Leave empty paper transparent for the shared JPEG compositor.
-                int plane = target.width() * target.height() * 4;
-                for (int offset = 0; offset < plane; offset += 4) {
-                    if (data.getInt(plane + offset) == 0) { data.put(offset + 3, (byte) 0); }
-                }
-                return data;
+                return pixels.mapped();
             };
-            while (!print.update(tiles)) {
-                // The next tile overlaps JPEG encoding of the preceding strip.
-            }
+            print.render(tiles, space);
         }
     }
 }

@@ -4,6 +4,8 @@ package megamek.client.ui.widgets;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * One node of the HUD. Geometry is relative to the parent's bottom left.
@@ -197,6 +199,11 @@ public class Actor {
     }
 
     protected boolean clipBegin() {
+        return clipBegin(x, y, width, height);
+    }
+
+    /** Clip to a region in the same coordinates as this actor's bounds. Pair a successful call with clipEnd. */
+    protected boolean clipBegin(float x, float y, float width, float height) {
         return stage != null && stage.clip(x, y, width, height);
     }
 

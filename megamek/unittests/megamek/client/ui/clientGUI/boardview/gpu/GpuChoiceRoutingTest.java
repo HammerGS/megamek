@@ -68,7 +68,7 @@ import org.mockito.MockedStatic;
 /**
  * The client's CHOICE, MULTI and INPUT chokepoints routed through the native modal bridge: each returns what its Swing
  * dialog returns for the same answer, and Swing stays in use while no native window draws dialogs. The test thread
- * plays the GL thread; no GL is used. Tests that build Swing dialogs need a display.
+ * plays the render thread. Tests that build Swing dialogs need a display.
  */
 @ExtendWith(GpuTestSupport.StagedData.class)
 @Timeout(120)

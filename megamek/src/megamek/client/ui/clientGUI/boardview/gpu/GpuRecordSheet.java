@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -11,14 +11,13 @@ import java.util.Map;
 import java.util.Set;
 
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -27,8 +26,9 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The unit sheet (unit panel design 3.3, 5.1): the card unit's record in six tabs above the mini card, at the forces

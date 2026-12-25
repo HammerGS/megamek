@@ -4,25 +4,26 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.BitSet;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
-import com.badlogic.gdx.utils.ShortArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.IntArray;
+import org.megamek.render.ShortArray;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** A view's visible rows of candidate ground cover. The backend draws each run over its own ground map. */
 final class GroundCoverPlan {
     /** The ranks a hex's worth of candidates span: a blade stands while its rank is below its density times these. */
     static final int RANKS_PER_HEX = 4096;
     /**
-     * Tiles are squares of this many metres. A tile holds this many grass or wheat candidates, 7 a square metre;
-     * {@link #TUFTS} tufts of {@link #TUFT_BLADES} blades each; and maize in {@link #CROP_CELLS} cells a side, each too
-     * small for more than two plants, which then stand side by side in one row.
+     * An eight-metre square holds seven tall blades or wheat stalks per square metre, plus shorter grass up close.
+     * Tundra fills {@link #TUFTS} tufts of {@link #TUFT_BLADES} blades. Each maize cell holds up to two plants.
      */
     static final float TILE_METRES = 8;
     static final int TILE_BLADES = 448, TUFTS = 2, TUFT_BLADES = 112, CROP_CELLS = 5;
+    // Two rounds of leaves in each of the four half-metre cells around a tall clump.
+    private static final int SHORT_PASSES = 8;
+    private static final float SHORT_PIXELS = 2390;
     /** Projected pixels per hex over which grass blades grow in. */
     static final float START_PIXELS = 120, FULL_PIXELS = 500;
     /**
@@ -35,7 +36,7 @@ final class GroundCoverPlan {
 
     // Each strip gives its part, then pairs of (coarse, fine) fractions starting at the root.
     // Repeated coarse knots collapse onto the same edge. Keep wheat's ear knots on their side of WHEAT_EAR.
-    private static final float[][] GRASS = { { 0, 0, 0, 0, .25f, .5f, .5f, .5f, .75f } };
+    private static final float[][] GRASS = { { 0, 0, 0, 0, .25f, .5f, .5f, .5f, .80f, .5f, .91f } };
     private static final float[][] TUSSOCK = { { 10, 0, 0, 0, .25f, .5f, .5f, .5f, .75f } };
     private static final float[][] WHEAT = { { 1, 0, 0, 0, .45f, .8f, .8f, .96f, .83f, .96f, .96f } };
     private static final float[][] MAIZE = {
@@ -56,28 +57,30 @@ final class GroundCoverPlan {
           + "\n#define CROP_ROW_HALF_WIDTH " + GpuBiomeVegetation.ROW_HALF_WIDTH
           + "\n#define CROP_STALK_REACH " + GpuBiomeVegetation.STALK_REACH
           + "\n#define BLADE_FINE_START " + FINE_START + "\n#define BLADE_FINE_FULL " + FINE_FULL
+          + "\n#define GRASS_SHORT_PASSES " + SHORT_PASSES + ".0\n#define GRASS_SHORT_PIXELS " + SHORT_PIXELS
           + "\n#define GRASS_MAX_HEIGHT " + MAX_HEIGHT_FRACTION + "\n";
 
-    /** Both renderers read (side, fraction, part, coarse fraction). GL also needs its normal and colour slots. */
-    record Ribbon(float[] points, short[] indices) { }
+    /** One vec4 per vertex, in the order consumed by terrain-grass.glsl. */
+    record Ribbon(float[] points, short[] indices) {
+        static final int STRIDE = 4;
+        int vertices() { return points.length / STRIDE; }
+    }
 
     private static Ribbon ribbon(float[][] strips, boolean fine) {
         var points = new FloatArray();
         var indices = new ShortArray();
         for (float[] strip : strips) {
-            int vertex = points.size / 7;
+            int vertex = points.size / Ribbon.STRIDE;
             for (int pair = 1; pair < strip.length; pair += 2) {
                 float coarse = strip[pair];
                 if (!fine && pair > 1 && coarse == strip[pair - 2]) { continue; }
                 float t = fine ? strip[pair + 1] : coarse;
                 for (int side = -1; side <= 1; side += 2) {
                     points.add(side, t, strip[0], coarse);
-                    points.add(0, 1, Color.WHITE.toFloatBits());
                 }
             }
             points.add(0, 1, strip[0], 1);
-            points.add(0, 1, Color.WHITE.toFloatBits());
-            int count = points.size / 7 - vertex;
+            int count = points.size / Ribbon.STRIDE - vertex;
             for (int i = 0; i < count - 2; i++) {
                 indices.add((short) (vertex + (i % 2 == 0 ? i : i + 1)),
                       (short) (vertex + (i % 2 == 0 ? i + 1 : i)), (short) (vertex + i + 2));
@@ -88,11 +91,23 @@ final class GroundCoverPlan {
 
     /** What a kind's tiles draw: its templates, the hexes it can grow on, and the instances a tile needs at a size. */
     enum Kind {
-        GRASS(GroundCoverPlan.GRASS), TUSSOCK(GroundCoverPlan.TUSSOCK), WHEAT(GroundCoverPlan.WHEAT), MAIZE(GroundCoverPlan.MAIZE);
+        GRASS(GroundCoverPlan.GRASS, TILE_BLADES),
+        TUSSOCK(GroundCoverPlan.TUSSOCK, TUFTS * TUFT_BLADES),
+        WHEAT(GroundCoverPlan.WHEAT, TILE_BLADES),
+        MAIZE(GroundCoverPlan.MAIZE, 2 * CROP_CELLS * CROP_CELLS);
 
         final Ribbon[] templates;
+        private final int perTile;
 
-        Kind(float[][] strips) { templates = new Ribbon[] { ribbon(strips, false), ribbon(strips, true) }; }
+        Kind(float[][] strips, int perTile) {
+            templates = new Ribbon[] { ribbon(strips, false), ribbon(strips, true) };
+            this.perTile = perTile;
+        }
+
+        // Short grass appears well after the fine template takes over. Space is shared by all kinds and both sizes.
+        int candidates(int lod) {
+            return this == GRASS && lod != 0 ? perTile * (1 + SHORT_PASSES) : perTile;
+        }
 
         /** Whether a hex can grow it, or lend its ground to a neighbour that does (a blend reaches across an edge). */
         boolean grows(BoardScene.Tile tile) {
@@ -108,11 +123,11 @@ final class GroundCoverPlan {
         /** The instances a tile draws where a hex is {@code pixels} wide: a prefix by rank. */
         int drawn(float pixels, BoardSwitches switches) {
             return switch (this) {
-                case GRASS -> (int) Math.ceil(TILE_BLADES * switches.get(BoardSwitch.MEADOW_SHARE) * density(pixels));
+                case GRASS -> (int) Math.ceil(perTile * switches.get(BoardSwitch.MEADOW_SHARE) * density(pixels));
                 case TUSSOCK -> TUFTS * (int) Math.ceil(TUFT_BLADES * tuftDensity(pixels));
-                case WHEAT -> (int) Math.ceil(TILE_BLADES
+                case WHEAT -> (int) Math.ceil(perTile
                       * GpuBiomeVegetation.cropDensity(BoardFields.Crop.WHEAT, pixels, switches));
-                case MAIZE -> (int) Math.ceil(2 * CROP_CELLS * CROP_CELLS
+                case MAIZE -> (int) Math.ceil(perTile
                       * GpuBiomeVegetation.cropDensity(BoardFields.Crop.MAIZE, pixels, switches));
             };
         }
@@ -167,18 +182,15 @@ final class GroundCoverPlan {
     private final Vector3[] outline = new Vector3[11];
     { for (int point = 0; point < outline.length; point++) { outline[point] = new Vector3(); } }
     private int revision = -1, boardId = -1;
-    /** A board whose map has not been drawn yet. */
-    private boolean fresh;
     private boolean kept, keptGrass;
-    boolean mapped, every, fine;
-    boolean resurveyed, warm;
+    boolean mapped, fine, resurveyed;
     float minX, minY, maxX, maxY;
     private BoardSwitches keptSwitches;
     private final float[] view = new float[42], keptView = new float[42];
 
     private static float density(float pixels) {
-        float t = Math.clamp((pixels - START_PIXELS) / (FULL_PIXELS - START_PIXELS), 0, 1);
-        return t * t * (3 - 2 * t);
+        return BoardRelief.smooth((pixels - START_PIXELS) / (FULL_PIXELS - START_PIXELS))
+              + SHORT_PASSES * BoardRelief.smooth((pixels - FULL_PIXELS) / (SHORT_PIXELS - FULL_PIXELS));
     }
 
     /** The share of a tussock's blades standing at this projected size (terrain-grass.glsl). */
@@ -189,7 +201,7 @@ final class GroundCoverPlan {
 
     boolean has(Kind kind) { return grown[kind.ordinal()]; }
 
-    private boolean wetland, mud, riverbed, natural;
+    private boolean wetland, mud, riverbed, profiled;
     private int lowerFamilies;
 
     int lowerFamilies() { return lowerFamilies; }
@@ -202,7 +214,7 @@ final class GroundCoverPlan {
 
     boolean riverbed() { return riverbed; }
 
-    boolean needsProfile() { return needsSoil() || riverbed || natural; }
+    boolean needsProfile() { return needsSoil() || riverbed || profiled; }
 
     boolean fields() { return has(Kind.WHEAT) || has(Kind.MAIZE); }
 
@@ -224,7 +236,7 @@ final class GroundCoverPlan {
      * which thin the meadow and the fields. Nothing is kept per tile or hex but where each kind can grow at all.
      */
     boolean prepare(BoardScene scene, Camera camera, boolean grass, BoardSwitches switches, float pixelScale) {
-        warm = resurveyed = false;
+        resurveyed = false;
         if (scene != null && sameView(scene, camera, grass, switches, pixelScale)) { return false; }
         kept = mapped = fine = false;
         for (Layer layer : layers) {
@@ -283,10 +295,6 @@ final class GroundCoverPlan {
         minX = Math.max(minX, left); maxX = Math.min(maxX, right);
         minY = Math.max(minY, tilesBottom * tile); maxY = Math.min(maxY, (tilesBottom + tilesUp) * tile);
         if (!(maxX > minX) || !(maxY > minY)) { return true; }
-        every = has(Kind.TUSSOCK) || fields();
-        // OpenGL warms the map programs on the first view of a board, even if that view draws no blades.
-        warm = fresh;
-        fresh = false;
         // A hex's pixels at one size everywhere, or falling with depth: a tile's nearest point is its centre's depth
         // less its half extent along the view.
         float flat = BoardGeometry.width() * (pixelScale / BoardCamera.worldUnitsPerPixel(camera, outline[0])), pixels = 0;
@@ -366,7 +374,6 @@ final class GroundCoverPlan {
      * no instance is drawn over ground that grows none of its kind; and the board's lowest and highest ground.
      */
     void survey(BoardScene scene) {
-        fresh |= boardId != scene.boardId();
         revision = BoardGeometry.revision();
         boardId = scene.boardId();
         tiles = scene.tiles();
@@ -378,7 +385,7 @@ final class GroundCoverPlan {
         tilesAcross = (int) Math.floor((last.x + edge) / tile) - tilesLeft + 1;
         tilesUp = (int) Math.floor((Math.max(0, last.y) + edge) / tile) - tilesBottom + 1;
         growing.clear();
-        wetland = mud = riverbed = natural = false;
+        wetland = mud = riverbed = profiled = false;
         lowerFamilies = 0;
         java.util.Arrays.fill(grown, false);
         lowest = Float.POSITIVE_INFINITY;
@@ -393,8 +400,8 @@ final class GroundCoverPlan {
             riverbed |= TerrainShore.clearWater(hex) || hex.frozen() && hex.water();
             // Tinted lakes still need the bed profile and sublevel floor, even without a clear river.
             boolean water = TerrainShore.openWater(hex) != null;
-            if (water || BoardSurfaceBlend.natural(hex)) {
-                natural = true;
+            if (water || BoardSurfaceBlend.naturalBank(hex) || hex.surface() == BoardScene.Surface.CONCRETE) {
+                profiled = true;
                 if (hex.floor() < 0) { lowerFamilies |= hex.groundCover().mask(); }
             }
             int grows = 0;

@@ -5,13 +5,13 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Borrowed near geometry, independent of camera LOD. Distinguish authored roof helpers from the visible shell. */
 record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox bounds, Faces shell,
@@ -25,7 +25,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
 
     VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox box, Faces shell,
           boolean terrainOwned, VulkanLod.Group detail) {
-        this(owner, new Matrix4(transform), receiver, VulkanModel.transformBounds(new BoundingBox(box), transform),
+        this(owner, new Matrix4(transform), receiver, new BoundingBox(box).mul(transform),
               shell, null, null, terrainOwned, detail);
     }
 
@@ -34,7 +34,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
               new BoundingBox(shell.box()), Faces.of(shell), roof, floors == null ? null : Faces.of(floors), false, null);
         if (floors != null) { bounds.ext(floors.box()); }
         if (roof != null) { roof.forEach(bounds::ext); }
-        VulkanModel.transformBounds(bounds, transform);
+        bounds.mul(transform);
     }
 
     /** Parts of one hex are emitted consecutively. Reject a whole plant or kit before testing its individual pieces. */
@@ -96,7 +96,8 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
     /** Restrict the support query to kit roof triangles. Authored shells use their game's height. */
     VulkanBuildingPick deck() {
         if (roof != null || shell.deck == null) { return null; }
-        return new VulkanBuildingPick(owner, transform, receiver, bounds, new Faces(shell.xyz, shell.deck),
+        return new VulkanBuildingPick(owner, transform, receiver, bounds,
+              new Faces(shell.xyz, shell.stride, shell.deck, null),
               null, null, terrainOwned, detail);
     }
 
@@ -116,20 +117,38 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
     private float distance(Ray local, Query query) {
         // Placement and live picking can overlap. Avoid Intersector's shared triangle scratch vectors.
         boolean support = query == Query.FLOOR || query == Query.PLACEMENT;
-        float t = support && roof != null ? BoardGeometry.meshDistance(local, roof) : shell.distance(local);
+        float t = support && roof != null ? Intersector.meshDistance(local, roof) : shell.distance(local);
         if (floors != null) { t = Math.min(t, floors.distance(local)); }
         return t;
     }
 
-    /** Retain the welded indices and positions alone after upload. */
-    record Faces(float[] xyz, int[] indices, int[] deck) {
-        Faces(float[] xyz, int[] indices) { this(xyz, indices, null); }
+    /** Share welded geometry with the model cache. Standalone picks keep only positions and indices. */
+    static final class Faces {
+        private float[] xyz;
+        private int stride;
+        private final int[] indices;
+        private final int[] deck;
+
+        Faces(float[] xyz, int[] indices) { this(xyz, 3, indices, null); }
+
+        private Faces(float[] xyz, int stride, int[] indices, int[] deck) {
+            this.xyz = xyz;
+            this.stride = stride;
+            this.indices = indices;
+            this.deck = deck;
+        }
+
+        float[] xyz() { return xyz; }
+        int stride() { return stride; }
+        int[] indices() { return indices; }
 
         static Faces of(VulkanModel model) {
-            var positions = new float[model.vertices().length / RigidGlb.STRIDE * 3];
-            for (int at = 0, src = 0; at < positions.length; at += 3, src += RigidGlb.STRIDE) {
-                System.arraycopy(model.vertices(), src, positions, at, 3);
-            }
+            var faces = borrow(model);
+            faces.compact();
+            return faces;
+        }
+
+        static Faces borrow(VulkanModel model) {
             // A material range owns the vertices it introduced. Keep just the roof deck's indices,
             // sharing the same positions and part transform as the shell used for picking.
             BitSet marked = null;
@@ -139,16 +158,26 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
                 marked.set(range.first(), range.end());
             }
             int[] order = model.indices();
-            if (marked == null) { return new Faces(positions, order); }
+            if (marked == null) { return new Faces(model.vertices(), RigidGlb.STRIDE, order, null); }
             var deck = new IntArray();
             for (int i = 0; i < order.length; i += 3) {
                 if (marked.get(order[i])) { deck.addAll(order, i, 3); }
             }
-            return new Faces(positions, order, deck.shrink());
+            return new Faces(model.vertices(), RigidGlb.STRIDE, order, deck.shrink());
+        }
+
+        /** Called only during scene construction, before any reader can use the new board. */
+        void compact() {
+            var positions = new float[xyz.length / stride * 3];
+            for (int at = 0, src = 0; at < positions.length; at += 3, src += stride) {
+                System.arraycopy(xyz, src, positions, at, 3);
+            }
+            xyz = positions;
+            stride = 3;
         }
 
         Vector3 vertex(int index, Vector3 target) {
-            int at = 3 * indices[index];
+            int at = stride * indices[index];
             return target.set(xyz[at], xyz[at + 1], xyz[at + 2]);
         }
 
@@ -158,7 +187,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
             var c = new Vector3();
             float nearest = Float.POSITIVE_INFINITY;
             for (int i = 0; i < indices.length; i += 3) {
-                float t = BoardGeometry.triangleDistance(ray, vertex(i, a), vertex(i + 1, b), vertex(i + 2, c));
+                float t = Intersector.triangleDistance(ray, vertex(i, a), vertex(i + 1, b), vertex(i + 2, c));
                 if (t < nearest) { nearest = t; }
             }
             return nearest;

@@ -1,87 +1,64 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.GL30;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
+import java.util.List;
 
-/**
- * Tiny textured details (stones and dry grass), baked into a single opaque material per terrain chunk and shared prop
- * page; and where a captured bush stands, for the scatter stand ({@link #bush}).
- */
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
+
+/** Place instanced stones and bushes and emit the small grass clumps baked into the terrain. */
 final class GpuScatter {
-    private static final int CELL = 256;
-    private static final int BORDER = 32;
-    private static final int WIDTH = 2 * CELL;
     static final String GRANITE = "terrain/surfaces/scatter-stone";
-    // Leave the former soil and bush swatches empty so the remaining atlas coordinates stay fixed.
-    private static final String[] MATERIALS = { GRANITE, null, "terrain/surfaces/arid-stone",
-          "vegetation/dry-grass", null, "terrain/surfaces/mars-cliff", "terrain/surfaces/volcano-cliff" };
-    private static final int HEIGHT = (MATERIALS.length + 1) / 2 * CELL;
+    private static final String DRY_GRASS = "vegetation/dry-grass";
 
     private GpuScatter() { }
 
-    /** The atlas's materials, read by their owner: one definition per swatch, null where the board data has none. */
-    static GodotMaterial[] materials(GpuAssets assets) {
-        var definitions = new GodotMaterial[MATERIALS.length];
-        for (int index = 0; index < MATERIALS.length; index++) {
-            if (MATERIALS[index] != null && assets.hasMaterial(MATERIALS[index])) {
-                definitions[index] = assets.definition(MATERIALS[index]);
+    static BoardRelief.Stone stone(BoardSurface surface, List<BoardSurface.Face> terrain,
+          BoardScene.Feature feature) {
+        var tile = surface.tile;
+        if (!BoardScatter.allowed(tile)) { return null; }
+        boolean slab = feature.asset().equals("scatter-slab");
+        float scale = BoardGeometry.hexScale();
+        float radius = 3.25f * feature.scale() * scale;
+        float height = feature.height() * BoardGeometry.level() * (slab ? .4f : 1);
+        var spot = surface.relief.settle(BoardGeometry.centerX(tile.coords()) + feature.x() * scale,
+              BoardGeometry.centerY(tile.coords()) + feature.y() * scale, radius);
+        // Sink the rounded underside into the top. The highest point keeps the feature's authored elevation.
+        float burial = .56f * height;
+        // Sample the terrain beneath the whole cluster. The top of another stone is not a foundation.
+        float ground = BoardSurface.sampleHeight(terrain, spot[0], spot[1], Float.NaN);
+        if (!Float.isFinite(ground)) { return null; }
+        if (Math.abs(ground - BoardGeometry.groundZ(tile)) > burial * .5f) {
+            float bottom = ground - burial;
+            for (int i = 0; i < 4; i++) {
+                float x = spot[0] + (i == 0 ? radius : i == 1 ? -radius : 0);
+                float y = spot[1] + (i == 2 ? radius : i == 3 ? -radius : 0);
+                if (!(BoardSurface.sampleHeight(terrain, x, y, Float.NaN) >= bottom)) { return null; }
             }
         }
-        return definitions;
-    }
-
-    /**
-     * The atlas's sRGB pixels from {@link #materials}, without GL, so they can be made off the render thread; the caller
-     * owns them. Source height/coverage alpha never makes scatter transparent.
-     */
-    static Pixmap pixels(GodotMaterial[] materials) {
-        var atlas = new GpuLinearImage(WIDTH, HEIGHT);
-        atlas.fill(1, 1, 1, 1);
-        int interior = CELL - 2 * BORDER;
-        for (int index = 0; index < MATERIALS.length; index++) {
-            if (MATERIALS[index] == null) { continue; }
-            GpuLinearImage source;
-            if (materials[index] != null) {
-                // Only the albedo: the atlas ignores the sculpted materials' heights.
-                Pixmap pixels = GpuMaterialMaps.pack(materials[index], GpuMaterialMaps.Layout.COLOR);
-                try { source = new GpuLinearImage(pixels); }
-                finally { pixels.dispose(); }
-            } else {
-                source = new GpuLinearImage(1, 1);
-                float gray = index == 3 ? 1 : GpuColor.linear(Color.GRAY.r);
-                source.fill(gray, gray, gray, 1);
-            }
-            int x = index % 2 * CELL + BORDER, y = index / 2 * CELL + BORDER;
-            atlas.draw(source, 0, 0, source.width, source.height, x, y, interior, interior);
-            atlas.extrude(x, y, interior, interior, BORDER);
+        var base = new Vector3(spot[0], spot[1], ground - burial);
+        height += burial;
+        if (!surface.relief.visibleScatter(base, height) || surface.relief.obstructed(base, radius, height)) {
+            return null;
         }
-        atlas.opaque();
-        return atlas.ldr();
+        return new BoardRelief.Stone(base.x, base.y, base.z, (float) Math.toRadians(feature.rotation()),
+              radius, height, Math.round(feature.rotation()), slab);
     }
 
-    /** The atlas uploaded from {@link #pixels}, which the caller still owns; GpuAssets owns the texture. */
-    static Texture atlas(Pixmap pixels) {
-        Texture texture = GpuColorTexture.create(pixels, true);
-        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-        texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
-        // The 32-pixel extruded border still occupies a full texel at the last sampled mip level.
-        texture.bind();
-        Gdx.gl.glTexParameteri(GL20.GL_TEXTURE_2D, GL30.GL_TEXTURE_MAX_LEVEL, 5);
-        return texture;
+    static final String SANDSTONE = "arid-stone";
+
+    static boolean arid(int family) {
+        return family == BoardScene.Surface.DESERT.ordinal() || family == BoardScene.Surface.SAND.ordinal();
     }
 
-    /** Tiny stones use only the scatter kit's eight-triangle meshes. */
-    static BoardShape rock(BoardScene.Tile tile, BoardScene.Feature feature) {
-        return BoardScatter.rock(tile.surface(), Math.round(feature.rotation()), feature.asset().equals("scatter-slab"));
+    /** A loose fragment shows mineral grain, without the ledges and ground cover of a whole cliff. */
+    static String stoneMaterial(BoardScene.Surface family) {
+        if (arid(family.ordinal())) { return "terrain/surfaces/" + SANDSTONE; }
+        return switch (family) {
+            case LUNAR, FUNGUS, MARS, VOLCANO -> "terrain/surfaces/" + family.wallMaterial();
+            default -> GRANITE;
+        };
     }
 
     static float diameter(BoardScene.Feature feature) {
@@ -89,142 +66,67 @@ final class GpuScatter {
               feature.height() * BoardGeometry.level());
     }
 
-    /**
-     * Where a captured bush stands, as the scatter stand's placement (a translation, a turn about z and one scale): on the
-     * hex's own ground, never over a receding rim or a transition's slope; null where it may not stand.
-     */
     static Matrix4 bush(BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
         if (!BoardScatter.allowed(tile)) { return null; }
-        BoardShape bush = BoardScatter.plant(tile.surface());
-        float scale = BoardScatter.bushScale(bush, feature.scale());
+        var bush = BoardScatter.plant(tile.surface());
+        float scale = BoardScatter.bushScale(bush.shape(), feature.scale());
         float[] spot = surface.relief.settle(BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale(),
               BoardGeometry.centerY(tile.coords()) + feature.y() * BoardGeometry.hexScale(), BoardScatter.BUSH_RADIUS * scale);
-        float x = spot[0], y = spot[1], ground = surface.height(x, y);
-        // The turn as a quaternion: Matrix4#rotate(Vector3, float) shares libGDX's static scratch across build threads.
-        Matrix4 transform = new Matrix4().setToTranslation(x, y, ground - .02f * scale)
-              .rotate(new Quaternion(Vector3.Z, feature.rotation())).scale(scale, scale, scale);
-        float radius = 0, low = Float.POSITIVE_INFINITY, high = Float.NEGATIVE_INFINITY;
-        for (var polygon : bush.polygons()) {
-            for (var point : polygon.points()) {
-                Vector3 world = new Vector3(point).mul(transform);
-                radius = Math.max(radius, (float) Math.hypot(world.x - x, world.y - y));
-                low = Math.min(low, world.z);
-                high = Math.max(high, world.z);
-            }
-        }
-        Vector3 base = new Vector3(x, y, low);
-        return surface.relief.visibleScatter(base, high - low) && !surface.relief.obstructed(base, radius, high - low)
-              ? transform : null;
+        float x = spot[0], y = spot[1], z = surface.height(x, y) - .02f * scale;
+        if (!visible(surface, bush, x, y, z, scale, scale)) { return null; }
+        return new Matrix4().setToTranslation(x, y, z).rotate(Vector3.Z, feature.rotation()).scale(scale, scale, scale);
     }
 
-    /** The texture-array path uses the original swatch UVs. Only the atlas path needs the border and offset. */
+    private static boolean visible(BoardSurface surface, BoardScatter.Piece piece, float x, float y, float z,
+          float scale, float heightScale) {
+        var base = new Vector3(x, y, z + piece.bottom() * heightScale);
+        float height = (piece.shape().height() - piece.bottom()) * heightScale;
+        return surface.relief.visibleScatter(base, height)
+              && !surface.relief.obstructed(base, piece.radius() * scale, height);
+    }
+
     interface Triangles {
-        void triangle(int material, TerrainVertex a, TerrainVertex b, TerrainVertex c);
+        void triangle(String material, TerrainVertex a, TerrainVertex b, TerrainVertex c);
     }
 
-    static String material(int index) { return MATERIALS[index]; }
-
-    static void build(MeshPartBuilder mesh, BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
-        emit((material, a, b, c) -> GpuMeshWriter.triangle(mesh, atlas(material, a), atlas(material, b),
-              atlas(material, c)), tile, surface, feature);
-    }
-
-    private static TerrainVertex atlas(int material, TerrainVertex point) {
-        float interior = CELL - 2 * BORDER - 1;
-        point.uv.set((material % 2 * CELL + BORDER + .5f + point.uv.x * interior) / WIDTH,
-              (material / 2 * CELL + BORDER + .5f + point.uv.y * interior) / HEIGHT);
-        return point;
-    }
-
-    static void emit(Triangles mesh, BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
+    static void grass(Triangles mesh, BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
         if (!BoardScatter.allowed(tile)) { return; }
-        // On the hex's own ground, never over a receding rim or a transition's slope.
+        var grass = BoardScatter.grass();
         float[] spot = surface.relief.settle(BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale(),
               BoardGeometry.centerY(tile.coords()) + feature.y() * BoardGeometry.hexScale(), BoardRelief.metres(.3f));
-        float x = spot[0], y = spot[1];
-        Matrix4 transform = new Matrix4().setToTranslation(x, y, surface.height(x, y))
-              .rotate(Vector3.Z, feature.rotation())
-              .scale(feature.scale() * BoardGeometry.hexScale(), feature.scale() * BoardGeometry.hexScale(),
-                    feature.height() * BoardGeometry.level());
-        boolean stone = BoardScatter.stone(feature.asset());
-        Color color = color(tile.surface(), feature.asset());
-        if (!stone) {
-            float shade = .88f + .24f * feature.rotation() / 360;
-            color.mul(shade, shade, shade, 1);
-        }
-        int material = stone
-              ? switch (tile.surface()) {
-                  case SAND, DESERT -> 2;
-                  case MARS -> 5;
-                  case VOLCANO -> 6;
-                  default -> 0;
-              } : 3;
-        BoardShape shape;
-        switch (feature.asset()) {
-            case "scatter-dry-grass" -> {
-                shape = BoardScatter.shape("grass");
-            }
-            case "scatter-rock", "scatter-slab" -> {
-                shape = rock(tile, feature);
-                float height = feature.asset().equals("scatter-slab") ? .4f : 1;
-                // Keep the entire open base below ground, with the same footprint and summit as before.
-                transform.translate(0, 0, -.08f).scale(6, 4.8f, (height + .08f) / shape.height());
-            }
-            default -> throw new IllegalArgumentException("Unknown terrain scatter: " + feature.asset());
-        }
-        float radius = 0, low = Float.POSITIVE_INFINITY, high = Float.NEGATIVE_INFINITY;
-        for (var polygon : shape.polygons()) {
-            for (var point : polygon.points()) {
-                Vector3 world = new Vector3(point).mul(transform);
-                radius = Math.max(radius, (float) Math.hypot(world.x - x, world.y - y));
-                low = Math.min(low, world.z);
-                high = Math.max(high, world.z);
-            }
-        }
-        Vector3 base = new Vector3(x, y, low);
-        if (!surface.relief.visibleScatter(base, high - low)
-              || surface.relief.obstructed(base, radius, high - low)) { return; }
-        for (BoardShape.Polygon polygon : shape.polygons()) {
-            triangle(mesh, polygon, transform, color, material, shape.height());
+        float x = spot[0], y = spot[1], ground = surface.height(x, y);
+        float scale = feature.scale() * BoardGeometry.hexScale(), height = feature.height() * BoardGeometry.level();
+        if (!visible(surface, grass, x, y, ground, scale, height)) { return; }
+        Matrix4 transform = new Matrix4().setToTranslation(x, y, ground)
+              .rotate(Vector3.Z, feature.rotation()).scale(scale, scale, height);
+        float shade = .88f + .24f * feature.rotation() / 360;
+        Color color = GpuColor.linear(.88f, .71f, .24f).mul(shade, shade, shade, 1);
+        for (var polygon : grass.shape().polygons()) {
+            triangle(mesh, polygon, transform, color, grass.shape().height());
         }
     }
 
-    private static Color color(BoardScene.Surface surface, String asset) {
-        if (asset.equals("scatter-dry-grass")) {
-            return GpuColor.linear(.88f, .71f, .24f);
-        }
-        // Stone maps supply their final pigment; white is the neutral texture multiplier.
-        return new Color(Color.WHITE);
-    }
-
-    private static void triangle(Triangles mesh, BoardShape.Polygon polygon, Matrix4 transform, Color color,
-          int material, float height) {
+    private static void triangle(Triangles mesh, BoardShape.Polygon polygon, Matrix4 transform, Color color, float height) {
         Vector3[] points = polygon.points();
         Vector3 a = points[0].cpy().mul(transform), b = points[1].cpy().mul(transform), c = points[2].cpy().mul(transform);
         Vector3 normal = new Vector3(b).sub(a).crs(new Vector3(c).sub(a)).nor();
-        // Project in object space, so turning a stone also turns its grain. Each blade spans the foliage swatch.
-        Vector3 face = polygon.normal();
-        boolean top = material != 3 && Math.abs(face.z) >= Math.max(Math.abs(face.x), Math.abs(face.y));
-        boolean alongY = !top && Math.abs(face.x) > Math.abs(face.y);
-        float low = -.5f, span = 1;
-        if (material == 3) {
-            low = Float.POSITIVE_INFINITY;
-            float high = Float.NEGATIVE_INFINITY;
-            for (Vector3 point : points) {
-                float u = alongY ? point.y : point.x;
-                low = Math.min(low, u);
-                high = Math.max(high, u);
-            }
-            span = Math.max(.0001f, high - low);
+        // Each dry blade spans its own material layer in object space.
+        boolean alongY = Math.abs(polygon.normal().x) > Math.abs(polygon.normal().y);
+        float low = Float.POSITIVE_INFINITY, high = Float.NEGATIVE_INFINITY;
+        for (Vector3 point : points) {
+            float u = alongY ? point.y : point.x;
+            low = Math.min(low, u);
+            high = Math.max(high, u);
         }
-        Vector3[] world = { a, b, c };
-        TerrainVertex[] vertices = new TerrainVertex[3];
-        for (int i = 0; i < points.length; i++) {
-            Vector3 local = points[i];
-            float u = ((alongY ? local.y : local.x) - low) / span;
-            float v = top ? local.y + .5f : local.z / height;
-            vertices[i] = new TerrainVertex(world[i], normal, Math.clamp(u, 0, 1), Math.clamp(v, 0, 1), color);
-        }
-        mesh.triangle(material, vertices[0], vertices[1], vertices[2]);
+        float span = Math.max(.0001f, high - low);
+        mesh.triangle(DRY_GRASS, vertex(a, points[0], normal, color, alongY, low, span, height),
+              vertex(b, points[1], normal, color, alongY, low, span, height),
+              vertex(c, points[2], normal, color, alongY, low, span, height));
+    }
+
+    private static TerrainVertex vertex(Vector3 point, Vector3 local, Vector3 normal, Color color, boolean alongY,
+          float low, float span, float height) {
+        float u = ((alongY ? local.y : local.x) - low) / span;
+        return new TerrainVertex(point, normal, Math.clamp(u, 0, 1), Math.clamp(local.z / height, 0, 1), color);
     }
 }

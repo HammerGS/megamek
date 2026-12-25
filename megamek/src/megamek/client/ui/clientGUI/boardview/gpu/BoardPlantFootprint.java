@@ -9,11 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.math.ConvexHull;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardModelBounds;
+import org.megamek.render.math.ConvexHull;
+import org.megamek.render.math.Vector3;
 
 /** Conservative cross-sections of solid plants, retaining vertical space and gaps between separate cups or branches. */
 final class BoardPlantFootprint {
@@ -258,7 +258,7 @@ final class BoardPlantFootprint {
             polygon[i * 2] = (float) ((limit[i] * ny[next] - ny[i] * limit[next]) / det);
             polygon[i * 2 + 1] = (float) ((nx[i] * limit[next] - limit[i] * nx[next]) / det);
         }
-        return new ConvexHull().computePolygon(polygon, false).toArray();
+        return ConvexHull.of(polygon);
     }
 
     private static int root(int[] parent, int i) {

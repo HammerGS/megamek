@@ -10,11 +10,11 @@ import megamek.client.lobby.EditBotsForm;
 import megamek.client.lobby.EditBotsForm.Row;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiSegmented;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiSegmented;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 

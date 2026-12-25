@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
@@ -14,7 +14,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
 
-/** The same terrain tiles, worker tasks and shader progress in a board window or an embedded preview. */
+/** Terrain progress in the embedded Vulkan map preview. */
 final class GpuLoadingPanel extends Table {
     private final Label message;
     private final Label details;
@@ -25,10 +25,6 @@ final class GpuLoadingPanel extends Table {
     private int percent = -1;
 
     GpuLoadingPanel(Skin skin, String text) {
-        this(skin, text, GpuGlsl.intelCacheFull());
-    }
-
-    GpuLoadingPanel(Skin skin, String text, boolean intelCacheFull) {
         setName("board-loading-panel");
         setTouchable(Touchable.disabled);
         Value edge = Value.percentHeight(.06f, this);
@@ -55,22 +51,13 @@ final class GpuLoadingPanel extends Table {
         for (Label entry : List.of(waiting, active, ready)) {
             legend.add(entry).padLeft(12).padRight(12);
         }
-        // Keep the row when hidden, so tasks never jump as programs finish linking.
-        meter = new UiKit(skin).progress(Messages.getString("GpuBoard.loadingShaders"));
-        meter.setName("board-loading-shaders");
+        // Reserve the row even when the current step has no measurable progress.
+        meter = new UiKit(skin).progress(Messages.getString("GpuBoard.loading.queued"));
+        meter.setName("board-loading-task");
         meter.setVisible(false);
         add(new Label("MEGAMEK", skin, "hud-small")).padBottom(12).row();
         add(message).width(Value.percentWidth(.9f, this)).maxWidth(900)
               .height(message.getStyle().font.getLineHeight() * 2).row();
-        if (intelCacheFull) {
-            var notice = new Label(Messages.getString("GpuBoard.intelShaderCacheFull", GpuProgramCache.INTEL_CACHE),
-                  skin, "hud-body");
-            notice.setName("board-loading-notice");
-            notice.setWrap(true);
-            notice.setAlignment(Align.center);
-            notice.setColor(UiTheme.AMBER);
-            add(notice).width(Value.percentWidth(.9f, this)).maxWidth(900).padTop(6).row();
-        }
         add(grid).width(Value.percentWidth(.9f, this)).growY().padTop(14).row();
         add(legend).padTop(10).row();
         add(meter).width(Value.percentWidth(.9f, this)).maxWidth(420).padTop(14).row();
@@ -92,12 +79,6 @@ final class GpuLoadingPanel extends Table {
         meter.setVisible(false);
     }
 
-    void update(GpuTerrain terrain) {
-        // A finished build still installing (-1) is complete, not 0%.
-        update(terrain.buildProgress(), terrain.buildSections(), terrain.buildDetails());
-        showShaders(meter, terrain.shaderProgress());
-    }
-
     void update(int built, TerrainLoadProgress.Sections sections, List<TerrainLoadProgress.Status> tasks) {
         int next = built < 0 ? 100 : built;
         if (percent != next) {
@@ -115,16 +96,11 @@ final class GpuLoadingPanel extends Table {
         details.setText(tasks.stream().map(TerrainLoadProgress.Status::text).collect(Collectors.joining("\n")));
     }
 
-    /** Backends with precompiled shaders can show measured work in the same fixed row. */
+    /** The active worker reports a count only when it can measure progress. */
     void task(TerrainLoadProgress.Step step) {
         meter.setVisible(step.total() > 1);
         if (meter.isVisible()) {
             meter.caption(Messages.getString("GpuBoard.loading." + step.task())).set((float) step.completed() / step.total());
         }
-    }
-
-    static void showShaders(UiKit.Progress bar, TerrainLoadProgress.Shaders progress) {
-        bar.setVisible(progress.linked() < progress.total());
-        if (bar.isVisible()) { bar.set((float) progress.linked() / progress.total()); }
     }
 }

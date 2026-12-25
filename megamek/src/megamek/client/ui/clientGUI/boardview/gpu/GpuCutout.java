@@ -10,9 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** A closed extrusion of the artwork's alpha contour, shared by unit tokens and raised map symbols. */
 final class GpuCutout {
@@ -314,7 +313,7 @@ final class GpuCutout {
 
     /** The index of the first point within {@code tolerance} of {@code at}, which becomes one if there is none. */
     private static int point(Vector3 at, float tolerance, List<Vector3> points, Map<Long, List<Integer>> cells) {
-        int column = MathUtils.floor(at.x / tolerance), row = MathUtils.floor(at.y / tolerance);
+        int column = (int) Math.floor(at.x / tolerance), row = (int) Math.floor(at.y / tolerance);
         for (int x = column - 1; x <= column + 1; x++) {
             for (int y = row - 1; y <= row + 1; y++) {
                 for (int index : cells.getOrDefault(cell(x, y), List.of())) {

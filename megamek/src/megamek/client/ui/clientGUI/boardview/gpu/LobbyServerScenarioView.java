@@ -39,11 +39,11 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiTextField;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.scenario.ScenarioSummary;

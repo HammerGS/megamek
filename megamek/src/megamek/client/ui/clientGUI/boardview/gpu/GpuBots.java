@@ -345,7 +345,7 @@ final class GpuBots {
     private List<Personality> personalities;
     private Map<Personality, BehaviorSettings> presetCopies = Map.of();
     private final LongSupplier clock;
-    // GL thread writes, EDT reads at the next capture, as GpuPlayers' panel flag.
+    // Render thread writes, EDT reads at the next capture, as GpuPlayers' panel flag.
     private volatile boolean sheetOpen;
     private final Map<Integer, Pending> pending = new HashMap<>();
     // The report each bot that timed out had then; the bot's next report clears the mark.
@@ -366,7 +366,7 @@ final class GpuBots {
         this.clock = clock;
     }
 
-    /** GL thread: whether the bot sheet is open. Only then does the capture read units and enemies. */
+    /** Render thread: whether the bot sheet is open. Only then does the capture read units and enemies. */
     void setSheetOpen(boolean open) {
         sheetOpen = open;
     }

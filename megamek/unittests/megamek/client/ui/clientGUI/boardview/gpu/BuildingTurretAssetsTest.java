@@ -8,7 +8,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.common.Configuration;
 import org.junit.jupiter.api.Test;

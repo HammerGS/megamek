@@ -7,12 +7,11 @@ import java.util.Locale;
 import java.util.Objects;
 
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
@@ -20,6 +19,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.enums.GamePhase;
+import org.megamek.render.math.Color;
 
 /**
  * The phase header, top centre over the board as subtitles, in every phase: the phase, the turn order
@@ -58,6 +58,7 @@ final class GpuPhaseHeader implements GpuHud.Component {
     private final Table tally = new Table();
     private final Container<Table> tallyLine;
     private final Cell<Container<Table>> tallyCell;
+    private List<GpuBattleStatus.UnitStatus> tallied = List.of();
     private List<Count> shownCounts = List.of();
     private GpuBattleStatus.Slot shownNext;
     private final Order order = new Order();
@@ -141,7 +142,10 @@ final class GpuPhaseHeader implements GpuHud.Component {
         // Under double blind the server reports no turn order, and the header shows none.
         order.show(status.turnOrderHidden() ? List.of() : status.turns(), status.turnIndex(), phase != shownPhase);
         shownPhase = phase;
-        List<Count> counts = phase.isMovement() ? counts(status) : List.of();
+        // Snapshots copy the roster. A turn can advance or become hidden without changing any unit.
+        List<GpuBattleStatus.UnitStatus> units = phase.isMovement() ? status.units() : List.of();
+        List<Count> counts = units == tallied ? shownCounts : counts(units);
+        tallied = units;
         GpuBattleStatus.Slot next = counts.isEmpty() || status.turnOrderHidden()
               || status.turnIndex() + 1 >= status.turns().size() ? null : status.turns().get(status.turnIndex() + 1);
         if (!counts.equals(shownCounts) || !Objects.equals(next, shownNext)) {
@@ -153,19 +157,27 @@ final class GpuPhaseHeader implements GpuHud.Component {
     }
 
     /** A side and how many of its units still move this phase. */
-    record Count(GpuBattleStatus.Side side, int toMove) { }
+    private record Count(GpuBattleStatus.Side side, int toMove) { }
 
     /**
      * Each side's units in the movement phase, own first: of the units it can see that are neither destroyed nor
      * sensor contacts, those still to move; a side without such units is left out.
      */
-    static List<Count> counts(GpuBattleStatus.Snapshot status) {
-        List<Count> counts = new ArrayList<>();
-        for (GpuBattleStatus.Side side : GpuBattleStatus.Side.values()) {
-            List<GpuBattleStatus.UnitStatus> units = status.units().stream()
-                  .filter(unit -> unit.side() == side && !unit.destroyed() && !unit.sensorContact()).toList();
-            if (!units.isEmpty()) {
-                counts.add(new Count(side, (int) units.stream().filter(GpuBattleStatus.UnitStatus::pending).count()));
+    private static List<Count> counts(List<GpuBattleStatus.UnitStatus> units) {
+        GpuBattleStatus.Side[] sides = GpuBattleStatus.Side.values();
+        boolean[] present = new boolean[sides.length];
+        int[] pending = new int[sides.length];
+        for (var unit : units) {
+            if (!unit.destroyed() && !unit.sensorContact()) {
+                int side = unit.side().ordinal();
+                present[side] = true;
+                if (unit.pending()) { pending[side]++; }
+            }
+        }
+        List<Count> counts = new ArrayList<>(sides.length);
+        for (var side : sides) {
+            if (present[side.ordinal()]) {
+                counts.add(new Count(side, pending[side.ordinal()]));
             }
         }
         return counts;

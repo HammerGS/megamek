@@ -232,6 +232,8 @@ public final class BoardFile {
             }
             Board board = new Board();
             board.setBoardType(BoardType.valueOf(string(root, "boardType", "GROUND")));
+            // newData computes the exits of automatic roads from their neighbours.
+            board.setRoadsAutoExit(bool(root, "exitRoadsToPavement", board.getRoadsAutoExit()));
             board.setDocumentName(string(root, "name", null));
             board.setDescription(string(root, "description", null));
             board.setSourceHeader(string(root, "sourceHeader", null));
@@ -410,6 +412,7 @@ public final class BoardFile {
         put(root, "description", board.getDescription());
         put(root, "sourceHeader", board.getSourceHeader());
         if (board.getBoardType() != BoardType.GROUND) { root.put("boardType", board.getBoardType().name()); }
+        if (!board.getRoadsAutoExit()) { root.put("exitRoadsToPavement", false); }
         if (!board.getTags().isEmpty()) {
             ArrayNode tags = root.putArray("tags"); board.getTags().stream().sorted().forEach(tags::add);
         }

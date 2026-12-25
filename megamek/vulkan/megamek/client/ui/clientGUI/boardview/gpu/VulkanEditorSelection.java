@@ -4,16 +4,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
-import megamek.client.ui.boardeditor.BoardEditorSession.Selection;
 import megamek.client.ui.boardeditor.BoardEditorSession.SelectMode;
+import megamek.client.ui.boardeditor.BoardEditorSession.Selection;
 import megamek.client.ui.boardeditor.BoardEditorSession.Snapshot;
 import megamek.common.board.BuildingVolumes;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Resolve a Select press once. A held grab keeps its anchor plane as new geometry arrives underneath it. */
 final class VulkanEditorSelection {
@@ -36,7 +36,8 @@ final class VulkanEditorSelection {
         this.additive = additive;
         this.remove = remove;
         var object = picking.decoration(ray);
-        var ground = picking.hit(ray);
+        var struck = new VulkanBuildingPick.Struck();
+        var ground = picking.hit(ray, struck);
         var surface = picking.objects() == null ? ground : picking.objects().plant(picking, ray, ground);
         var pointed = surface == null ? null : new Selection(surface.coords(), "");
         var selected = state.selection();
@@ -52,7 +53,7 @@ final class VulkanEditorSelection {
             drill = member != null && object != null && member.id().equals(object.object().id()) ? pointed : null;
         }
         item = object == null ? pointed : object.selection();
-        layer = component(surface);
+        layer = component(surface, struck.part != null);
         building = object != null && BuildingVolumes.of(object.object().asset()).present();
         // A plant takes the layer and the hex. The grab plane and the hover stay on the ground under the pointer.
         Vector3 point = ground == null ? null : ray.getEndPoint(new Vector3(), (float) Math.sqrt(ground.distance()));
@@ -80,11 +81,12 @@ final class VulkanEditorSelection {
         return object;
     }
 
-    private static String component(BoardGeometry.Hit hit) {
+    /** A liquid's surface is Water. A model on the ground, a placed object or authored scenery, is its hex's Ground. */
+    private static String component(BoardGeometry.Hit hit, boolean model) {
         if (hit == null) { return "ground"; }
         return switch (hit.receiver()) {
             case "industrial" -> "industry";
-            case "ground" -> hit.face() == null ? "water" : "ground";
+            case "ground" -> hit.face() == null && !model ? "water" : "ground";
             default -> hit.receiver();
         };
     }

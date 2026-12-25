@@ -30,7 +30,7 @@ import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 import org.junit.jupiter.api.Test;
 
-/** The board's E(C)CM snapshot against the rules, and the GL pass's open field, exclusive mask and pulse clock. */
+/** The board's E(C)CM snapshot against the rules, and the Vulkan pass's open field, exclusive mask and pulse clock. */
 class GpuElectronicWarfareTest {
     @Test
     void snapshotIsComputeEcmOnEveryHexOfTheScenario() throws Exception {
@@ -88,18 +88,44 @@ class GpuElectronicWarfareTest {
                 // The mock-up: 61 of the Warwolf's 127 hexes; its overlaps with the own Atlas ECM and Crab ECCM stay dark.
                 assertEquals(127, open.source().hexes().size());
                 assertEquals(61, alone.size());
-                int[] texels = GpuElectronicWarfare.texels(warfare, open.source());
+                int[] texels = new int[4 + warfare.hexes().size()];
+                GpuElectronicWarfare.texels(warfare, open.source(), texels, 4);
                 Set<Coords> lit = new HashSet<>();
                 for (int x = 0; x < warfare.width(); x++) {
                     for (int y = 0; y < warfare.height(); y++) {
-                        int texel = texels[x * warfare.height() + y];
+                        int texel = texels[4 + x * warfare.height() + y];
                         if ((texel >>> 16 & 255) == 1 && (texel >>> 8 & 255) != 0) { lit.add(new Coords(x, y)); }
                         assertEquals(warfare.hex(new Coords(x, y)) & 63, texel >>> 24);
                     }
                 }
                 assertEquals(alone, lit);
+                GpuElectronicWarfare.texels(warfare, null, texels, 4);
+                for (int i = 4; i < texels.length; i++) {
+                    assertEquals(0, texels[i] & 0xff00, "Closing the field clears the old pulse");
+                }
             });
         }
+    }
+
+    @Test
+    void thePulseKeepsTheOpenFieldUntilItEndsAndLeavesThePaletteAlone() {
+        var hex = new Coords(1, 0);
+        var source = new BoardElectronicWarfare.Source(7, hex, true, true, false, false, Set.of(hex));
+        var cells = List.of(0, OWN_ECM | 1 << BoardElectronicWarfare.COUNT_SHIFT);
+        var field = new BoardElectronicWarfare(2, 1, cells, List.of(source), 128);
+        var state = new GpuElectronicWarfare.State();
+        assertTrue(state.update(field, Entity.NONE, null, 7));
+        assertFalse(state.update(field, Entity.NONE, null, Entity.NONE));
+        int[] table = { 1, 2, 0, 0 };
+        state.texels(table, 2);
+        assertEquals(1, table[0]);
+        assertEquals(2, table[1]);
+        assertEquals(0xff, table[2]);
+        assertEquals(0xffff, table[3] & 0xffff);
+        for (int frame = 0; frame < 30; frame++) { state.advance(.1f); }
+        assertTrue(state.update(field, Entity.NONE, null, Entity.NONE));
+        state.texels(table, 2);
+        assertEquals(0xff, table[3] & 0xffff);
     }
 
     @Test

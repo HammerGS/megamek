@@ -41,9 +41,6 @@ final class TerrainLoadProgress {
 
     record Legend(String waiting, String active, String ready) { }
 
-    /** The shader programs a load has linked, of those it needs so far (GpuTerrain.shaderProgress). */
-    record Shaders(int linked, int total) { }
-
     /** Read the landscape overview across each row, then down, while retaining the terrain's chunk indices. */
     static int displayIndex(int section, int columns, int rows) {
         return rows > columns ? section : section % rows * columns + section / rows;

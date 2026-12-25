@@ -9,16 +9,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.TilesetScenery;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Raised connected storeys retain their ground footprint and close only above shorter neighbours. */
 class ConnectedKitFootprintTest {
@@ -26,9 +24,6 @@ class ConnectedKitFootprintTest {
           "buildings/lunar_habitat/lunar_habitat", "buildings/lunar_habitat/lunar_habitat@parapet", "buildings/civic/civic",
           "buildings/utopia/utopia", "buildings/frontier/frontier", "buildings/imperial/imperial",
           "buildings/heritage/heritage");
-
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     @Test
     void squareLightBuildingKeepsItsPavingLedgesAndBalconyIntact() {
@@ -266,7 +261,7 @@ class ConnectedKitFootprintTest {
             var vertices = ConnectedKit.triangles(kit, lod, piece);
             for (int i = 0; i < vertices.size(); i += 3) {
                 Vector3 a = vertices.get(i), b = vertices.get(i + 1), c = vertices.get(i + 2);
-                // Clipping can leave zero-area faces; libGDX treats some of these as a hit at the ray's origin.
+                // Ignore zero-area faces left by clipping at the ray's origin.
                 if (new Vector3(b).sub(a).crs(new Vector3(c).sub(a)).len2() > 1e-6f) {
                     result.add(a); result.add(b); result.add(c);
                 }

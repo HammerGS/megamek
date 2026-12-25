@@ -37,8 +37,8 @@ public final class VulkanBoardSmoke {
             verifyMasks(gpu, pass);
             verifyGroups(gpu, pass);
             verifySingles(gpu, pass);
+            VulkanSceneCheck.verify(gpu);
         }
-        if (Boolean.getBoolean("compareOpenGl")) { OpenGlInstanceCheck.run(); }
     }
 
     /** A draws a transition and an entirely omitted command. B draws the settled current level. */

@@ -21,11 +21,12 @@ import jakarta.annotation.Nullable;
 import megamek.client.lobby.IconCatalog;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiCardGrid;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.toolkit.UiCardGrid;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTree;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.ClickListener;
@@ -296,7 +297,7 @@ final class LobbyIconBrowser<T extends AbstractIcon> {
         if (image == null) {
             return;
         }
-        Texture texture = GpuStartScreen.texture(image, true);
+        Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
         Texture old = thumbnails.put(key, texture);
         if (old != null) {
             old.dispose();

@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -10,19 +10,18 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiFileDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiSliderInput;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiFileDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiSliderInput;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.CheckBox;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
@@ -30,7 +29,8 @@ import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The developer GPU tuning utility (user correction 5, C.1 G17), which goes before release: its captioned utility
@@ -167,16 +167,14 @@ final class GpuTuningPanel implements GpuHud.Component {
         // The frame rate beside the title, in the count's smaller type.
         Label fps = header.findActor(UiKit.HEADER_COUNT);
         fps.setName("tuning-fps");
-        if (tuning.frameRate != null) {
-            ui.tip(fps).setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
-        }
+        ui.tip(fps).setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
         shows.add(() -> {
-            int rate = GpuHost.host().framesPerSecond();
-            int low = tuning.frameRate == null ? -1 : tuning.frameRate.low();
+            int rate = tuning.frameRate.fps();
+            int low = tuning.frameRate.low();
             if (rate != fpsShown || low != lowShown) {
                 fpsShown = rate;
                 lowShown = low;
-                String current = tuning.frameRate != null && low < 0 ? "—" : String.valueOf(rate);
+                String current = low < 0 ? "—" : String.valueOf(rate);
                 fps.setText(low < 0 ? text("GpuBoard.hud.tuning.fps", current)
                       : text("GpuBoard.hud.tuning.fpsLow", current, GpuFrameRate.LOW_SECONDS, String.valueOf(low)));
             }
@@ -238,7 +236,6 @@ final class GpuTuningPanel implements GpuHud.Component {
             file.setText(tuning.assetReloadFile());
             fileTip.setText(tuning.assetReloadFile());
         });
-        // The model's footer buttons: Defaults, Reload assets with its outcome, and the shader editor (M1 rows 8, 9).
         Table foot = ui.footer(frame);
         foot.add(button(tuning.defaults(), "hud-mini")).left();
         foot.add(button(tuning.reloadAssets(), "hud-mini")).padLeft(6);
@@ -246,7 +243,6 @@ final class GpuTuningPanel implements GpuHud.Component {
         reloaded.setEllipsis(true);
         shows.add(() -> reloaded.setText(tuning.assetReloadPhase().isEmpty() ? tuning.assetReloadStatus().getText() : ""));
         foot.add(reloaded).minWidth(0).growX().left().padLeft(6);
-        foot.add(button(tuning.editShaders(), "hud-mini")).right();
         panelCell = root.add(frame);
         choices = new UiPopover(ui);
         choices.setName("tuning-choices");

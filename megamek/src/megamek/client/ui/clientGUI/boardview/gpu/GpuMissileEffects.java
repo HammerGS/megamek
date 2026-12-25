@@ -7,33 +7,26 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.common.Configuration;
 import megamek.common.ResolvedAttack;
 import megamek.logging.MMLogger;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /**
  * Missile bodies and their smoke, all batched. A plain missile is four triangles; an Arrow IV round is drawn as the
  * real thing, 4 m long. Trails sample the same immutable flight curve.
  */
-final class GpuMissileEffects implements Disposable {
+final class GpuMissileEffects {
     private static final MMLogger LOGGER = MMLogger.create(GpuMissileEffects.class);
     static final float LAUNCH_JITTER_SECONDS = .06f;
     static final int SMOKE_BUDGET = 7680;
     static final int SMOKE_PER_MISSILE = 20;
     static final float SMOKE_LIFE_SECONDS = .3f;
-    private static final int MISSILES_PER_BATCH = 512;
+    private static final int MOTOR_BUDGET = 512;
     /** How much larger than its true size an Arrow IV round is drawn, so it reads at board zoom. */
     private static final float ARROW_IV_SCALE = 1.1f;
     /** An Arrow IV round's rocket plume, one entry per fire puff: its distance behind the tail in metres. */
@@ -47,8 +40,6 @@ final class GpuMissileEffects implements Disposable {
     /** How often the plume's fire changes shape, in flickers per second. */
     private static final float ROCKET_FLICKER_PER_SECOND = 24;
     static final int STRIDE = 7;
-    /** Arrow IV rounds a batch holds before it is drawn; a volley rarely has more than a few. */
-    private static final int ARROW_IV_PER_BATCH = 32;
     private static final String MISSILE_MODEL = "models/effects/missile-body.glb";
     /** An Arrow IV round, authored in metres: 4 m long and twice its true thickness, so it reads at board zoom. */
     private static final String ARROW_IV_MODEL = "models/effects/arrow-iv.glb";
@@ -118,9 +109,9 @@ final class GpuMissileEffects implements Disposable {
 
     static Launch capture(UnitAttack attack, Vector3[] origins, UnitPose target, int missiles, int hits,
           boolean indirect, int seed, ResolvedAttack.Shot profile, int intercepted) {
-        hits = MathUtils.clamp(hits, 0, missiles);
+        hits = Math.clamp(hits, 0, missiles);
         var launch = new Launch(attack, origins, new Vector3[missiles], missiles, hits, indirect, seed, profile,
-              MathUtils.clamp(intercepted, 0, missiles - hits), new Vector3[missiles], new UnitAttack.Contact[missiles],
+              Math.clamp(intercepted, 0, missiles - hits), new Vector3[missiles], new UnitAttack.Contact[missiles],
               new float[missiles]);
         Arrays.fill(launch.openings, -1);
         int hitOrdinal = 0;
@@ -177,31 +168,27 @@ final class GpuMissileEffects implements Disposable {
     static Vector3 openingPoint(Launch launch, int missile) {
         return position(launch, missile, launch.openings[missile], new Vector3());
     }
+
+    private static final Comparator<Puff> BACK_TO_FRONT = Comparator.comparingDouble((Puff puff) -> puff.depth).reversed();
+
     private static final class Puff {
         final Vector3 center = new Vector3();
         float radius, alpha, depth;
     }
 
     private final List<Launch> launches = new ArrayList<>();
-    private final GpuEffectBatch exhaust = new GpuEffectBatch(SMOKE_BUDGET + MISSILES_PER_BATCH * ROCKET_PLUME_AGES.length);
+    private final GpuEffectBatch exhaust = new GpuEffectBatch(SMOKE_BUDGET + MOTOR_BUDGET * ROCKET_PLUME_AGES.length);
     private final Puff[] smoke = new Puff[SMOKE_BUDGET];
     private final Vector3 point = new Vector3(), direction = new Vector3(), side = new Vector3(), up = new Vector3();
     private final Vector3 right = new Vector3(), width = new Vector3(), length = new Vector3();
-    private float[] vertices;
     private float[] body;
     /** The Arrow IV round, or empty when its model is missing, which draws the plain missile instead. */
     private float[] arrowIVBody;
-    private final Bodies glBodies = this::missile;
-    private Camera glCamera;
-    private Mesh mesh;
-    private GpuShaderManager.Shared shader;
-    private int offset, smokeCount, missileCount;
+    private int smokeCount;
     private final Vector3 plume = new Vector3(), plumeAcross = new Vector3();
 
-    void begin() { launches.clear(); smokeCount = 0; missileCount = 0; exhaust.begin(); }
+    void begin() { launches.clear(); smokeCount = 0; exhaust.begin(); }
     void add(Launch launch) { launches.add(launch); }
-    void setSmokeLight(Color light) { exhaust.setSmokeLight(light); }
-    int missileCount() { return missileCount; }
     int smokeCount() { return smokeCount; }
     GpuEffectBatch exhaust() { return exhaust; }
 
@@ -217,45 +204,35 @@ final class GpuMissileEffects implements Disposable {
 
     /** Includes a small fan-out, then converges on the authorized hit or a shared safe miss area. */
     static Vector3 position(Launch launch, int missile, float progress, Vector3 result) {
-        float t = MathUtils.clamp(progress, 0, 1);
+        float t = Math.clamp(progress, 0, 1);
         if (launch.contacts[missile] != null && t >= launch.endProgress(missile)) { return result.set(launch.targets[missile]); }
         Vector3 origin = launch.origins[missile % launch.origins.length];
         Vector3 target = launch.aims[missile];
         float dx = target.x - origin.x, dy = target.y - origin.y;
         float horizontal = Math.max(.001f, (float) Math.hypot(dx, dy));
-        float fan = (noise(launch.seed + missile * 31) - .5f) * 9 * MathUtils.sin(t * MathUtils.PI) * (1 - t);
+        float arc = MathUtils.sin(t * MathUtils.PI);
+        float fan = (noise(launch.seed + missile * 31) - .5f) * 9 * arc * (1 - t);
         UnitAttack.projectile(origin, target, t, launch.indirect, result);
         result.x += dy / horizontal * fan;
         result.y -= dx / horizontal * fan;
-        result.z += MathUtils.sin(t * MathUtils.PI) * ((launch.indirect ? 0 : 2) + noise(missile + launch.seed) * 3);
+        result.z += arc * ((launch.indirect ? 0 : 2) + noise(missile + launch.seed) * 3);
         return result;
-    }
-
-    void render(Camera camera) {
-        if (launches.isEmpty()) { return; }
-        glCamera = camera;
-        offset = 0;
-        try {
-            collect(camera, glBodies);
-            flush();
-        } finally {
-            glCamera = null;
-        }
-        exhaust.render(camera, smokeCount);
     }
 
     /** Sample the bodies, trails and motors together, without requiring a GPU context. */
     void collect(Camera camera, Bodies bodies) {
         if (launches.isEmpty()) { return; }
-        int total = launches.stream().mapToInt(Launch::missiles).sum();
+        int total = 0;
+        for (var launch : launches) { total += launch.missiles; }
         int perMissile = Math.max(1, Math.min(SMOKE_PER_MISSILE, SMOKE_BUDGET / Math.max(1, total)));
         int smokeStride = Math.max(1, (total + SMOKE_BUDGET - 1) / SMOKE_BUDGET);
         right.set(camera.direction).crs(camera.up).nor();
         smokeCount = 0;
-        missileCount = 0;
+        float interval = SMOKE_LIFE_SECONDS / perMissile;
         int ordinal = 0;
         for (var launch : launches) {
             float time = launch.attack.seconds;
+            float newest = (float) Math.floor(time / interval) * interval;
             boolean arrowIV = firesArrowIV(launch);
             for (int missile = 0; missile < launch.missiles; missile++, ordinal++) {
                 float t = progress(launch, missile, time);
@@ -267,16 +244,14 @@ final class GpuMissileEffects implements Disposable {
                     side.nor();
                     up.set(side).crs(direction).nor();
                     bodies.add(point, side, direction, up, arrowIV);
-                    missileCount++;
                 }
                 if (ordinal % smokeStride != 0) { continue; }
-                float interval = SMOKE_LIFE_SECONDS / perMissile;
-                float newest = (float) Math.floor(time / interval) * interval;
+                float powered = launch.poweredProgress(missile);
                 for (int puff = 0; puff < perMissile && smokeCount < SMOKE_BUDGET; puff++) {
                     float birth = newest - puff * interval;
                     float at = progress(launch, missile, birth);
                     // A spent body leaves no smoke after it has opened.
-                    if (at < 0 || at >= launch.poweredProgress(missile)) { continue; }
+                    if (at < 0 || at >= powered) { continue; }
                     float age = time - birth, remaining = Math.max(0, 1 - age / SMOKE_LIFE_SECONDS);
                     Puff sample = smoke[smokeCount];
                     if (sample == null) { sample = new Puff(); smoke[smokeCount] = sample; }
@@ -290,7 +265,7 @@ final class GpuMissileEffects implements Disposable {
                 }
             }
         }
-        Arrays.sort(smoke, 0, smokeCount, Comparator.comparingDouble((Puff puff) -> puff.depth).reversed());
+        if (smokeCount > 1) { Arrays.sort(smoke, 0, smokeCount, BACK_TO_FRONT); }
         exhaust.begin();
         for (int index = 0; index < smokeCount; index++) {
             var puff = smoke[index];
@@ -303,7 +278,7 @@ final class GpuMissileEffects implements Disposable {
         int flames = 0;
         for (var launch : launches) {
             boolean arrowIV = firesArrowIV(launch);
-            for (int missile = 0; missile < launch.missiles && flames < MISSILES_PER_BATCH; missile++) {
+            for (int missile = 0; missile < launch.missiles && flames < MOTOR_BUDGET; missile++) {
                 float t = progress(launch, missile, launch.attack.seconds);
                 if (t < 0 || t >= launch.poweredProgress(missile)) { continue; }
                 position(launch, missile, t, point);
@@ -359,47 +334,6 @@ final class GpuMissileEffects implements Disposable {
         }
     }
 
-    /**
-     * Queues one missile body, its base at {@code center}, pointing along {@code forward}. An Arrow IV round's model
-     * is in metres, so it is scaled to the board's metres, and drawn {@link #ARROW_IV_SCALE} larger; the plain
-     * missile is already in board units.
-     */
-    private void missile(Vector3 center, Vector3 side, Vector3 forward, Vector3 up, boolean arrowIV) {
-        if (mesh == null) { create(); }
-        boolean drawsArrowIV = arrowIV && (arrowIVBody.length > 0);
-        float[] template = drawsArrowIV ? arrowIVBody : body;
-        float scale = scale(drawsArrowIV);
-        if (offset + template.length > vertices.length) { flush(); }
-        for (int i = 0; i < template.length; i += STRIDE) {
-            float x = template[i] * scale, y = template[i + 1] * scale, z = template[i + 2] * scale;
-            vertices[offset++] = center.x + side.x * x + forward.x * y + up.x * z;
-            vertices[offset++] = center.y + side.y * x + forward.y * y + up.y * z;
-            vertices[offset++] = center.z + side.z * x + forward.z * y + up.z * z;
-            System.arraycopy(template, i + 3, vertices, offset, 4);
-            offset += 4;
-        }
-    }
-
-    private void flush() {
-        if (offset == 0) { return; }
-        mesh.setVertices(vertices, 0, offset);
-        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-        Gdx.gl.glDepthMask(true);
-        Gdx.gl.glDisable(GL20.GL_CULL_FACE);
-        Gdx.gl.glDisable(GL20.GL_BLEND);
-        ShaderProgram program = shader.program();
-        program.bind();
-        program.setUniformMatrix("u_projView", glCamera.combined);
-        mesh.render(program, GL20.GL_TRIANGLES, 0, offset / STRIDE);
-        offset = 0;
-    }
-
-    /** Links its programs now (GpuBattleView's warm-up), not at the first launch in play. */
-    void prepare() {
-        exhaust.prepare();
-        if (mesh == null) { create(); }
-    }
-
     static float scale(boolean arrowIV) { return arrowIV ? BoardRelief.metres(ARROW_IV_SCALE) : 1; }
 
     /** Borrowed xyz/rgba triangles. An empty optional model falls back to the plain body and its scale. */
@@ -416,26 +350,11 @@ final class GpuMissileEffects implements Disposable {
         return body;
     }
 
-    private void create() {
-        int capacity = Math.max(MISSILES_PER_BATCH * template(false).length, ARROW_IV_PER_BATCH * template(true).length);
-        shader = GpuShaderManager.shared(PROGRAM, GpuMissileEffects::colouredTriangles);
-        vertices = new float[capacity];
-        mesh = new Mesh(false, vertices.length / STRIDE, 0, VertexAttribute.Position(), VertexAttribute.ColorUnpacked());
-    }
-
-    /** The key of the program that draws coloured triangles as they come: missiles, and flare canopies. */
-    static final String PROGRAM = "missile.vert+missile.frag";
-
-    static ShaderProgram colouredTriangles() {
-        return GpuGlsl.compile("GPU missile", GpuShaderSource.read("missile.vert"),
-              GpuSceneRadiance.fragment(GpuShaderSource.read("missile.frag")));
-    }
-
     /** The vertices of a missile model, its authored transforms baked in. */
     private static float[] template(String path) {
         var file = new File(Configuration.dataDir(), path);
         var data = RigidGlb.loadLods(file).getFirst();
-        var points = new com.badlogic.gdx.utils.FloatArray();
+        var points = new FloatArray();
         for (var node : data.nodes) { body(data, node, new Matrix4(), points); }
         return points.toArray();
     }
@@ -458,11 +377,11 @@ final class GpuMissileEffects implements Disposable {
     }
 
     /** Bake the authored rigid transforms once; the dynamic batch only rotates/translates this template. */
-    private static void body(ModelData data, ModelNode node, Matrix4 parent, com.badlogic.gdx.utils.FloatArray points) {
+    private static void body(ModelData data, ModelNode node, Matrix4 parent, FloatArray points) {
         Matrix4 transform = new Matrix4(parent).mul(new Matrix4(node.translation, node.rotation, node.scale));
         Vector3 point = new Vector3();
         for (var binding : node.parts) {
-            var material = data.materials.select(value -> value.id.equals(binding.materialId)).iterator().next();
+            var material = data.materials.stream().filter(value -> value.id.equals(binding.materialId)).findFirst().orElseThrow();
             Color color = material.diffuse == null ? Color.WHITE : material.diffuse;
             for (var mesh : data.meshes) {
                 for (var part : mesh.parts) {
@@ -470,8 +389,8 @@ final class GpuMissileEffects implements Disposable {
                     for (short index : part.indices) {
                         int at = Short.toUnsignedInt(index) * RigidGlb.STRIDE;
                         point.set(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]).mul(transform);
-                        points.addAll(point.x, point.y, point.z);
-                        points.addAll(mesh.vertices[at + 6] * color.r, mesh.vertices[at + 7] * color.g,
+                        points.add(point.x, point.y, point.z);
+                        points.add(mesh.vertices[at + 6] * color.r, mesh.vertices[at + 7] * color.g,
                               mesh.vertices[at + 8] * color.b, mesh.vertices[at + 9]);
                     }
                 }
@@ -483,17 +402,5 @@ final class GpuMissileEffects implements Disposable {
     private static float noise(int value) {
         value ^= value >>> 16; value *= 0x45d9f3b; value ^= value >>> 16;
         return (value & 0xFFFFFF) / 16777216f;
-    }
-
-    @Override
-    public void dispose() {
-        begin();
-        exhaust.dispose();
-        if (mesh != null) { mesh.dispose(); mesh = null; }
-        if (shader != null) { shader.dispose(); shader = null; }
-        vertices = null;
-        body = null;
-        arrowIVBody = null;
-        Arrays.fill(smoke, null);
     }
 }

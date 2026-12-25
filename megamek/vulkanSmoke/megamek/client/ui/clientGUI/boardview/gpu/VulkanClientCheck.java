@@ -6,6 +6,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_E;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_F;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_F10;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_T;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_W;
@@ -20,6 +21,7 @@ import static org.lwjgl.glfw.GLFW.glfwGetWindowAttrib;
 import static org.lwjgl.glfw.GLFW.glfwIconifyWindow;
 import static org.lwjgl.glfw.GLFW.glfwSetCharCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback;
+import static org.lwjgl.glfw.GLFW.glfwSetKeyCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetScrollCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetWindowFocusCallback;
@@ -37,15 +39,18 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.ServiceLoader;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.Client;
+import megamek.client.ui.clientGUI.ClientGUI;
+import megamek.client.ui.clientGUI.GifRecordingMode;
+import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
@@ -57,15 +62,18 @@ import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Slider;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.event.player.GamePlayerChatEvent;
 import megamek.common.game.GameTurn;
+import megamek.common.net.enums.PacketCommand;
 import megamek.common.net.packets.Packet;
 import megamek.common.units.Entity;
 import org.lwjgl.glfw.Callbacks;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -89,6 +97,8 @@ final class VulkanClientCheck {
     private Pose pose;
     private float turnRate, scrolled;
     private boolean wireframe;
+    private boolean victoryReady;
+    private Path gif, mul;
     private final boolean show = Boolean.getBoolean("showWindow");
 
     /** The board camera's view, compared between presented frames. */
@@ -97,25 +107,27 @@ final class VulkanClientCheck {
     }
 
     static void verify(File input, String device, boolean offsets) throws IOException {
+        GpuHost.keepSavedBounds();
+        if (Boolean.getBoolean("checkStartupFailure")) {
+            startupFailure();
+            return;
+        }
+        if (ServiceLoader.load(GpuHost.DesktopRenderer.class).stream().noneMatch(p -> p.type() == VulkanClient.class)) {
+            throw new AssertionError("Missing Vulkan desktop provider");
+        }
         var check = new VulkanClientCheck();
         var complete = new CompletableFuture<Integer>();
-        var previous = GpuHost.desktopRenderer;
-        if (!(previous instanceof VulkanClient)) { throw new AssertionError("Missing Vulkan desktop provider"); }
-        boolean fallback = Boolean.getBoolean("checkFallback");
-        GpuHost.keepSavedBounds();
-        if (!fallback) {
-            GpuHost.desktopRenderer = new GpuHost.DesktopRenderer() {
-                @Override public void render(GpuHost.Root root) { throw new AssertionError("Unexpected desktop"); }
-                @Override public void close() { }
-                @Override public void play(GpuBoardWindow game) {
-                    try {
-                        complete.complete(check.play(game, device, offsets));
-                    } catch (Throwable failure) {
-                        complete.completeExceptionally(failure);
-                    }
+        GpuHost.desktopRenderer = new GpuHost.DesktopRenderer() {
+            @Override public void render(GpuHost.Root root) { throw new AssertionError("Unexpected desktop"); }
+            @Override public void close() { }
+            @Override public void play(GpuBoardWindow game) {
+                try {
+                    complete.complete(check.play(game, device, offsets));
+                } catch (Throwable failure) {
+                    complete.completeExceptionally(failure);
                 }
-            };
-        }
+            }
+        };
         try {
             SwingUtilities.invokeLater(() -> {
                 try {
@@ -127,31 +139,40 @@ final class VulkanClientCheck {
             });
             // A cold software Vulkan run can spend over two minutes preparing the client and map.
             complete.orTimeout(5, TimeUnit.MINUTES);
-            if (fallback) {
-                while (!complete.isDone()) {
-                    GpuHost.post(() -> {
-                        if (GpuHost.screen() instanceof GpuBattleView battle && battle.frames() > 2) {
-                            if (GpuHost.desktopRenderer != null || !battle.cards().isOpen()) {
-                                complete.completeExceptionally(new AssertionError("Missing fallback notice or retry still armed"));
-                            } else {
-                                complete.complete(0);
-                            }
-                        }
-                    });
-                    java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
-                }
-                complete.join();
-                check.verifyActor(check.first);
-                System.out.println("Verified OpenGL recovery on the same client after Vulkan startup failure");
-                return;
-            }
             int installed = complete.join();
-            if (installed != 1 || check.step != 14) { throw new AssertionError("Client stopped at " + check.step); }
+            if (installed != 1 || check.step != 21) { throw new AssertionError("Client stopped at " + check.step); }
             System.out.println("Verified Vulkan host, viewport, EID to tactical, unit display, selection, stale and modal guards, "
-                  + "Next, phase keys, shared HUD prompt, window gestures, movement, deployment, firing and report phases");
+                  + "Next, phase keys, shared HUD prompt, window gestures, movement, deployment, firing and battle exports");
         } finally {
-            GpuHost.desktopRenderer = previous;
+            SystemFileDialog.fake(null);
             VulkanUiCheck.onSwing(check::close);
+        }
+    }
+
+    /** Open the real provider with an impossible device filter. The owner must see the native error exactly once. */
+    private static void startupFailure() {
+        var complete = new CompletableFuture<Throwable>();
+        String missing = "absent-device-for-startup-check";
+        String previous = System.setProperty(GpuGraphicsCard.VULKAN_DEVICE, missing);
+        try {
+            GpuHost.Scene scene = new GpuHost.Scene() {
+                @Override public String title() { return "Startup failure check"; }
+                @Override public void closeRequested() { GpuHost.end(this); }
+                @Override public void ended(Throwable failure) { complete.complete(failure); }
+            };
+            GpuHost.show(scene);
+            Throwable failure = complete.orTimeout(1, TimeUnit.MINUTES).join();
+            if (!(failure instanceof IllegalStateException) || !failure.getMessage().contains(missing)) {
+                throw new AssertionError("Missing Vulkan device error", failure);
+            }
+            if (GpuHost.isOpen() || GpuHost.isShowing(scene) || GpuHost.hosted()
+                  || GpuHost.desktop != null || GpuHost.desktopRenderer != null) {
+                throw new AssertionError("Failed startup left the GPU host active");
+            }
+            System.out.println("Verified Vulkan startup failure reaches the scene owner and releases the window");
+        } finally {
+            if (previous == null) { System.clearProperty(GpuGraphicsCard.VULKAN_DEVICE); }
+            else { System.setProperty(GpuGraphicsCard.VULKAN_DEVICE, previous); }
         }
     }
 
@@ -244,10 +265,35 @@ final class VulkanClientCheck {
         }
     }
 
+    /** Invoke the board's actual callbacks on a worker. The next event poll must switch to Tactical View. */
+    private static void boardInput(VulkanBoardSession session) {
+        long handle = session.window().handle();
+        var battle = session.input().battle();
+        int before = battle.services.pointerX();
+        var move = glfwSetCursorPosCallback(handle, null);
+        var key = glfwSetKeyCallback(handle, null);
+        try {
+            CompletableFuture.runAsync(() -> {
+                move.invoke(handle, before < 0 ? 12 : -12, 20);
+                key.invoke(handle, GLFW_KEY_T, 0, GLFW_PRESS, 0);
+                key.invoke(handle, GLFW_KEY_T, 0, GLFW_RELEASE, 0);
+            }).join();
+            if (before != battle.services.pointerX() || battle.camera.tactical()) {
+                throw new AssertionError("Off-thread input changed the HUD or camera mid-frame");
+            }
+        } finally {
+            glfwSetCursorPosCallback(handle, move);
+            glfwSetKeyCallback(handle, key);
+        }
+    }
+
     private void open(File input) throws Exception {
         var client = new Client("Local", "localhost", 0) {
             @Override
             protected void send(Packet packet) {
+                if (packet.command() == PacketCommand.PLAYER_READY && getGame().getPhase().isVictory()) {
+                    victoryReady = true;
+                }
                 movement.sent(packet);
                 deployment.sent(packet);
                 firing.sent(packet);
@@ -264,6 +310,7 @@ final class VulkanClientCheck {
         new MegaMekGUI().createController();
         keys = MegaMekGUI.getKeyDispatcher();
         gui = new VulkanTestClientGUI(client, keys);
+        GUIPreferences.getInstance().setGifGameSummaryRecording(GifRecordingMode.ASK);
         keys.clientGUI = gui;
         gui.initialize();
         game.receiveBoard(0, game.getBoard());
@@ -302,7 +349,7 @@ final class VulkanClientCheck {
                 if (session.units().modelsDrawn() != 0) { throw new AssertionError("HUD did not switch to tokens"); }
                 if (!session.board().eid()) { throw new AssertionError("HUD did not enter EID"); }
                 battle.tuning.setUnitDisplayMode(UnitDisplayMode.MODELS);
-                key(session, GLFW_KEY_T);
+                boardInput(session);
                 return;
             }
             if (frames == 3) {
@@ -324,6 +371,38 @@ final class VulkanClientCheck {
                 return;
             }
             int actor = frame.status().actorId();
+            if (frames == 4) {
+                key(session, GLFW_KEY_F10);
+                return;
+            } else if (frames == 5) {
+                capture(session, "battle-menu");
+                next = buttonPoint(session, "resume");
+                button(session, "GpuBoard.hud.menu.game");
+                return;
+            } else if (frames == 6) {
+                buttonPoint(session, ClientGUI.VIEW_GAME_OPTIONS);
+                if (!ClientGUI.VIEW_GAME_OPTIONS.equals(battle.stage().getKeyboardFocus().getName())) {
+                    throw new AssertionError("Game Options did not receive keyboard focus");
+                }
+                capture(session, "battle-game");
+                button(session, "GpuBoard.hud.menu.display");
+                return;
+            } else if (frames == 7) {
+                buttonPoint(session, ClientGUI.VIEW_TURN_DETAILS_OVERLAY);
+                if (!next.equals(buttonPoint(session, "resume"))) {
+                    throw new AssertionError("Changing the menu page moved Resume");
+                }
+                capture(session, "battle-display");
+                key(session, GLFW_KEY_ESCAPE);
+                return;
+            } else if (frames == 8) {
+                if (visibleButton(session, GpuGameMenu.BACK) != null
+                      || !"GpuBoard.hud.menu.display".equals(battle.stage().getKeyboardFocus().getName())) {
+                    throw new AssertionError("Escape did not return to Display in the main menu");
+                }
+                key(session, GLFW_KEY_ESCAPE);
+                return;
+            }
             if (step == 0 && actor == first) {
                 verifyActor(first);
                 next = nextButton(session);
@@ -423,16 +502,67 @@ final class VulkanClientCheck {
             } else if (step == 12 && firing.presented(session, frame)) {
                 step++;
             } else if (step == 13) {
+                // Let the firing tutorial finish before capturing the final report.
+                Group toasts = battle.stage().getRoot().findActor("toast-stack");
+                if (report == REPORTS.size() && !toasts.getChildren().isEmpty()) { return; }
                 // The report phases draw on the board as well. One per frame, no Swing window of the client shows.
                 int phase = report++;
                 VulkanUiCheck.onSwing(() -> {
                     verifyHidden();
-                    if (phase < REPORTS.size()) { gui.getClient().changePhase(REPORTS.get(phase)); }
+                    if (phase < REPORTS.size()) {
+                        gui.getClient().changePhase(REPORTS.get(phase));
+                    } else {
+                        var client = gui.getClient();
+                        client.getGame().end(client.getLocalPlayer().getId(), Player.TEAM_NONE);
+                        client.changePhase(GamePhase.VICTORY);
+                    }
                 });
-                if (phase == REPORTS.size()) {
-                    VulkanUiCheck.onSwing(() -> GpuBoardWindow.closeFor(gui));
-                    step++;
+                if (phase == REPORTS.size()) { step++; }
+            } else if (step == 14) {
+                if (visibleButton(session, "results-gif") == null) { return; }
+                if (battle.hud.isModal()) { throw new AssertionError("Victory blocked the board"); }
+                capture(session, "battle-results");
+                gif = Files.createTempFile("battle-results", ".gif");
+                mul = Files.createTempFile("battle-results", ".mul");
+                gif.toFile().deleteOnExit();
+                mul.toFile().deleteOnExit();
+                SystemFileDialog.fake((request, answer) ->
+                      answer.accept(request.filter().accept(gif.toFile()) ? gif.toFile() : mul.toFile()));
+                button(session, "log-close");
+                step++;
+            } else if (step == 15) {
+                button(session, "results-gif");
+                step++;
+            } else if (step == 16) {
+                button(session, "utility-log");
+                step++;
+            } else if (step == 17) {
+                button(session, "results-units");
+                step++;
+            } else if (step == 18 && visibleButton(session, "dock-main") != null) {
+                VulkanUiCheck.onSwing(VulkanClientCheck::verifyHidden);
+                if (!Files.readString(mul).contains("<survivors>") || ImageIO.read(gif.toFile()) == null) {
+                    throw new AssertionError("The results did not export the player's units and animated map");
                 }
+                VulkanUiCheck.onSwing(() -> {
+                    if (victoryReady || !gui.getClient().getGame().getPhase().isVictory()) {
+                        throw new AssertionError("Review or export acknowledged Victory");
+                    }
+                });
+                capture(session, "battle-results-saved");
+                step++;
+            } else if (step == 19) {
+                Actor announcement = battle.stage().getRoot().findActor("results-announcement");
+                if (announcement.getColor().a > 0) { return; }
+                capture(session, "battle-results-review");
+                button(session, "dock-main");
+                step++;
+            } else if (step == 20) {
+                VulkanUiCheck.onSwing(() -> {
+                    if (!victoryReady) { throw new AssertionError("Return to Lobby did not acknowledge Victory"); }
+                });
+                VulkanUiCheck.onSwing(() -> GpuBoardWindow.closeFor(gui));
+                step++;
             }
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
@@ -779,15 +909,20 @@ final class VulkanClientCheck {
     private static Vector2 unitPoint(VulkanBoardSession session, int id) {
         var board = session.board();
         var unit = board.scene().units().stream().filter(u -> u.id() == id).findFirst().orElseThrow();
-        var at = unit.location();
-        var projection = new Matrix4(board.projection());
-        var metrics = session.window().metrics();
-        int w = metrics.pixelWidth(), h = metrics.pixelHeight();
-        for (float height : new float[] { 1, .5f, 1.5f }) {
-            var p = BoardGeometry.center(at.coords(), at.elevation() + height).prj(projection);
-            int x = (int) ((1 + p.x) * w / 2), y = (int) ((1 - p.y) * h / 2);
-            if (!session.input().battle().hud.hit(x, y) && unit.equals(board.pickUnit(x, y, w, h))) {
-                return new Vector2(x, y);
+        var battle = session.input().battle();
+        var stage = battle.stage();
+        // The model grows as the board zooms out. Aim between its displayed feet and head, then test the mesh.
+        var rect = session.units().hudView(battle.camera, stage.getWidth(), battle.camera.displayScale(), false,
+              GpuBoardClicks.Pick.NONE, Entity.NONE, GpuFireOrders.Snapshot.EMPTY).unitRects().get(id);
+        if (rect != null) {
+            for (float height : new float[] { .5f, .25f, .75f }) {
+                var point = new Vector2(rect.x + rect.width / 2, rect.y + rect.height * height);
+                stage.stageToScreenCoordinates(point);
+                int x = (int) point.x, y = (int) point.y;
+                if (!battle.hud.hit(x, y)
+                      && unit.equals(board.pickUnit(x, y, stage.screenWidth(), stage.screenHeight()))) {
+                    return new Vector2(x, y);
+                }
             }
         }
         throw new AssertionError("No exposed unit pick for " + id);

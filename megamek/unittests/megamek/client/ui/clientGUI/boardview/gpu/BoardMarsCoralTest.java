@@ -110,11 +110,11 @@ class BoardMarsCoralTest {
                     assertEquals(0, low, .001f, name + " roots stay grounded");
                     assertEquals(30, high, .001f, name + " keeps its height");
                 }
-                // Mineral coral uses solid foliage lighting; the farthest level is the baked impostor.
+                // The farthest level gets its solid coral material from the last mesh at load time.
                 for (var material : level.materials) {
                     assertTrue(List.of("coral", "impostor").contains(material.id), name + ": " + material.id);
-                    assertEquals(1, material.opacity);
-                    assertFalse(material.textures.isEmpty());
+                    assertEquals(1, material.diffuse.a);
+                    assertEquals(material.id.equals("impostor"), material.textures.isEmpty(), name);
                 }
                 boolean impostor = false;
                 for (var node : level.nodes) {

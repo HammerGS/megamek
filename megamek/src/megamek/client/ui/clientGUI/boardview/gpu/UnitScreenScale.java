@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /**
  * while a hex is at least {@link #THRESHOLD} HUD pixels wide on screen a unit is drawn at its size; zoomed out further it grows as the
@@ -52,11 +52,11 @@ final class UnitScreenScale {
 
     /**
      * The growth of {@code unit} at {@code factor}: {@code factor}, but 1 for a sensor contact, one part of a large
-     * unit and a unit across several hexes, which keep their size: their hexes show them. Its animation strides and
+     * unit, an armed building or a unit across several hexes, which keep their size. Its animation strides and
      * turns its wheels over that much more ground.
      */
     static float growth(BoardScene.Unit unit, float factor) {
-        return unit.sensorContact() || unit.part() >= 0 || unit.footprint().size() > 1 ? 1 : factor;
+        return unit.sensorContact() || unit.part() >= 0 || unit.footprint().size() > 1 || unit.armedBuilding() ? 1 : factor;
     }
 
     /**

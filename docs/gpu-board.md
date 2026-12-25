@@ -81,6 +81,19 @@ They publish a `BoardScene` containing terrain and unit presentation data.
 A `BoardSource.Frame` packages that scene with the animation events, command descriptions,
 focus requests and other UI state needed by the native view.
 
+In space, the active craft's mint path and ghost are previews. Standard flight uses
+a solid line for plotted movement and numbered amber hexes for the straight continuation.
+Vector movement projects the ghost directly to the drift endpoint, even with no
+orders yet. The solid mint line and tick show travel; the white nose marker shows
+facing. When thrust changes the destination, a dashed amber line shows where the
+unit would have gone without thrust. The white arrow between the two endpoints
+shows the net change, not another leg. These previews hide during movement playback.
+Vector playback turns the craft at departure and glides directly to its destination
+with the nose held steady. The rules and movement reports still use every crossed hex.
+Other identified units' dashed vectors come from the settled board, not draft orders.
+They keep the owner's colour through firing, even after a unit acts. Red warns
+that drifting without thrust would take the craft off the board.
+
 Since batch 9 both capture through one owner, `BoardTiles` (the editor's palette samples and
 the tests use its one-shot `captureAll`): one `BoardArtwork`, the board's tiles, one
 invalidation rule (a changed hex invalidates the art and tile of its 3x3, because
@@ -137,8 +150,9 @@ when the fall lands. An action in which a unit died holds
 settle: the next action begins about two seconds after the explosion. The deaths a strike, a bombardment or an
 explosion causes play with it (`UnitPlayback.collectCasualties`): each unit dies as the blast's front reaches it,
 while what the blast brings down gives way, and the action ends with them. Attacks resolve together: one a destroyed
-unit still fires or takes after its death plays on the unit itself (`GpuBattleView.ghost`), in its colours and
-camouflage: the action builds it up from its feet as a deployed unit materializes, holds half a second, plays its
+unit still fires or takes after its death plays on a translucent ghost (`UnitPlayback.ghost`) in its colours and
+camouflage. Tokens and 3D models use the captured firing pose, not the wreck's collapse, through recovery. The ghost
+cannot be selected and casts no shadow. The action builds it up from its feet as a deployed unit materializes, holds half a second, plays its
 attacks, holds half a second and builds it back down in reverse (`UnitPlayback.built`, at 1x: 0.75 s, 0.5 s, the
 attacks, 0.5 s, 0.75 s). A review (a log entry's Replay) of a unit the game has dead or gone since plays the same
 way, and the unit does not die again. One that dies within the same action fades in and out with its attack. A destroyed unit draws no

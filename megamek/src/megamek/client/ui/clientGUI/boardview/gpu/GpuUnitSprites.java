@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyRequisition;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.icons.Camouflage;
@@ -93,7 +94,7 @@ final class GpuUnitSprites {
         if (closed) {
             return;
         }
-        Texture texture = GpuStartScreen.texture(image, true);
+        Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
         TextureRegionDrawable old = sprites.put(key, new TextureRegionDrawable(texture));
         if (old != null) {
             old.getRegion().getTexture().dispose();

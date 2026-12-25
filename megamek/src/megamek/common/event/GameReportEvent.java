@@ -35,6 +35,9 @@
 package megamek.common.event;
 
 import java.io.Serial;
+import java.util.List;
+
+import megamek.common.Report;
 
 /**
  * Normally, reports are dealt with during report phases. When a report is sent at an odd time though, an instance of
@@ -48,6 +51,7 @@ public class GameReportEvent extends GameEvent {
     @Serial
     private static final long serialVersionUID = -986977282796844524L;
     private final String report;
+    private final List<Report> reports;
 
     /**
      * Create a new Report event.
@@ -56,8 +60,22 @@ public class GameReportEvent extends GameEvent {
      * @param s      a String of the report
      */
     public GameReportEvent(Object source, String s) {
+        this(source, s, List.of());
+    }
+
+    /** Keep the server-filtered lines for clients that present individual checks during movement. */
+    public GameReportEvent(Object source, String s, List<Report> reports) {
         super(source);
         this.report = s;
+        this.reports = List.copyOf(reports);
+    }
+
+    public List<Report> getReports() {
+        return reports;
+    }
+
+    public boolean isMovementCheck() {
+        return !reports.isEmpty() && reports.stream().allMatch(report -> report.checkId != 0);
     }
 
     /**

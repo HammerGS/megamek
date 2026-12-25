@@ -437,6 +437,66 @@ class GpuPlaybackHistoryTest {
         assertTrue(history.takeShown().isEmpty(), "The roll waits for the move it was made in");
         frame(history, List.of(), scene, reports, 60);
         assertEquals(List.of("roll 7"), names(history.takeShown()), "It pops up as the move ends");
+        var resume = new BoardScene.Movement(7, 0, List.of(unit(7, 9).location(), unit(7, 10).location()),
+              EntityMovementType.MOVE_WALK, 0, 4, unit(7, 10));
+        frame(history, List.of(resume), scene, reports, .01);
+        assertTrue(playback.busy());
+        assertEquals(List.of("roll 7"), names(history.played()), "The first check stays in the log");
+        frame(history, List.of(), scene, reports, 60);
+        assertTrue(history.takeShown().isEmpty(), "Resuming movement does not repeat the check");
+    }
+
+    @Test
+    void landingFollowsThePresentedMovementAndClearsWithTheRoundOrBoard() {
+        var history = new GpuPlaybackHistory(new UnitPlayback());
+        var scene = scene(KING_CRAB);
+        var start = log(List.of(), List.of(), List.of());
+        var landing = new GpuReportLog.PsrItem(1, 3, GamePhase.MOVEMENT, 7, 5, 4, false, "",
+              GpuReportLog.CheckKind.LANDING, 10);
+        var passed = new GpuReportLog.PsrItem(2, 3, GamePhase.MOVEMENT, 7, 5, 7, true, "",
+              GpuReportLog.CheckKind.LANDING, 0);
+        var other = new GpuReportLog.PsrItem(3, 3, GamePhase.FIRING, 7, 5, 4, false, "",
+              GpuReportLog.CheckKind.LANDING, 10);
+        var reports = log(List.of(), List.of(), List.of(landing));
+        var move = new BoardScene.Movement(7, 0, List.of(KING_CRAB.location(), unit(7, 9).location()),
+              EntityMovementType.MOVE_WALK, 0, 4, unit(7, 9));
+        frame(history, List.of(), scene, start, 0);
+        frame(history, List.of(move), scene, reports, .01);
+        assertNull(history.landed(7));
+        frame(history, List.of(), scene, reports, 60);
+        assertEquals(Boolean.FALSE, history.landed(7));
+        var revised = log(List.of(), List.of(), List.of(landing, passed, other));
+        frame(history, List.of(), scene, revised, 0);
+        assertEquals(Boolean.TRUE, history.landed(7));
+        assertNull(history.landed(8));
+        frame(history, List.of(), scene, GpuReportLog.Snapshot.EMPTY, 0);
+        assertNull(history.landed(7));
+        frame(history, List.of(), scene, reports, 0);
+        history.clear();
+        assertNull(history.landed(7));
+        assertTrue(history.played().isEmpty());
+        frame(history, List.of(), scene, reports, 0);
+        assertEquals(Boolean.FALSE, history.landed(7));
+        assertTrue(history.takeShown().isEmpty());
+    }
+
+    @Test
+    void launchChecksWaitForEachDepartureAndTheDoorFollowsTheFighterThatRiskedIt() {
+        var history = new GpuPlaybackHistory(new UnitPlayback());
+        var scene = scene(ATLAS, WARHAMMER, MARAUDER);
+        var first = new BoardScene.AttachmentChange(0, WARHAMMER, WARHAMMER, ATLAS, BoardScene.Release.DISEMBARK);
+        var second = new BoardScene.AttachmentChange(0, MARAUDER, MARAUDER, ATLAS, BoardScene.Release.DISEMBARK);
+        var reports = log(List.of(), List.of(), List.of(
+              new GpuReportLog.PsrItem(-1, 3, GamePhase.MOVEMENT, 2, 6, 5, false, "", GpuReportLog.CheckKind.LAUNCH, 10),
+              new GpuReportLog.PsrItem(-2, 3, GamePhase.MOVEMENT, 1, 3, 8, true, "", GpuReportLog.CheckKind.BAY_DOOR, 0),
+              new GpuReportLog.PsrItem(-3, 3, GamePhase.MOVEMENT, 3, 6, 7, true, "", GpuReportLog.CheckKind.LAUNCH, 0)));
+        frame(history, List.of(), scene, log(List.of(), List.of(), List.of()), 0);
+        frame(history, List.of(first, second), scene, reports, .01);
+        assertTrue(history.takeShown().isEmpty());
+        frame(history, List.of(), scene, reports, UnitAttachmentMotion.BAY_DURATION / history.speed().rate);
+        assertEquals(List.of("roll 2", "roll 1"), names(history.takeShown()));
+        frame(history, List.of(), scene, reports, 60);
+        assertEquals(List.of("roll 3"), names(history.takeShown()));
     }
 
     /** One frame of the board view: the history takes the frame's events and log, then advances. */

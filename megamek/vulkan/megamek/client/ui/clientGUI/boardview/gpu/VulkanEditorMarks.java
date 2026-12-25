@@ -5,10 +5,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.common.board.BuildingVolumes;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanShapes;
 import org.megamek.render.vulkan.VulkanTarget;
 

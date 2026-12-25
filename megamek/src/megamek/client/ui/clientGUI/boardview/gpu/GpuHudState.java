@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -61,6 +62,9 @@ final class GpuHudState {
     record FireHex(int botId, Coords hex) { }
     /** The fire mission the bot sheet's Artillery page shows and has not fired, which the board marks; else null. */
     GpuBotOrderMarks.Aim plannedFire;
+    GpuFacingRing.Preview facingPreview;
+    /** Board Shift+click since the last HUD update, including a choice of the already planned facing. */
+    Coords shiftFacing;
     boolean overview;
     /** Deployment's overlay, which the Overlays popover's Expected damage chose last; null until it does. */
     DeployOverlay deployOverlay;
@@ -129,8 +133,9 @@ final class GpuHudState {
     private Set<Integer> presentedAhead;
     private GpuUnitRecord.Snapshot presentedRecord = GpuUnitRecord.Snapshot.EMPTY;
     private GpuUnitRecord.Snapshot presentedOwnRecord = GpuUnitRecord.Snapshot.EMPTY;
-    /** The record of the unit deployment peeks at under the pointer, for its reach on the board; GL thread. */
+    /** The record of the unit deployment peeks at under the pointer, for its reach on the board; Render thread. */
     GpuUnitRecord.Snapshot peekRecord = GpuUnitRecord.Snapshot.EMPTY;
+    BoardTactical.GroundRun hoveredRun;
 
     GpuHudState(GpuPlaybackHistory history) {
         this.history = history;

@@ -55,6 +55,42 @@ class VulkanUiSmokeTest {
     }
 
     @Test
+    void incrementalGlyphUploadsMatchFreshImagesAfterGrowthAndReset() throws IOException {
+        var atlas = new GlyphAtlas();
+        var font = new Font(Font.SANS_SERIF, Font.PLAIN, 56);
+        try (var gpu = VulkanDevice.open(System.getProperty("vulkanDevice", ""));
+              var commands = new VulkanCommands(gpu);
+              var target = new VulkanTarget(gpu, 420, 180, VulkanTarget.Mode.COLOR);
+              var ui = new VulkanUi(gpu, VK_NULL_HANDLE, target, atlas)) {
+            var layer = ui.addLayer();
+            layer.rectangle(0, 0, 4, 4, 0xffffffff);
+            render(gpu, commands, target, ui);
+            for (int frame = 0; frame < 3; frame++) {
+                layer.clear();
+                if (frame == 0) {
+                    atlas.layout(font, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+                } else if (frame == 2) {
+                    atlas.reset();
+                }
+                var large = atlas.layout(font, frame == 2 ? "New" : "Ace");
+                var small = atlas.layout(font.deriveFont(42f), frame == 0 ? "xyz" : "peak");
+                String stage = frame == 0 ? "growth" : frame == 1 ? "append" : "reset";
+                try (var fresh = new VulkanUi(gpu, VK_NULL_HANDLE, target, atlas)) {
+                    for (var sink : new VulkanUi.Layer[] { layer, fresh.addLayer() }) {
+                        float y = 60;
+                        for (float scale : new float[] { 1, .5f, .25f, .125f }) {
+                            large.draw(5, y, scale, 0xffffffff, sink);
+                            small.draw(220, y, scale, 0xff00ffff, sink);
+                            y += 60 * scale;
+                        }
+                    }
+                    assertArrayEquals(render(gpu, commands, target, fresh), render(gpu, commands, target, ui), stage);
+                }
+            }
+        }
+    }
+
+    @Test
     void worldLinesFadeBehindGeometryAcrossResizes() throws IOException {
         try (var gpu = VulkanDevice.open(System.getProperty("vulkanDevice", ""));
               var commands = new VulkanCommands(gpu);

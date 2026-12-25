@@ -26,7 +26,7 @@ import org.mockito.Mockito;
  *   registers itself with the static preference stores and with KeyBindParser and stays registered: a later class's
  *   preference change reached it, and through it its test's mocks;</li>
  *   <li>Mockito's inline mocks. An inline mock whose stubs or recorded calls lead back to it (an answer that captures
- *   its fixture, a spy of Gdx.graphics) is never collected, and kept a whole board view with its board.</li>
+ *   its fixture, a spy that holds a reference to its owner) is never collected, and kept a whole board view with its board.</li>
  * </ul>
  * Registered with the JUnit Platform through {@code META-INF/services} in {@code testresources}. Must stay public
  * with a public no-argument constructor.

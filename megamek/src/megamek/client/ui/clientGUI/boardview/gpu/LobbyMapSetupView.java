@@ -26,16 +26,17 @@ import megamek.client.lobby.MapSetupForm.Slot;
 import megamek.client.lobby.MapSetupForm.Theme;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiRangeInput;
-import megamek.client.ui.gdx.UiSegmented;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiStepper;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiRangeInput;
+import megamek.client.ui.toolkit.UiSegmented;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiStepper;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
@@ -49,7 +50,6 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stack;
@@ -59,11 +59,12 @@ import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
 import megamek.common.board.BoardDimensions;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.loaders.MapSettings;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's map setup, in the forces' place: a war table of the map's board slots, drawn as the boards they hold,
@@ -1196,7 +1197,7 @@ final class LobbyMapSetupView {
             old.dispose();
         }
         if (image != null) {
-            Texture texture = GpuStartScreen.texture(image, true);
+            Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
             textures.put(key, texture);
             drawables.put(key, new TextureRegionDrawable(texture));
         }

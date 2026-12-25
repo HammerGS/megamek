@@ -8,11 +8,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.ToDoubleFunction;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * Liquid depth, current and distance to the bank on a shared world lattice. Adjacent chunks agree at their edges.
@@ -40,23 +42,31 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
 
     static float defaultSpacing() { return BoardGeometry.height() / 16; }
 
-    /**
-     * A stretch of the line where a fall lands, the water it spreads into lying to the right of {@code from} to
-     * {@code to}, and the radius of the boil it churns up.
-     */
-    record Impact(GpuWaterfall.Landing start, GpuWaterfall.Landing end, float radius, float rate) {
+    /** A line of breaking water, the radius of its boil and whether it launches spray from a hydraulic jump. */
+    record Impact(GpuWaterfall.Landing start, GpuWaterfall.Landing end, float radius, float rate, boolean jump) {
         Vector3 from() { return start.point(); }
         Vector3 to() { return end.point(); }
+
+        /** The faster core carries the jump farther into the pool. Anchor the two ends
+         * at the banks and keep the spray and the foam on the same bowed front. */
+        float advance(float t) {
+            float scale = BoardRelief.metres(5.1f);
+            float x = BoardRelief.lerp(from().x, to().x, t), y = BoardRelief.lerp(from().y, to().y, t);
+            float jet = .71f + .62f * BoardRelief.gradient(x / scale, y / scale);
+            return radius * 4 * t * (1 - t) * Math.clamp(jet, .18f, 1);
+        }
     }
-    /** Most landing stretches one pool churns with; the shader's arrays hold this many. */
+
+    /** The wet edge of an exposed rock, facing the incident current on a grade. */
+    record Breaker(Vector3 point, Vector2 flow, Vector2 outward, float span) { }
+    /** Bound the segment search when projecting landings onto a pool's wave mesh. */
     static final int MAX_IMPACTS = 12;
     /** Farthest a boil reaches from its landing, in radii: 2.4 past a band of 0.7 behind the curtain. */
     static final float BOIL_REACH = 3.1f;
 
     /**
-     * Where falls land near this pool: into it and into its neighbours at its level, so the boil of a fall that lands
-     * by a corner spreads on across every hex around it without a seam. Each landing follows its crest in two
-     * stretches; the nearest are kept.
+     * Include the jumps within this pool and the falls landing here or in its level neighbours. Each fall
+     * follows its crest in two stretches so the boil can spread across a corner without a seam.
      */
     static List<Impact> impacts(BoardScene scene, BoardScene.Tile tile, Pools field) {
         List<Coords> pools = new ArrayList<>(List.of(tile.coords()));
@@ -74,7 +84,15 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
                 var source = scene.tile(pool.translated(direction));
                 if (source == null || source.frozen() || source.elevation() <= tile.elevation()
                       || !source.liquid().connects(tile.liquid())) { continue; }
-                BoardSurface upper = field.get(source.coords()).surface;
+                Pool feeder = field.get(source.coords());
+                BoardSurface upper = feeder.surface;
+                if (pool.equals(tile.coords()) && !tile.frozen() && !tile.liquid().molten()) {
+                    for (var outlet : feeder.outlets) {
+                        if (!outlet.fall && outlet.to.equals(pool)) {
+                            hits.add(outlet.jump(source, field.get(pool).surface));
+                        }
+                    }
+                }
                 for (BoardSurface.Side fall : upper.waterfalls) {
                     Coords below = upper.tile.coords().translated(BoardGeometry.edgeDirection(fall.edge()));
                     if (!below.equals(pool)) { continue; }
@@ -89,7 +107,7 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
                         var to = sheet.at(BoardRelief.lerp(sheet.start(), sheet.end(), k / 2f));
                         // The boil reaches 2.4 radii past a band of 0.7 radius behind the curtain.
                         if (distance(middle, from.point(), to.point()) < BoardGeometry.width() * .6f + BOIL_REACH * radius) {
-                            hits.add(new Impact(from, to, radius, sheet.rate()));
+                            hits.add(new Impact(from, to, radius, sheet.rate(), false));
                         }
                         from = to;
                     }
@@ -288,15 +306,15 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
             }
         }
         if (obstacles != null) { obstacles.route(pixels); }
-        guideCurrent(pixels, width, height, spacing, molten, owners, levels);
+        var field = new WaterField(width, height, spacing, firstX, firstY, pixels, pools);
+        field.guideCurrent(molten, owners, levels);
         if (molten) { diffuseLavaCurrent(pixels, width, height); }
-        return new WaterField(width, height, spacing, firstX, firstY, pixels, pools);
+        return field;
     }
 
     /** Turn the flow downhill and along solid banks before either animation phase samples it.
      * Water slips along a wall more freely than a sliding crust. */
-    private static void guideCurrent(byte[] pixels, int width, int height, float spacing, boolean molten,
-          Pool[] owners, float[] levels) {
+    private void guideCurrent(boolean molten, Pool[] owners, float[] levels) {
         int stride = width * 4, span = width + 2;
         float gradient = 255 * spacing / (SHORE_RANGE * BoardGeometry.width());
         float reach = molten ? .24f : .16f;
@@ -323,10 +341,35 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
                     float cross = wall * velocity.dot(nx, ny) / Math.max(gradient * gradient, nx * nx + ny * ny);
                     velocity.sub(cross * nx, cross * ny).scl(1 - friction * wall);
                 }
+                if (wet && !owners[i].breakers.isEmpty()) {
+                    deflect(velocity, (firstX + x + .5f) * spacing, (firstY + y + .5f) * spacing, owners[i].breakers);
+                }
                 pixels[p + 2] = (byte) (128 + Math.round(velocity.x));
                 pixels[p + 3] = (byte) (128 + Math.round(velocity.y));
             }
         }
+    }
+
+    /** In a gap only a cell wide the two shore gradients cancel. Carry the tangent of each wet rock
+     * face a short way downstream, weighting by the length of contact rather than the triangle count. */
+    private void deflect(Vector2 velocity, float x, float y, List<Breaker> breakers) {
+        float tx = 0, ty = 0, weight = 0;
+        for (var hit : breakers) {
+            float dx = (x - hit.point.x) / spacing, dy = (y - hit.point.y) / spacing;
+            float along = hit.flow.dot(dx, dy) - .75f;
+            float across = hit.flow.x * dy - hit.flow.y * dx;
+            float w = 1 - .5f * along * along - across * across;
+            if (w <= 0) { continue; }
+            w *= w * hit.span / spacing;
+            float incidence = -hit.flow.dot(hit.outward);
+            tx += w * (hit.flow.x + incidence * hit.outward.x);
+            ty += w * (hit.flow.y + incidence * hit.outward.y);
+            weight += w;
+        }
+        if (weight <= 0) { return; }
+        float blend = BoardRelief.smooth(weight / .32f);
+        float speed = velocity.len() / Math.max(.35f * weight, Vector2.len(tx, ty));
+        velocity.scl(1 - blend).add(tx * speed * blend, ty * speed * blend).limit(127);
     }
 
     /** The course between hex centres misses the steep shoulders of a chute. Keep the flow along
@@ -514,6 +557,11 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
             return pool;
         }
 
+        List<Breaker> breakers(Coords at) {
+            var pool = get(at);
+            return pool == null ? List.of() : pool.breakers;
+        }
+
         /** Every pool looked up so far: all that any sample can land in. */
         List<Pool> all() {
             return pools.values().stream().filter(Objects::nonNull).toList();
@@ -550,7 +598,7 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
             }
             float distance = (float) Math.sqrt(nearest);
             if (inside == null) { distance = -distance; }
-            else if (!molten) { distance = inside.pierShore(x, y, distance); }
+            else if (!molten) { distance = inside.solidShore(x, y, distance); }
             result[0] = distance / BoardGeometry.width();
             blend(x, y, result);
             outletPull = inside != null ? draw(x, y, inside, result) : 0;
@@ -575,7 +623,7 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
 
         /** Sum before normalising so opposite outlets form a slow divide instead of flipping a heading. */
         private float draw(float x, float y, Pool inside, float[] result) {
-            float pullX = 0, pullY = 0, total = 0;
+            float pullX = 0, pullY = 0, total = 0, drain = 0;
             for (int i = 0; i < count; i++) {
                 var pool = candidates[i];
                 if (pool.outlets.isEmpty()) { continue; }
@@ -587,6 +635,7 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
                     pullX += w * outlet.nx * outlet.speed;
                     pullY += w * outlet.ny * outlet.speed;
                     total += w;
+                    if (outlet.fall || inside.breakers.isEmpty()) { drain += w; }
                 }
             }
             if (total <= 0) { return 0; }
@@ -595,7 +644,9 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
             float fade = Math.min(1, total / (.25f + .75f * total));
             result[1] = BoardRelief.lerp(result[1], pullX / total, fade);
             result[2] = BoardRelief.lerp(result[2], pullY / total, fade);
-            return fade;
+            // Preserve free outflow over a lip. On a rock-strewn grade the pressure solve needs
+            // room to part the stream around each block and carry its wake through the mouth.
+            return fade * (.36f + .64f * (drain / total));
         }
 
         float agitation(Vector3 point) {
@@ -662,6 +713,26 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
      * Follow a grade into its lower half, but release a waterfall just beyond the bowed lip.
      */
     private record Outlet(Coords to, float x, float y, float nx, float ny, float halfWidth, float speed, boolean fall) {
+        /** The jet turns back up where the rounded bed levels out. Follow the actual mouth and
+         * the receiving surface, including an off-centre inlet or a pool feeding another grade. */
+        Impact jump(BoardScene.Tile source, BoardSurface lower) {
+            Vector3 centre = BoardGeometry.center(to, 0);
+            var toe = new Vector3(x, y, 0).lerp(centre, BoardSurface.PLATEAU);
+            float width = BoardSurface.streamWidth(source);
+            float rate = BoardSurface.streamAgitation(width, source.elevation() - lower.tile.elevation());
+            float span = .88f * Math.min(halfWidth, .5f * width);
+            var a = toe.cpy().add(ny * span, -nx * span, 0);
+            var b = toe.cpy().add(-ny * span, nx * span, 0);
+            // Keep the complete boil inside this pool so only its owner emits it.
+            float room = .5f * BoardGeometry.height() - Math.max(a.dst(centre), b.dst(centre));
+            float radius = Math.min(BoardRelief.metres(2.8f), .85f * span) * (float) Math.sqrt(rate);
+            a.z = lower.waterHeight(a.x, a.y);
+            b.z = lower.waterHeight(b.x, b.y);
+            float thickness = .5f + .5f * rate;
+            return new Impact(new GpuWaterfall.Landing(a, 0, 0, thickness),
+                  new GpuWaterfall.Landing(b, 1, 0, thickness), Math.min(radius, room / BOIL_REACH), rate, true);
+        }
+
         float influence(float px, float py) {
             float dx = px - x, dy = py - y;
             float ahead = dx * nx + dy * ny;
@@ -678,10 +749,12 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
         final BoardSurface surface;
         final float[] outline;
         final float[] banks;
-        final int firstPier;
+        final int firstHull, firstPier;
+        final Vector2 hullCenter;
         final float minX, minY, maxX, maxY, centerX, centerY;
         final float currentX, currentY, agitation;
         final List<Outlet> outlets = new ArrayList<>();
+        final List<Breaker> breakers = new ArrayList<>();
 
         Pool(BoardScene scene, BoardSurface surface, BoardFlow.Current current) {
             this.surface = surface;
@@ -689,11 +762,17 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
             boolean water = !tile.liquid().molten() && !tile.frozen();
             List<Vector3> points = new ArrayList<>();
             List<Float> segments = new ArrayList<>();
+            Vector2[] downhill = null;
             for (int edge = 0; edge < 6; edge++) {
                 List<Vector3> boundary = surface.waterBoundary(edge, water);
                 boolean cooling = tile.liquid().molten() && surface.quenches(edge);
                 if (cooling || water && surface.mouth(edge)) {
                     var other = scene.neighbor(tile, BoardGeometry.edgeDirection(edge));
+                    var slope = surface.cascade(edge);
+                    if (slope != null) {
+                        if (downhill == null) { downhill = new Vector2[6]; }
+                        downhill[edge] = slope.flow();
+                    }
                     if (other != null && !other.frozen() && (cooling || other.elevation() < tile.elevation())) {
                         var a = boundary.getFirst();
                         var b = boundary.getLast();
@@ -726,18 +805,26 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
                 highX = Math.max(highX, a.x);
                 highY = Math.max(highY, a.y);
             }
+            var depth = surface.waterDepthSampler();
             for (BoardSurface.Face face : surface.faces) {
                 if (face.finish() == BoardSurface.Finish.ICE || face.finish() == BoardSurface.Finish.DRESSING) { continue; }
                 // The foot of the cliff crosses the lower pool on the open mouth. Its XY projection
                 // would brake the river at the lip and cool the crust in a lava field.
                 if (face.finish() == BoardSurface.Finish.WALL
                       && surface.mouth(face.landEdge())) { continue; }
-                waterline(segments, surface, face);
+                int at = segments.size();
+                waterline(segments, depth, face);
+                if (downhill != null && at < segments.size() && face.finish() == BoardSurface.Finish.OUTCROP
+                      && face.landEdge() >= 0 && downhill[face.landEdge()] != null) {
+                    breaker(segments, at, downhill[face.landEdge()]);
+                }
             }
             if (surface.tile.frozen()) {
                 // Existing cut-edge skirts intersect the opening's water level: reuse those real ice banks.
-                for (BoardSurface.Face face : surface.iceBroken) { waterline(segments, surface, face); }
+                for (BoardSurface.Face face : surface.iceBroken) { waterline(segments, depth, face); }
             }
+            firstHull = segments.size();
+            hullCenter = water ? hull(scene, surface, segments) : null;
             // Retain the four edges together so their interior can block the flow too. A submerged footing
             // and the elevated deck do not touch the stream. Still water keeps its existing wave exposure.
             firstPier = segments.size();
@@ -793,6 +880,28 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
             agitation = Math.max(rapids, Math.max(approach, surface.waterfalls.isEmpty() ? 0 : .2f));
         }
 
+        /** Point the segment normal into the approaching water. A dry probe on that side
+         * means the segment is in the lee or covered by an overlapping rock. */
+        private void breaker(List<Float> segments, int at, Vector2 flow) {
+            float ax = segments.get(at), ay = segments.get(at + 1);
+            float dx = segments.get(at + 2) - ax, dy = segments.get(at + 3) - ay;
+            var outward = new Vector2(-dy, dx);
+            float span = outward.len();
+            if (span < BoardRelief.metres(.05f)) { return; }
+            outward.scl(outward.dot(flow) > 0 ? -1 / span : 1 / span);
+            if (outward.dot(flow) > -.16f) { return; }
+            float offset = BoardRelief.metres(.16f);
+            int samples = Math.max(1, Math.round(span / BoardRelief.metres(.4f)));
+            for (int i = 0; i < samples; i++) {
+                float t = (i + .5f) / samples;
+                float x = ax + t * dx + offset * outward.x, y = ay + t * dy + offset * outward.y;
+                float z = BoardSurface.sampleHeight(surface.waterFaces, x, y, Float.NaN);
+                if (z > surface.height(x, y)) {
+                    breakers.add(new Breaker(new Vector3(x, y, z), flow, outward, span / samples));
+                }
+            }
+        }
+
         boolean contains(float x, float y) {
             if (x < minX || x > maxX || y < minY || y > maxY) { return false; }
             if (surface.tile.frozen()) {
@@ -808,7 +917,42 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
             return surface.cliffWater.stream().anyMatch(face -> Float.isFinite(face.height(x, y)));
         }
 
-        float pierShore(float x, float y, float distance) {
+        /** A vessel's hull is scenery. The posed unit parts are just its weapons. Use the same continuous
+         * exterior walls as the building kit, leaving shared sides open even across water texture pages. */
+        private static Vector2 hull(BoardScene scene, BoardSurface surface, List<Float> segments) {
+            var tile = surface.tile;
+            var feature = KitDoors.building(tile);
+            if (feature == null) { return null; }
+            float x = BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale();
+            float y = BoardGeometry.centerY(tile.coords()) + feature.y() * BoardGeometry.hexScale();
+            var world = new Matrix4();
+            BoardPropPlacement.placeProp(world, feature, x, y, surface.height(x, y), 0, 0, 0, true);
+            float depth = surface.waterHeight(x, y) - world.val[Matrix4.M23];
+            if (depth <= 0 || depth >= feature.height() * BoardGeometry.level()) { return null; }
+            var frame = KitDoors.frame(feature);
+            if (frame == null) { return null; }
+            int mask = KitDoors.mask(scene, tile, Math.round(feature.height()));
+            var point = new Vector3();
+            for (var wall : KitDoors.runs(frame, mask)) {
+                for (var end : wall) {
+                    point.set((float) end[0], (float) end[1], 0).mul(world);
+                    segments.add(point.x);
+                    segments.add(point.y);
+                }
+            }
+            return new Vector2(x, y);
+        }
+
+        float solidShore(float x, float y, float distance) {
+            if (hullCenter != null) {
+                // The centre is inside, including a fully surrounded piece with no exterior walls.
+                boolean solid = true;
+                for (int i = firstHull; i < firstPier; i += 4) {
+                    if (Intersector.intersectSegments(hullCenter.x, hullCenter.y, x, y,
+                          banks[i], banks[i + 1], banks[i + 2], banks[i + 3], null)) { solid = !solid; }
+                }
+                if (solid) { return -distance; }
+            }
             for (int i = firstPier; i < banks.length; i += 16) {
                 if (Intersector.isPointInPolygon(banks, i, 16, x, y)) { return -distance; }
                 // A thin maglev shaft can fall entirely between samples. Cover the nearest texel centre
@@ -836,19 +980,21 @@ record WaterField(int width, int height, float spacing, int firstX, int firstY, 
     }
 
     /** The actual intersection of a ground triangle and the drawn water, including exposed bars and boulders. */
-    static void waterline(List<Float> segments, BoardSurface surface, BoardSurface.Face face) {
-        Vector3[] points = { face.a(), face.b(), face.c() };
-        float[] depths = new float[3];
-        for (int i = 0; i < 3; i++) { depths[i] = surface.waterHeight(points[i].x, points[i].y) - points[i].z; }
+    static void waterline(List<Float> segments, ToDoubleFunction<Vector3> depth, BoardSurface.Face face) {
+        float a = (float) depth.applyAsDouble(face.a());
+        float b = (float) depth.applyAsDouble(face.b());
+        float c = (float) depth.applyAsDouble(face.c());
         // Fully submerged triangles do not create foam lines along the bed's mesh.
-        if (Math.min(depths[0], Math.min(depths[1], depths[2])) >= 0
-              || Math.max(depths[0], Math.max(depths[1], depths[2])) <= 0) { return; }
-        for (int i = 0; i < 3; i++) {
-            int j = (i + 1) % 3;
-            if ((depths[i] > 0) == (depths[j] > 0)) { continue; }
-            float t = depths[i] / (depths[i] - depths[j]);
-            segments.add(BoardRelief.lerp(points[i].x, points[j].x, t));
-            segments.add(BoardRelief.lerp(points[i].y, points[j].y, t));
-        }
+        if (Math.min(a, Math.min(b, c)) >= 0 || Math.max(a, Math.max(b, c)) <= 0) { return; }
+        crossing(segments, face.a(), face.b(), a, b);
+        crossing(segments, face.b(), face.c(), b, c);
+        crossing(segments, face.c(), face.a(), c, a);
+    }
+
+    private static void crossing(List<Float> segments, Vector3 a, Vector3 b, float from, float to) {
+        if ((from > 0) == (to > 0)) { return; }
+        float t = from / (from - to);
+        segments.add(BoardRelief.lerp(a.x, b.x, t));
+        segments.add(BoardRelief.lerp(a.y, b.y, t));
     }
 }

@@ -6,16 +6,16 @@ import java.util.function.Function;
 
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 
 /**
- * The suite's legal notice in libGDX, the Swing {@code LicensingDialog.buildLegalHtml} as the start screen's welcome
+ * The suite's legal notice in Vulkan, the Swing {@code LicensingDialog.buildLegalHtml} as the start screen's welcome
  * and the About card show it: an accent callout that says the suite is unofficial and fan-made, sections in overline
  * headings for the licences and for help, each with its links, and the trademarks in fine print.
  */

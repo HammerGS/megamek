@@ -4,19 +4,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Skin;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanShapes;
 
 /**
- * The Tactical View's unit bases and badges in Vulkan, from {@link GpuUnitBases}: the same specs, ovals, geometry and
- * placements. As OpenGL draws them, the bases lie under the units, which cover them, and the badges over everything
- * on the board: here the bases are world triangles on the ground and the badges are projected into the HUD's batch,
- * with the skin's own textures, before its labels and panels.
+ * Draw tactical bases on the ground beneath their units and project badges into the HUD before labels and panels.
  */
 final class VulkanUnitBases {
     private final GpuUnitBases bases;
@@ -27,7 +24,7 @@ final class VulkanUnitBases {
     private final float[] quad = new float[20];
 
     VulkanUnitBases(Skin skin, VulkanShapes ground) {
-        this.bases = GpuUnitBases.geometryOnly(skin);
+        this.bases = new GpuUnitBases(skin);
         this.ground = ground;
         ground.clear();
     }
@@ -57,9 +54,8 @@ final class VulkanUnitBases {
     }
 
     /**
-     * Places one geometry as OpenGL's model instance does: scaled from apothems, each group turned about its unit and
-     * moved to the pose; the parts' colours carry their opacities. Into the world triangles without a batch, else
-     * projected into it.
+     * Scale from apothems and turn each group about its unit before moving it
+     * to the pose. The parts' colours carry their opacities.
      */
     private void emit(GpuUnitBases.Shown placed, GpuUnitBases.Geometry geometry, Batch batch, Camera camera) {
         float apothem = BoardGeometry.height() / 2;

@@ -337,6 +337,21 @@ public interface IAero {
      * Default methods that are implemented the same for Aero and LandAirMek
      */
 
+    /** High-G pilot injury in a single hex (TW, p. 78). */
+    default PilotingRollData checkGForce(int thrust) {
+        Entity entity = (Entity) this;
+        int hits = entity.getCrew().getHits();
+        int excess = thrust - 2 * (6 - hits);
+        PilotingRollData roll = new PilotingRollData(entity.getId(), 2, "High-G maneuver");
+        if (excess <= 0) {
+            roll.addModifier(TargetRoll.CHECK_FALSE, "No excess thrust");
+        } else {
+            roll.addModifier(2 * hits, "Pilot hits");
+            roll.addModifier(excess, "Thrust above twice the uncrossed pilot damage boxes");
+        }
+        return roll;
+    }
+
     default PilotingRollData checkThrustSI(int thrust, EntityMovementType overallMoveType) {
         PilotingRollData roll = ((Entity) this).getBasePilotingRoll(overallMoveType);
 
@@ -346,6 +361,16 @@ public interface IAero {
                   "Thrust exceeds current SI in a single hex"));
         } else {
             roll.addModifier(TargetRoll.CHECK_FALSE, "Check false: Entity is not exceeding SI");
+        }
+        return roll;
+    }
+
+    /** The End Phase sees the completed move. During planning, addEntityBonuses still sees the previous movement. */
+    private PilotingRollData endPhaseControlRoll(EntityMovementType moveType) {
+        Entity entity = (Entity) this;
+        PilotingRollData roll = entity.getBasePilotingRoll(moveType);
+        if ((moveType == EntityMovementType.MOVE_OVER_THRUST) && (entity.moved != EntityMovementType.MOVE_OVER_THRUST)) {
+            roll.addModifier(1, "Used more than safe thrust");
         }
         return roll;
     }
@@ -367,7 +392,7 @@ public interface IAero {
      * @return a {@link PilotingRollData} object with all appropriate modifiers and notes
      */
     default PilotingRollData checkThrustSITotal(int thrust, EntityMovementType overallMoveType) {
-        PilotingRollData roll = ((Entity) this).getBasePilotingRoll(overallMoveType);
+        PilotingRollData roll = endPhaseControlRoll(overallMoveType);
 
         if (thrust > getSI()) {
             // append the reason modifier
@@ -384,7 +409,7 @@ public interface IAero {
     }
 
     default PilotingRollData checkVelocityDouble(int velocity, EntityMovementType overallMoveType) {
-        PilotingRollData roll = ((Entity) this).getBasePilotingRoll(overallMoveType);
+        PilotingRollData roll = endPhaseControlRoll(overallMoveType);
 
         if ((velocity > (2 * ((Entity) this).getWalkMP())) && !isSpaceborne()) {
             // append the reason modifier
@@ -396,7 +421,7 @@ public interface IAero {
     }
 
     default PilotingRollData checkDown(int drop, EntityMovementType overallMoveType) {
-        PilotingRollData roll = ((Entity) this).getBasePilotingRoll(overallMoveType);
+        PilotingRollData roll = endPhaseControlRoll(overallMoveType);
 
         if (drop > 2) {
             // append the reason modifier
@@ -408,7 +433,7 @@ public interface IAero {
     }
 
     default PilotingRollData checkHover(MovePath md) {
-        PilotingRollData roll = ((Entity) this).getBasePilotingRoll(md.getLastStepMovementType());
+        PilotingRollData roll = endPhaseControlRoll(md.getLastStepMovementType());
 
         if (md.contains(MoveStepType.HOVER) && (md.getLastStepMovementType() == EntityMovementType.MOVE_OVER_THRUST)) {
             // append the reason modifier
@@ -421,7 +446,7 @@ public interface IAero {
 
     default PilotingRollData checkStall(MovePath md) {
         Entity thisEntity = (Entity) this;
-        PilotingRollData roll = thisEntity.getBasePilotingRoll(md.getLastStepMovementType());
+        PilotingRollData roll = endPhaseControlRoll(md.getLastStepMovementType());
 
         // if the entity has already moved, its movement got interrupted (probably by a
         // hidden unit, not much else can interrupt an aero unit)
@@ -443,7 +468,7 @@ public interface IAero {
     }
 
     default PilotingRollData checkRolls(MoveStep step, EntityMovementType overallMoveType) {
-        PilotingRollData roll = ((Entity) this).getBasePilotingRoll(overallMoveType);
+        PilotingRollData roll = endPhaseControlRoll(overallMoveType);
 
         if (((step.getType() == MoveStepType.ROLL) || (step.getType() == MoveStepType.YAW)) && (step.getNRolls() > 1)) {
             // append the reason modifier

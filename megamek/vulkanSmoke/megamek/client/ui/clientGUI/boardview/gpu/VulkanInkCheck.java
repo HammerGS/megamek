@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
@@ -18,18 +17,24 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkClearAttachment;
 import org.lwjgl.vulkan.VkClearRect;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanShapes;
 
 /** Give a roof label a known front surface and illumination, keeping the editor's actual camera and render passes. */
 record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer readback) {
+    private static BoardScene marked(BoardScene scene, Coords at, int ink) {
+        var label = new BoardHexText("88", 42, new Font(Font.SANS_SERIF, Font.PLAIN, 24), ink, false, 1);
+        return scene.withTiles(scene.tiles().stream().map(tile ->
+              tile.withText(at.equals(tile.coords()) ? List.of(label) : List.of())).toList());
+    }
+
     static void verify(VulkanBoardSession view, BoardCamera camera, Coords at) throws IOException {
         var board = view.board();
         var scene = board.scene();
-        var label = new BoardHexText("88", 42, new Font(Font.SANS_SERIF, Font.PLAIN, 24), 0xff333333, false, 1);
-        var marked = scene.withTiles(scene.tiles().stream().map(tile ->
-              tile.withText(at.equals(tile.coords()) ? List.of(label) : List.of())).toList());
+        var marked = marked(scene, at, 0xff333333);
+        var coloured = marked(scene, at, 0xffff0000);
         try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
               var grid = new VulkanHexInk(view.gpu(), view.filters().cache(), view.target(), true)) {
             var check = new VulkanInkCheck(view, camera, readback);
@@ -42,11 +47,13 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
                 float own = BoardGeometry.center(at, 1.25f).prj(matrix).z;
                 float front = BoardGeometry.center(at, 25).prj(matrix).z;
                 int throughRoof = check.lighter(board.ink(), 0, own);
+                int core = check.brightest();
                 int throughFront = check.lighter(board.ink(), 0, front);
                 if (throughRoof < 8 || (throughFront > 0) != top) {
                     throw new AssertionError("Roof visibility " + throughRoof + ", foreground " + throughFront + ", top " + top);
                 }
                 check.hysteresis(board.ink(), own);
+                check.wireframe(marked, coloured, own, core);
                 view.ui().update(board, false, false, "", 1, RulerModel.Snapshot.NONE);
                 if (top) {
                     // Clipped cells intentionally retain their learned ink. Fit every grid cell before changing light.
@@ -60,7 +67,7 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
                 }
             }
         }
-        System.out.println("Verified roof labels through their own hex, foreground occlusion and stable grid and label ink");
+        System.out.println("Verified roof occlusion, stable grid ink and outlined EID labels across view changes");
     }
 
     /** The ruler's crosshair stays over a foreground obstruction. Only a raised end's stem goes behind it. */
@@ -94,6 +101,45 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
         int shade = lighter(ink, threshold, depth);
         if (dark < 8 || dim < 8 || bright != 0 || shade != 0) {
             throw new AssertionError("Unstable ink at the brightness threshold " + List.of(dark, dim, bright, shade));
+        }
+    }
+
+    /** Sample a glyph interior so that swapping the fill and the outline cannot pass. */
+    private int brightest() {
+        var pixels = readback.mapped();
+        int core = 0;
+        for (int i = 4; i < view.target().width() * view.target().height() * 4; i += 4) {
+            if ((pixels.get(i) & 255) > (pixels.get(core) & 255)) { core = i; }
+        }
+        return core;
+    }
+
+    /** Keep the same tiles and camera. The last bright frame chose black ink and no user outline. */
+    private void wireframe(BoardScene marked, BoardScene coloured, float depth, int core) throws IOException {
+        var board = view.board();
+        board.eid(true);
+        try {
+            view.ui().update(board, marked, false, false, "", 1, RulerModel.Snapshot.NONE);
+            int light = lighter(board.ink(), .2f, depth);
+            int dark = 0;
+            var pixels = readback.mapped();
+            for (int i = 0; i < view.target().width() * view.target().height() * 4; i += 4) {
+                if ((pixels.get(i) & 255) < 48) { dark++; }
+            }
+            if (light < 8 || dark < 8 || (pixels.get(core) & 255) < 200) {
+                throw new AssertionError("Expected white EID label with black outline, got " + light + "/" + dark);
+            }
+            view.ui().update(board, coloured, false, false, "", 1, RulerModel.Snapshot.NONE);
+            lighter(board.ink(), 0, depth);
+            if ((pixels.get(core) & 255) < 200 || (pixels.get(core + 1) & 255) > 64) {
+                throw new AssertionError("EID lost the authored red label");
+            }
+        } finally {
+            board.eid(false);
+        }
+        view.ui().update(board, marked, false, false, "", 1, RulerModel.Snapshot.NONE);
+        if (lighter(board.ink(), GpuAtmosphere.OVERLAY_BRIGHTNESS_THRESHOLD, depth) != 0) {
+            throw new AssertionError("EID changed the shaded view's ink history or outline preference");
         }
     }
 
@@ -178,7 +224,8 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
         var cmd = clear(level, depth);
         var target = view.target();
         var board = view.board();
-        ink.draw(cmd, target, target, camera, board.projection(), board.picking().scene(), false);
+        int calls = ink.draw(cmd, target, target, camera, board.projection(), board.picking().scene(), board.eid());
+        if (board.eid() && calls != 0) { throw new AssertionError("Unexpected EID ground sampling"); }
         if (ink == board.ink()) { view.ui().draw(cmd, view, null); }
         copy(cmd);
         var pixels = readback.mapped();

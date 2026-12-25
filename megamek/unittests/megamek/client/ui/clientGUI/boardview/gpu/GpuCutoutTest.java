@@ -10,14 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.image.BufferedImage;
 import java.util.Random;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Pigment, closed silhouette geometry and lighting normals shared by tokens and raised features. */
 class GpuCutoutTest {
@@ -59,7 +56,7 @@ class GpuCutoutTest {
             for (int x = 8 + y / 2; x < 60; x++) { image.setRGB(x, y, 0xff338844); }
         }
         var mesh = extrude(image, true);
-        assertTrue(mesh.sides().getNumVertices() < 80, "A diagonal raster edge must not produce hundreds of walls");
+        assertTrue(mesh.sides().size() < 80, "A diagonal raster edge must not produce hundreds of walls");
         checkNormals(mesh.caps());
         checkNormals(mesh.sides());
         checkCapArea(mesh);
@@ -78,10 +75,9 @@ class GpuCutoutTest {
             }
         }
         var shape = GpuStandee.build(image, 32);
-        var gl = extrude(image, false);
-        assertArrayEquals(indices(gl.caps()), shape.front().indices());
-        assertArrayEquals(indices(gl.sides()), shape.walls().indices());
-        assertArrayEquals(vertices(gl.sides()), shape.walls().vertices());
+        var marker = extrude(image, false);
+        assertSamePart(marker.caps(), shape.front());
+        assertSamePart(marker.sides(), shape.walls());
         float[] front = shape.front().vertices(), back = shape.back().vertices();
         assertEquals(front.length, back.length);
         for (int i = 0; i < front.length; i += GpuStandee.STRIDE) {
@@ -126,8 +122,8 @@ class GpuCutoutTest {
             }
         }
         var mesh = extrude(circle, true);
-        float[] sides = vertices(mesh.sides());
-        int count = mesh.sides().getNumVertices();
+        float[] sides = mesh.sides().vertices.toArray();
+        int count = mesh.sides().size();
         for (int i = 0; i < count; i += 4) {
             // A wall starts at its end point; the following wall ends at that same contour point.
             int next = (i + 5) % count;
@@ -145,15 +141,15 @@ class GpuCutoutTest {
             for (int x = 2; x < 14; x++) { square.setRGB(x, y, 0xffffffff); }
         }
         var squareMesh = extrude(square, false);
-        float[] squareSides = vertices(squareMesh.sides());
+        float[] squareSides = squareMesh.sides().vertices.toArray();
         boolean crease = false;
-        int squareCount = squareMesh.sides().getNumVertices();
+        int squareCount = squareMesh.sides().size();
         for (int i = 0; i < squareCount; i += 4) {
             crease |= vector(squareSides, i, 3).dot(vector(squareSides, (i + 5) % squareCount, 3)) < .5f;
         }
         assertTrue(crease, "Structural corners retain distinct normals");
-        float[] caps = vertices(squareMesh.caps());
-        for (int i = 0; i < squareMesh.caps().getNumVertices(); i++) { assertEquals(32, vector(caps, i, 0).z); }
+        float[] caps = squareMesh.caps().vertices.toArray();
+        for (int i = 0; i < squareMesh.caps().size(); i++) { assertEquals(32, vector(caps, i, 0).z); }
     }
 
     @Test
@@ -166,7 +162,7 @@ class GpuCutoutTest {
                     if ((mask & (1 << i)) != 0) { image.setRGB(i % 2, i / 2, alpha << 24 | 0xffffff); }
                 }
                 var mesh = extrude(image, true);
-                assertEquals(mask == 0, mesh.sides().getNumVertices() == 0);
+                assertEquals(mask == 0, mesh.sides().size() == 0);
                 checkNormals(mesh.caps());
                 checkNormals(mesh.sides());
                 checkCapArea(mesh);
@@ -192,54 +188,42 @@ class GpuCutoutTest {
         }
     }
 
-    private record Extrusion(MeshBuilder caps, MeshBuilder sides) { }
+    private record Extrusion(VulkanMeshWriter caps, VulkanMeshWriter sides) { }
 
-    /** With {@code bottom}, the artwork shows underneath as well; else the bottom cap goes elsewhere, as a meeple paints it. */
+    /** Front and back may share one draw or use separate materials. */
     private static Extrusion extrude(BufferedImage image, boolean bottom) {
-        var caps = new MeshBuilder();
-        var sides = new MeshBuilder();
-        var under = new MeshBuilder();
-        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
-              | VertexAttributes.Usage.TextureCoordinates;
-        caps.begin(attributes, GL20.GL_TRIANGLES);
-        sides.begin(attributes, GL20.GL_TRIANGLES);
-        under.begin(attributes, GL20.GL_TRIANGLES);
-        caps.setUVRange(.2f, .3f, .6f, .9f);
-        var faces = new GpuMeshWriter(caps);
-        int count = GpuCutout.extrude(new BoardScene.Pixels(image), 32, faces, new GpuMeshWriter(sides),
-              bottom ? faces : new GpuMeshWriter(under));
-        assertEquals(caps.getNumVertices() + sides.getNumVertices() + under.getNumVertices(), count);
+        var caps = new VulkanMeshWriter(GpuStandee.STRIDE);
+        var sides = new VulkanMeshWriter(GpuStandee.STRIDE);
+        var under = new VulkanMeshWriter(GpuStandee.STRIDE);
+        int count = GpuCutout.extrude(new BoardScene.Pixels(image), 32, caps, sides, bottom ? caps : under);
+        assertEquals(caps.size() + sides.size() + under.size(), count);
         return new Extrusion(caps, sides);
     }
 
-    private static float[] vertices(MeshBuilder mesh) {
-        var vertices = new float[mesh.getNumVertices() * 8];
-        mesh.getVertices(vertices, 0);
-        return vertices;
-    }
-
-    private static short[] indices(MeshBuilder mesh) {
-        var indices = new short[mesh.getNumIndices()];
-        mesh.getIndices(indices, 0);
-        return indices;
+    private static void assertSamePart(VulkanMeshWriter mesh, GpuStandee.Part part) {
+        assertArrayEquals(mesh.vertices.toArray(), part.vertices());
+        assertEquals(mesh.indices.size, part.indices().length);
+        for (int i = 0; i < mesh.indices.size; i++) {
+            assertEquals(mesh.indices.get(i), Short.toUnsignedInt(part.indices()[i]));
+        }
     }
 
     private static Vector3 vector(float[] vertices, int index, int offset) {
-        int start = index * 8 + offset;
+        int start = index * GpuStandee.STRIDE + offset;
         return new Vector3(vertices[start], vertices[start + 1], vertices[start + 2]);
     }
 
-    private static void checkNormals(MeshBuilder mesh) {
-        float[] vertices = vertices(mesh);
-        short[] indices = indices(mesh);
+    private static void checkNormals(VulkanMeshWriter mesh) {
+        float[] vertices = mesh.vertices.toArray();
+        int[] indices = mesh.indices.toArray();
         for (int i = 0; i < indices.length; i += 3) {
-            var a = vector(vertices, Short.toUnsignedInt(indices[i]), 0);
-            var b = vector(vertices, Short.toUnsignedInt(indices[i + 1]), 0);
-            var c = vector(vertices, Short.toUnsignedInt(indices[i + 2]), 0);
+            var a = vector(vertices, indices[i], 0);
+            var b = vector(vertices, indices[i + 1], 0);
+            var c = vector(vertices, indices[i + 2], 0);
             var geometric = b.sub(a).crs(c.sub(a)).nor();
             assertTrue(geometric.len2() > .99f, "No degenerate triangles");
             for (int corner = 0; corner < 3; corner++) {
-                var normal = vector(vertices, Short.toUnsignedInt(indices[i + corner]), 3);
+                var normal = vector(vertices, indices[i + corner], 3);
                 assertEquals(1, normal.len2(), .00001f);
                 assertTrue(geometric.dot(normal) > .5f, "Winding agrees with the lighting normal");
             }
@@ -247,29 +231,29 @@ class GpuCutoutTest {
     }
 
     private static void checkCapArea(Extrusion mesh) {
-        float[] sides = vertices(mesh.sides()), caps = vertices(mesh.caps());
+        float[] sides = mesh.sides().vertices.toArray(), caps = mesh.caps().vertices.toArray();
         double outlineArea = 0, capArea = 0;
-        for (int i = 0; i < mesh.sides().getNumVertices(); i += 4) {
+        for (int i = 0; i < mesh.sides().size(); i += 4) {
             Vector3 a = vector(sides, i, 0), b = vector(sides, i + 1, 0);
             outlineArea += a.x * b.y - b.x * a.y;
         }
-        short[] indices = indices(mesh.caps());
+        int[] indices = mesh.caps().indices.toArray();
         for (int i = 0; i < indices.length; i += 3) {
-            Vector3 a = vector(caps, Short.toUnsignedInt(indices[i]), 0);
+            Vector3 a = vector(caps, indices[i], 0);
             if (a.z == 0) { continue; }
-            Vector3 b = vector(caps, Short.toUnsignedInt(indices[i + 1]), 0);
-            Vector3 c = vector(caps, Short.toUnsignedInt(indices[i + 2]), 0);
+            Vector3 b = vector(caps, indices[i + 1], 0);
+            Vector3 c = vector(caps, indices[i + 2], 0);
             capArea += b.sub(a).crs(c.sub(a)).z;
         }
         assertEquals(outlineArea, capArea, .001, "Caps cover exactly the wall outline, subtracting holes");
     }
 
-    private static void checkUvs(MeshBuilder mesh, BufferedImage image) {
-        float[] vertices = vertices(mesh);
-        for (int i = 0; i < mesh.getNumVertices(); i++) {
+    private static void checkUvs(VulkanMeshWriter mesh, BufferedImage image) {
+        float[] vertices = mesh.vertices.toArray();
+        for (int i = 0; i < mesh.size(); i++) {
             Vector3 position = vector(vertices, i, 0);
-            assertEquals(.2f + .4f * (position.x / image.getWidth() + .5f), vertices[i * 8 + 6], .00001f);
-            assertEquals(.3f + .6f * (.5f - position.y / image.getHeight()), vertices[i * 8 + 7], .00001f);
+            assertEquals(position.x / image.getWidth() + .5f, vertices[i * GpuStandee.STRIDE + 6], .00001f);
+            assertEquals(.5f - position.y / image.getHeight(), vertices[i * GpuStandee.STRIDE + 7], .00001f);
         }
     }
 
@@ -313,14 +297,14 @@ class GpuCutoutTest {
         return area;
     }
 
-    private static boolean hit(MeshBuilder mesh, float x, float y, float z, float dx, float dy, float dz) {
+    private static boolean hit(VulkanMeshWriter mesh, float x, float y, float z, float dx, float dy, float dz) {
         var ray = new Ray(new Vector3(x, y, z), new Vector3(dx, dy, dz));
-        float[] vertices = vertices(mesh);
-        short[] indices = indices(mesh);
+        float[] vertices = mesh.vertices.toArray();
+        int[] indices = mesh.indices.toArray();
         for (int i = 0; i < indices.length; i += 3) {
-            if (Intersector.intersectRayTriangle(ray, vector(vertices, Short.toUnsignedInt(indices[i]), 0),
-                  vector(vertices, Short.toUnsignedInt(indices[i + 1]), 0),
-                  vector(vertices, Short.toUnsignedInt(indices[i + 2]), 0), null)) { return true; }
+            if (Intersector.intersectRayTriangle(ray, vector(vertices, indices[i], 0),
+                  vector(vertices, indices[i + 1], 0),
+                  vector(vertices, indices[i + 2], 0), null)) { return true; }
         }
         return false;
     }

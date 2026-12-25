@@ -5,6 +5,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
+import org.megamek.render.math.Color;
 
 /** Editable HUD text. The string stays intact even when its font needs a replacement glyph. */
 public class TextField extends Widget implements Disableable {

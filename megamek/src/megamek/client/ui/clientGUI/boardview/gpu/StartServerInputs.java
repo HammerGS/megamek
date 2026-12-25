@@ -3,9 +3,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import megamek.MMConstants;
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiFormField;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.toolkit.UiFormField;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTextField;
 import megamek.client.ui.widgets.Table;
 
 /** The name, password and port inputs the Host, Resume, Connect and briefing pages share. */

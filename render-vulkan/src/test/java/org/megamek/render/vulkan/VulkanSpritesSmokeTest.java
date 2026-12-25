@@ -22,10 +22,18 @@ class VulkanSpritesSmokeTest {
     /** Draws the page over the whole target, texel for pixel, and returns the colour of each of its rows. */
     private static int[] rows(VulkanCommands commands, VulkanTarget target, VulkanSprites sprites, VulkanBuffer buffer,
           int id) {
-        float white = Float.intBitsToFloat(0xfeffffff);
         sprites.clear();
-        sprites.quads(id, new float[] { 0, 0, white, 0, 1, 0, SIZE, white, 0, 0, SIZE, SIZE, white, 1, 0,
-              SIZE, 0, white, 1, 1 }, 0, 20, 0, 0, SIZE, SIZE);
+        quad(sprites, id, 0xfeffffff, false);
+        return read(commands, target, sprites, buffer);
+    }
+
+    private static void quad(VulkanSprites sprites, int id, int abgr, boolean additive) {
+        float tint = Float.intBitsToFloat(abgr);
+        sprites.quads(id, new float[] { 0, 0, tint, 0, 1, 0, SIZE, tint, 0, 0, SIZE, SIZE, tint, 1, 0,
+              SIZE, 0, tint, 1, 1 }, 0, 20, 0, 0, SIZE, SIZE, additive);
+    }
+
+    private static int[] read(VulkanCommands commands, VulkanTarget target, VulkanSprites sprites, VulkanBuffer buffer) {
         var cmd = commands.begin();
         target.begin(cmd, 0, 0, 0);
         target.end(cmd);
@@ -42,6 +50,24 @@ class VulkanSpritesSmokeTest {
                   | (pixels.get(at + 2) & 255) << 8 | pixels.get(at + 3) & 255;
         }
         return rows;
+    }
+
+    @Test
+    void lightAndNormalQuadsCanShareOneTextureAndClip() throws IOException {
+        try (var gpu = VulkanDevice.open(System.getProperty("vulkanDevice", ""));
+              var commands = new VulkanCommands(gpu);
+              var target = new VulkanTarget(gpu, SIZE, SIZE);
+              var sprites = new VulkanSprites(gpu, VK_NULL_HANDLE, target);
+              var buffer = new VulkanBuffer(gpu, target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            var page = ByteBuffer.allocate(4).putInt(0, 0xFFFFFFFF);
+            sprites.upload(1, 1, 1, VulkanSprites.Format.RGBA8, page, 0, false, false, false, 1);
+            sprites.clear();
+            quad(sprites, 1, 0xfe0000ff, false);
+            quad(sprites, 1, 0xfe00ff00, true);
+            assertEquals(0xffff00ff, read(commands, target, sprites, buffer)[0]);
+            quad(sprites, 1, 0xfeff0000, false);
+            assertEquals(BLUE, read(commands, target, sprites, buffer)[0]);
+        }
     }
 
     @Test

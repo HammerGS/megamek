@@ -1,15 +1,15 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.interfaces.IStartingPositions;
+import org.megamek.render.math.Color;
 
 /** What the deployment HUD tells of a unit: where it stands in deployment, and its facts and gauges. */
 final class GpuDeployment {

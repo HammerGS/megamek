@@ -11,8 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import megamek.common.units.Terrain;
@@ -21,6 +19,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.megamek.render.math.Vector3;
 
 /** Geometry checks of the editable matrix: finite support, usable road faces, and connected approach heights. */
 class BoardRoadGradeFixtureTest {
@@ -36,7 +35,6 @@ class BoardRoadGradeFixtureTest {
 
     @BeforeAll
     static void scenes() {
-        GdxNativesLoader.load();
         for (boolean concrete : new boolean[] { false, true }) {
             SCENES.put(concrete, RoadGradeFixture.scene(RoadGradeFixture.create(concrete)));
         }
@@ -220,7 +218,7 @@ class BoardRoadGradeFixtureTest {
             var tile = scene.tile(member);
             if (BoardBridge.feature(tile) != null) {
                 var footing = BoardBridgeFooting.build(scene, tile, TerrainLod.FULL, sources);
-                bridges.put(member, BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing));
+                bridges.put(member, BoardBridgeSlope.build(tile, BoardBridge.deck(scene, tile), footing, TerrainLod.FULL));
             }
         }
         int samples = 0;

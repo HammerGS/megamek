@@ -9,7 +9,7 @@ layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=18) uniform sampler plantFilter;
 #else
 layout(location=3) in vec3 pigment;
-layout(location=4) flat in vec2 v_coverRoot;
+layout(location=4) flat in vec3 v_coverRoot;
 layout(binding=1) uniform texture2DArray finishMap;
 layout(binding=16) uniform sampler groundFilter;
 #endif
@@ -52,21 +52,25 @@ void main() {
     if (grounded && u_coverParams.w >= 0.0) {
         vec4 entry = u_terrain[int(u_coverParams.w)];
         vec2 scale = vec2(entry.y, -entry.y);
-        vec3 uv = vec3(v_coverRoot * scale, entry.x);
+        vec3 uv = vec3(v_coverRoot.xy * scale, entry.x);
         scale /= u_boardScale.z;
-        rough = textureGrad(sampler2DArray(finishMap, groundFilter), uv, dx.xy * scale, dy.xy * scale).g * entry.z;
+        rough = patchRead(finishMap, groundPatch(uv), mat2(dx.xy * scale, dy.xy * scale)).g * entry.z;
     }
 #endif
     // Apply the same wet pigment and downhill grade as the ground under the blades.
     vec3 leafColor = materialReflectance(wetAlbedo(pigment, .25 * u_wetness));
-    leafColor = levelGrade(leafColor, min(world.z / u_boardScale.y, 0.0));
+    float level = min(world.z / u_boardScale.y, 0.0);
+#ifndef REED_PASS
+    if (v_coverRoot.z > 0.0) { level = v_coverRoot.z; }
+#endif
+    leafColor = levelGrade(leafColor, level, MEADOW_STOPS, 1.0);
     float film = .6 * u_wetness;
     rough = boardRoughness(mix(clamp(rough, MIN_ROUGHNESS, 1.0), .06, film), variance);
     vec3 linear = boardBlade(leafColor, N, N, V, rough, film, v_coverData.y);
 #ifdef REED_PASS
     linear += u_coverRun.rgb;
 #else
-    linear *= terrainGrid(v_coverRoot * (u_boardScale.z / u_boardScale.x));
+    linear *= terrainGrid(v_coverRoot.xy * (u_boardScale.z / u_boardScale.x));
 #endif
     outColor = vec4(toDisplay(exposed(linear)), 1.0);
     outID = objectID;

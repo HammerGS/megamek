@@ -1,5 +1,4 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-#ifdef VK_BOARD
 layout(std140, binding=5) uniform Board {
 #ifdef ICE_PASS
     vec4 u_iceMap; // Material coverage and freeboard, shared by the land and lake pipelines.
@@ -53,7 +52,8 @@ layout(std140, binding=5) uniform Board {
     mat4 u_reflectionView; // Extended opaque projection for off-screen water reflections.
     vec4 u_searchlights[3 * MAX_SEARCHLIGHTS];
     vec4 u_lightning; // Low end of the return stroke, exposed power.
-    float u_environmentGain; // A negative gain uses the analytic sky. The next vec4 starts on a std140 boundary.
+    float u_environmentGain; // A negative gain uses the analytic sky.
+    float u_detailTime; // Mesh transitions can outrun the scene clock during fast zooms.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;
@@ -79,6 +79,8 @@ layout(std140, binding=5) uniform Board {
     vec4 u_mudMaterial;
     vec4 u_beachMaterial;
     float u_beachDirectory; // Vector offset to the per-hex shore ranges in u_surfaceData.
+    float u_rootDirectory;  // Matching ranges for trees in meadows, negative when absent.
+    float u_wallDirectory;  // Base segments of structures and courts, negative when absent.
 #endif
 };
 #ifdef SOIL_PASS
@@ -96,6 +98,12 @@ const bool dryLight = false;
 #define u_normalMaps (dryLight ? 1.0 : boardNormals)
 #define u_wetness (dryLight ? 0.0 : boardWetness)
 #define u_specularAA float(int(u_filters) & 1)
+
+// The six low bits are the main material slot, followed by four packed family IDs.
+ivec4 terrainFamilies(int palette) {
+    return (ivec4(palette) >> ivec4(6, 10, 14, 18)) & 15;
+}
+
 #if defined(COVER_PASS) || defined(SOIL_PASS)
 
 // Profiled terrain has negative W (main slot) and negative X. Its YZ carry distances, never a mask layer.
@@ -105,12 +113,12 @@ vec4 terrainMaterial(vec4 m, float scale) {
     if (scale < 0.0) {
         // A natural wall encodes families instead of slots. The planting map needs their ground layers.
         int palette = int(-1.0 - m.w);
-        ivec4 ids = (ivec4(palette) >> ivec4(6, 10, 14, 18)) & 15;
+        ivec4 ids = terrainFamilies(palette);
         int mainSlot = (palette & ~63) | int(u_cliffLayers[ids.x].x);
 #ifdef COVER_PASS
         return vec4(u_cliffLayers[ids.y].x, u_cliffLayers[ids.z].x, u_cliffLayers[ids.w].x, -1 - mainSlot);
 #else
-        // The color pass resolves the two visible families per fragment.
+        // The color pass resolves each family into layers per fragment.
         return vec4(0.0, 0.0, 0.0, -1 - mainSlot);
 #endif
     }
@@ -124,9 +132,4 @@ vec4 terrainMaterial(vec4 m, float scale) {
 #endif
 #ifdef COVER_PASS
 #define u_light u_coverLight
-#endif
-#else
-uniform vec4 u_terrain[64], u_illumination[2];
-const float u_normalMaps = 1.0;
-const float u_specularAA = 1.0;
 #endif

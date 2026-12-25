@@ -9,7 +9,7 @@ import java.util.Set;
 import megamek.common.board.Coords;
 import megamek.common.weapons.handlers.AreaEffectHelper;
 
-/** Render-thread consumer of the same ordered publications and presentation history as GpuBattleView. */
+/** Consumes ordered board publications and presentation history on the render thread. */
 final class VulkanPlayback {
     final UnitPlayback playback = new UnitPlayback();
     final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);
@@ -49,6 +49,7 @@ final class VulkanPlayback {
         wake = view.assets().wake;
         installedFalls = view.board().falls();
         spans = view.board().picking().bridges();
+        playback.movementSurfaces.installed(view.board().picking().surfaces()::get);
     }
 
     boolean collapsing() {
@@ -177,6 +178,9 @@ final class VulkanPlayback {
                   state -> focus == null || focus.prepare(state, live, hud));
             scene = playback.present(live);
             pendingContacts = true;
+        } else if (playback.clockRunning()) {
+            // An unchanged board skips history and pose publication. Let the last fall's splash finish anyway.
+            playback.advanceArrivals(elapsed, speed);
         }
         double step = 0;
         if (speed == UnitMotion.Speed.INSTANT) {

@@ -12,11 +12,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.BoardFlag;
 import megamek.common.board.RailRoute;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.*;
 
 /** One offscreen worker shares the board device and driver cache. Fence waits stay off the UI thread. */
@@ -95,7 +96,7 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
     public Future<byte[]> model(String asset, int sides, int tracks, boolean top) {
         return worker.submit(() -> {
             var route = RailRoute.Kind.of(asset);
-            var data = route != null ? VulkanRails.model(BoardRail.flat(route, sides, tracks))
+            var data = route != null ? BoardRail.model(BoardRail.flat(route, sides, tracks))
                   : BoardFlag.ASSET.equals(asset) ? flag() : GpuEditorModelPreviews.model(asset);
             if (data == null) { throw new IllegalArgumentException("Empty preview for " + asset); }
             var model = VulkanModel.from(data);
@@ -106,22 +107,17 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
 
     /** The flag's flat preview uses the same two-sided cloth as the installed, animated model. */
     static RigidGlb.Data flag() {
-        var source = GpuFlag.data();
-        var mesh = source.meshes.first();
-        var cloth = mesh.vertices;
-        mesh.vertices = new float[cloth.length / 8 * RigidGlb.STRIDE];
-        mesh.attributes = RigidGlb.attributes();
+        float[] cloth = BoardFlagCloth.flat();
+        float[] vertices = new float[cloth.length / 8 * RigidGlb.STRIDE];
         for (int i = 0, j = 0; i < cloth.length; i += 8, j += RigidGlb.STRIDE) {
-            System.arraycopy(cloth, i, mesh.vertices, j, 6);
-            java.util.Arrays.fill(mesh.vertices, j + 6, j + 10, 1);
-            System.arraycopy(cloth, i + 6, mesh.vertices, j + 10, 2);
+            System.arraycopy(cloth, i, vertices, j, 6);
+            Arrays.fill(vertices, j + 6, j + 10, 1);
+            System.arraycopy(cloth, i + 6, vertices, j + 10, 2);
         }
         var data = new RigidGlb.Data();
         data.id = "flag";
-        data.meshes.add(mesh);
-        data.nodes.addAll(source.nodes);
-        data.materials.addAll(source.materials);
-        data.surfaces.put("flag", new RigidGlb.Surface(.95f, 0, null));
+        data.addPiece("cloth", data.id, vertices, BoardFlagCloth.indices());
+        RigidGlb.plainMaterial(data, data.id, Color.valueOf(BoardFlag.COLOURS.getFirst()), .95f);
         return data;
     }
 

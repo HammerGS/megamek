@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
@@ -24,6 +23,7 @@ import megamek.common.board.LaneJunction;
 import megamek.common.board.RailRoute;
 import megamek.common.board.SingleLane;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Vector2;
 
 /** Cosmetic road footprints in tile pixels, shared by the road mesh and roadside vegetation/rock clearance. */
 final class BoardRoad {

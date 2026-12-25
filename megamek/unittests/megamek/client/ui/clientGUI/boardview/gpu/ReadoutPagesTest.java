@@ -31,7 +31,7 @@ import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
 
-/** The readout's Alpha Strike and faction pages, as rows, without a GL context. */
+/** The readout's Alpha Strike and faction pages, as rows, without a graphics device. */
 class ReadoutPagesTest {
 
     @Test

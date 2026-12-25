@@ -1009,6 +1009,8 @@ public abstract class Entity extends TurnOrdered
 
     /** The scan this unit has ordered for the End Phase, or {@code null} (Objectives series, scanning). */
     private ScanAction pendingScan = null;
+    private boolean passedGroundAttack;
+    private AirGroundAttack.Footprint groundAttack;
 
     /**
      * Successful scans this unit is carrying, worth nothing until it leaves over its home edge. Lazily created on
@@ -8287,6 +8289,8 @@ public abstract class Entity extends TurnOrdered
         getReconCameraViewerIds().clear();
         getReconCameraSpotterNames().clear();
         pendingScan = null;
+        passedGroundAttack = false;
+        groundAttack = null;
         setClearingMinefield(false);
         setClearingWoods(false);
         setUnjammingRAC(false);
@@ -12130,6 +12134,27 @@ public abstract class Entity extends TurnOrdered
         return isActive();
     }
 
+    public boolean hasPassedGroundAttack() {
+        return passedGroundAttack;
+    }
+
+    public void setPassedGroundAttack(boolean passed) {
+        passedGroundAttack = passed;
+    }
+
+    /** Only the announced footprint travels with the aircraft, never target identities or weapon choices. */
+    public List<Coords> getGroundAttackHexes() {
+        return groundAttack == null ? List.of() : groundAttack.hexes();
+    }
+
+    public AirGroundAttack.Footprint getGroundAttack() {
+        return groundAttack;
+    }
+
+    public void setGroundAttack(AirGroundAttack.Footprint footprint) {
+        groundAttack = footprint;
+    }
+
     /**
      * Pretty much anybody's eligible for movement. If the game option is toggled on, inactive and immobile entities are
      * not eligible. OffBoard units are always ineligible
@@ -14685,6 +14710,23 @@ public abstract class Entity extends TurnOrdered
             }
         }
         return arcHeat;
+    }
+
+    /** Initial velocity follows the entry facing. Returning craft reverse and halve their exit vectors. */
+    public int[] deploymentVectors(int facing) {
+        if (wasNeverDeployed()) {
+            if (this instanceof IAero aero && aero.getCurrentVelocityActual() > 0) {
+                int[] initial = new int[6];
+                initial[facing] = aero.getCurrentVelocityActual();
+                return initial;
+            }
+            return getVectors().clone();
+        }
+        int[] returning = new int[6];
+        for (int i = 0; i < returning.length; i++) {
+            returning[(i + 3) % 6] = getVector(i) / 2;
+        }
+        return returning;
     }
 
     public int[] getVectors() {

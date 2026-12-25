@@ -4,8 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
-import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.math.Vector3;
 
 /** Grade the generated slab and rails together; the installed facets serve drawing, road paint and picking. */
 final class BoardBridgeSlope {
@@ -27,6 +29,12 @@ final class BoardBridgeSlope {
      */
     private static final float NUDGE = .004f;
 
+    /**
+     * The widest facet, in tile pixels, that follows the grade by its corners alone, as a rail's post or a panel's brace,
+     * and how far the middle of its sides may stand off the grade: cut at every patch it would only fall to pieces.
+     */
+    private static final float SMALL = 10, SLACK = .1f;
+
     /** The rise the {@code eased} exits' solid ramps drop by to their edges, the same for all of them; 0 for none. */
     static float easedRise(BoardBridge.Deck deck, int eased) {
         return eased == 0 ? 0 : deck.rises().get(Integer.numberOfTrailingZeros(eased)) * BoardGeometry.level();
@@ -39,7 +47,7 @@ final class BoardBridgeSlope {
     }
 
     /** Install one generated deck, including its actual end or joint trusses, onto the shared grade profile. */
-    static BoardBridge.Shape build(BoardScene.Tile tile, BoardBridge.Deck deck, BoardBridgeFooting footing) {
+    static BoardBridge.Shape build(BoardScene.Tile tile, BoardBridge.Deck deck, BoardBridgeFooting footing, TerrainLod lod) {
         var profile = deck.sloped() || footing.solidExits() != 0 ? profile(tile, deck) : List.<BoardSurface.Face>of();
         float rise = easedRise(deck, footing.easedExits());
         var faces = new ArrayList<>(footing.shape().facets());
@@ -48,15 +56,24 @@ final class BoardBridgeSlope {
         float scale = BoardGeometry.hexScale();
         var center = BoardGeometry.center(tile.coords(), 0);
         center.z = BoardBridge.deckZ(level);
-        for (var face : BoardBridgeMesh.build(tile, deck)) {
-            var a = new Vector3(face.a()).scl(scale).add(center);
-            var b = new Vector3(face.b()).scl(scale).add(center);
-            var c = new Vector3(face.c()).scl(scale).add(center);
-            if (profile.isEmpty()) {
-                BoardBridge.triangle(faces, a, b, c, face.part(), face.colour());
+        UnaryOperator<Vector3> place = p -> new Vector3(p).scl(scale).add(center);
+        for (var face : BoardBridgeMilitary.afloat(tile, deck)) {
+            BoardBridge.triangle(faces, place.apply(face.a()), place.apply(face.b()), place.apply(face.c()), face.part(), face.finish());
+        }
+        for (var face : BoardBridgeMesh.build(tile, deck, lod)) {
+            Vector3 a = place.apply(face.a()), b = place.apply(face.b()), c = place.apply(face.c());
+            if (level(profile, a, b, c)) {
+                BoardBridge.triangle(faces, a, b, c, face.part(), face.finish());
                 continue;
             }
             boolean slab = Math.max(face.a().z, Math.max(face.b().z, face.c().z)) <= .001f;
+            if (!(slab && footing.solidExits() != 0) && Math.max(across(a, b), Math.max(across(b, c), across(c, a))) <= SMALL * scale) {
+                var raised = raised(profile, rise, center, a, b, c);
+                if (raised != null) {
+                    BoardBridge.triangle(faces, raised[0], raised[1], raised[2], face.part(), face.finish());
+                    continue;
+                }
+            }
             boolean vertical = Math.abs(face.normal().z) < .0001f;
             // A vertical face along a grade patch's edge lies in neither patch by plan, and clipped in place both cut it
             // to slivers. It is clipped a hair behind its facing, inside one patch, and set back; both give one height.
@@ -70,7 +87,7 @@ final class BoardBridgeSlope {
                 // The solid ramp owns its top and sides. Retain only the raised rails above that block.
                 if (slab && solid) { continue; }
                 var exposed = polygon;
-                if (face.part() == BoardBridge.Part.STEEL && direction >= 0
+                if (deck.truss() && face.part() == BoardBridge.Part.STEEL && direction >= 0
                       && (solid || footing.lengths().get(direction) > 0 && deck.rises().get(direction) > 0)) {
                     // Fascia triangles cross the support's top: dropping only whole slab triangles leaves
                     // coplanar steel over concrete. Cut before grading so both meet on the same slope.
@@ -85,12 +102,50 @@ final class BoardBridgeSlope {
                               triangle)) { return; }
                         ease(triangle, patch, rise, eased -> BoardBridge.triangle(faces,
                               new Vector3(eased.a()).add(backX, backY, 0), new Vector3(eased.b()).add(backX, backY, 0),
-                              new Vector3(eased.c()).add(backX, backY, 0), face.part(), face.colour()));
+                              new Vector3(eased.c()).add(backX, backY, 0), face.part(), face.finish()));
                     });
                 }
             }
         }
         return BoardBridge.shape(BoardScene.Surface.CONCRETE, level, faces);
+    }
+
+    private static float across(Vector3 a, Vector3 b) { return (float) Math.hypot(a.x - b.x, a.y - b.y); }
+
+    /** A small facet's corners raised by the deck's grade; null for one within it whose sides would stand off it. */
+    private static Vector3[] raised(List<BoardSurface.Face> profile, float rise, Vector3 center, Vector3... corners) {
+        var raised = new Vector3[corners.length];
+        for (int i = 0; i < corners.length; i++) { raised[i] = graded(profile, rise, center, corners[i]); }
+        for (int i = 0; i < corners.length; i++) {
+            int next = (i + 1) % corners.length;
+            var middle = graded(profile, rise, center, new Vector3(corners[i]).lerp(corners[next], .5f));
+            if (Math.abs(middle.z - (raised[i].z + raised[next].z) / 2) > SLACK * BoardGeometry.hexScale()
+                  && Stream.of(corners).allMatch(p -> Float.isFinite(BoardSurface.sampleHeight(profile, p.x, p.y, Float.NaN)))) {
+                return null;
+            }
+        }
+        return raised;
+    }
+
+    /** A point raised by the deck's grade there, or where it stands out past the hex, by that at the grade's own border. */
+    private static Vector3 graded(List<BoardSurface.Face> profile, float rise, Vector3 center, Vector3 point) {
+        float height = Float.NaN;
+        for (int step = 20; step > 0 && Float.isNaN(height); step--) {
+            float t = step / 20f;
+            height = BoardSurface.sampleHeight(profile, center.x + (point.x - center.x) * t, center.y + (point.y - center.y) * t, Float.NaN);
+        }
+        return new Vector3(point).add(0, 0, eased(height, rise));
+    }
+
+    /** Whether the points lie well inside the level hub, whose patches would only cut what stands there to pieces. */
+    private static boolean level(List<BoardSurface.Face> profile, Vector3... points) {
+        for (var patch : profile) {
+            if (patch.landEdge() >= 0) { continue; }
+            for (var point : points) {
+                if (cross(patch.b(), patch.c(), point) < .01f * patch.b().dst(patch.c())) { return false; }
+            }
+        }
+        return true;
     }
 
     private static boolean ownsBoundary(List<BoardSurface.Face> profile, BoardSurface.Face patch, int solidExits,

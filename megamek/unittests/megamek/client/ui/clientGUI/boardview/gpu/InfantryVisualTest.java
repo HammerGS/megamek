@@ -60,7 +60,7 @@ class InfantryVisualTest {
      */
     @Test
     void everyMeepleSilhouetteLoadsWithinTheBudgetOnTheReferenceTroopersFootprint() {
-        var models = GpuUnitModels.cpu();
+        var models = new GpuUnitModels();
         try {
             var reference = models.modular(MEEPLES + "infantry-trooper.json");
             var bounds = reference.descriptor().bounds();
@@ -71,8 +71,9 @@ class InfantryVisualTest {
                 var asset = models.modular(MEEPLES + name + ".json");
                 assertNotNull(asset, name);
                 assertEquals("meeple-v1", asset.descriptor().rig(), name);
-                assertNotNull(asset.model().getNode("root"), name);
-                assertNotNull(asset.model().getMaterial("paint"), name);
+                assertNotNull(asset.model().joint("root"), name);
+                assertTrue(asset.model().joints().stream().flatMap(node -> node.parts.stream())
+                      .anyMatch(part -> "paint".equals(part.material())), name);
                 assertTrue(asset.triangles() > 0 && asset.triangles() * 6 <= UnitModelDescriptor.MAX_TRIANGLES, name);
                 if (name.equals("battle-armor-trooper")) { continue; }
                 assertEquals(bounds.min().get(1), asset.descriptor().bounds().min().get(1), .0001f, name);

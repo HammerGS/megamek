@@ -16,13 +16,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 class BoardRoadRoundaboutTest {
     @Test

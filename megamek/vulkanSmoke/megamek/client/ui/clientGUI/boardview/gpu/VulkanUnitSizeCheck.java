@@ -42,6 +42,10 @@ final class VulkanUnitSizeCheck {
                   || Math.abs(changed.min.z - arm.min.z) > .01f) {
                 throw new AssertionError("Expected a smaller limb at the original support " + arm + " -> " + changed);
             }
+            var support = first.picking().surfaces().get(at);
+            if (support == null || next.picking().surfaces().get(at) != support) {
+                throw new AssertionError("Resizing a limb discarded the ground beneath it");
+            }
             var surface = first.picking().surfaces().get(other);
             if (surface == null || next.picking().surfaces().get(other) != surface) {
                 throw new AssertionError("Resizing a limb discarded an unrelated surface");
@@ -59,6 +63,10 @@ final class VulkanUnitSizeCheck {
                   || new VulkanScene.Load(scene, camera, day, state, false).build(cache)
                         .picking().surfaces().get(other) == surface) {
                 throw new AssertionError("Level height retained stale terrain");
+            }
+            var removed = new VulkanScene.Load(plain, camera, day, state, false).build(cache);
+            if (removed.picking().hasLimbs() || removed.roofs().containsKey(at)) {
+                throw new AssertionError("Clearing a limb left a cached model on the ground");
             }
         } finally {
             BoardGeometry.tune(g);

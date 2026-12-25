@@ -6,12 +6,12 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.BoundingBox;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -73,7 +73,9 @@ final class VulkanIceCheck {
                     case 6, 7 -> "ice:1";
                     default -> "";
                 };
-                var hex = new Hex(0, terrain, "grass");
+                // Reverse the lunar step halfway along the ice edge, as on Alice Classic.
+                int elevation = (x == 7 && y < 3 || x == 8 && y >= 3) ? 1 : 0;
+                var hex = new Hex(elevation, terrain, x == 7 || x == 8 ? "lunar" : "grass");
                 if (x == 9) { hex.getTerrain(Terrains.BLACK_ICE).detectBlackIce(); }
                 board.setHex(x, y, hex);
             }
@@ -112,17 +114,20 @@ final class VulkanIceCheck {
                     camera.camera.zoom = BoardGeometry.width() / width;
                     camera.center(center);
                     var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
-                    verifyPixels(thawed ? edited : scene, pixels, width);
+                    verifyPixels(thawed ? edited : scene, pixels, width, camera);
                 }
             }
             if (thawed) { return false; }
             thawed = true;
             return true;
         });
-        System.out.println("Verified land and lake ice, open leads, road glaze, support depth and editor thaw");
+        System.out.println("Verified land and lake ice, sloping edges, open leads, road glaze, support depth and editor thaw");
     }
 
     private static void verifyCoats(VulkanScene.Revision revision) {
+        if (!revision.projectedOnly()) {
+            throw new AssertionError("Road coats and ice should not require explicit UVs in the ground pass");
+        }
         var plan = revision.ice();
         if (plan == null || plan.firstSheet() >= revision.opaqueDraws()) {
             throw new AssertionError("Missing frozen lake");
@@ -141,21 +146,33 @@ final class VulkanIceCheck {
         if (hidden != 0 || known == 0) { throw new AssertionError("Road glaze must follow black ice discovery"); }
     }
 
-    private void verifyPixels(BoardScene scene, ByteBuffer pixels, int width) {
+    private void verifyPixels(BoardScene scene, ByteBuffer pixels, int width, BoardCamera camera) {
         int[] count = new int[scene.width()], bright = new int[scene.width()];
+        int[] foot = new int[scene.width()], icyFoot = new int[scene.width()];
         double[] depth = new double[scene.width()];
         int idAtEdit = VulkanScene.id(scene, THAW), editPixels = 0, editBright = 0;
         double editDepth = 0;
         for (int i = 0; i < WIDTH * HEIGHT; i++) {
             int id = pixels.getInt(4 * (WIDTH * HEIGHT + i));
             if (id <= 0 || id > scene.width() * scene.height()) { continue; }
-            int x = (id - 1) / scene.height();
+            var owner = scene.tiles().get(id - 1);
+            int x = owner.coords().getX();
             count[x]++;
             depth[x] += pixels.getFloat(4 * (2 * WIDTH * HEIGHT + i));
             int red = pixels.get(i * 4) & 255;
             int b = pixels.get(i * 4 + 2) & 255;
             boolean ice = b >= 145 && red >= 110 && b + 5 >= red;
             if (ice) { bright[x]++; }
+            // The picking ID belongs to the uphill mesh even inside the downhill hex's footprint.
+            if (owner.elevation() > 0) {
+                var below = BoardGeometry.tile(scene,
+                      camera.focus.x + (i % WIDTH + .5f - WIDTH / 2) * camera.camera.zoom,
+                      camera.focus.y - (i / WIDTH + .5f - HEIGHT / 2) * camera.camera.zoom);
+                if (below != null && below.elevation() == 0 && below.frozen() != owner.frozen()) {
+                    foot[x]++;
+                    if (ice) { icyFoot[x]++; }
+                }
+            }
             if (id == idAtEdit) {
                 editPixels++;
                 if (ice) { editBright++; }
@@ -167,6 +184,12 @@ final class VulkanIceCheck {
                 throw new AssertionError("Open water, lake or land ice at " + width + " px, column " + x
                       + ", bright pixels " + bright[x] + " of " + count[x]);
             }
+        }
+        // The high ice ends before the dry foot. Low ice breaks up on the foot of the dry hill.
+        if (foot[7] < 100 || icyFoot[7] > foot[7] / 20
+              || foot[8] < 100 || icyFoot[8] < foot[8] / 6 || icyFoot[8] > foot[8] * 4 / 5) {
+            throw new AssertionError("Slope ice at " + width + " px, dry foot " + icyFoot[7] + "/" + foot[7]
+                  + ", frozen foot " + icyFoot[8] + "/" + foot[8]);
         }
         // In reversed depth the continuous frozen surface is above the water and level with the adjacent land.
         double lake = depth[5] / count[5], land = depth[6] / count[6], water = depth[3] / count[3];

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -15,9 +16,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
@@ -26,6 +24,8 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardConcreteMeshTest {
     @Test
@@ -418,6 +418,70 @@ class BoardConcreteMeshTest {
     }
 
     @Test
+    void commCenterRetainingCornerRunsStraightBetweenLandings() throws Exception {
+        BoardScene scene = commCenter();
+        for (TerrainLod lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; }
+            var surface = new BoardSurface(scene, scene.tile(new Coords(8, 12)), lod);
+            var walls = surface.walls(scene, BoardGeometry.floor(scene));
+            var joint = vertices(walls.stream().filter(face -> face.landEdge() == 4).toList());
+            joint.retainAll(vertices(walls.stream().filter(face -> face.landEdge() == 5).toList()));
+            var line = joint.stream().sorted(Comparator.comparingDouble(p -> p.z)).toList();
+            assertTrue(line.size() >= 2, "Slope and retaining wall share both landings at " + lod);
+            Vector3 foot = line.getFirst(), rim = line.getLast();
+            assertEquals(2 * BoardGeometry.level(), rim.z - foot.z, .001f);
+            for (Vector3 p : line) {
+                float t = (p.z - foot.z) / (rim.z - foot.z);
+                assertTrue(p.epsilonEquals(new Vector3(foot).lerp(rim, t), .001f),
+                      "The return should have no knee between landings at " + lod + " " + p);
+            }
+        }
+    }
+
+    @Test
+    void commCenterSlopesShareAnUnbrokenEdgeAcrossDetailLevels() throws Exception {
+        BoardScene scene = commCenter();
+        float floor = BoardGeometry.floor(scene);
+        var left = new BoardSurface(scene, scene.tile(new Coords(7, 12)), TerrainLod.FULL);
+        var faces = left.walls(scene, floor).stream().filter(face -> face.landEdge() == 5).toList();
+        var end = vertices(faces);
+        for (TerrainLod lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; }
+            var right = new BoardSurface(scene, scene.tile(new Coords(8, 12)), lod);
+            var adjoining = right.walls(scene, floor).stream().filter(face -> face.landEdge() == 4).toList();
+            var joint = vertices(adjoining);
+            joint.retainAll(end);
+            assertEquals(2, joint.size(), "0813 and 0913 meet at the rim and the foot");
+            for (var side : List.of(faces, adjoining)) {
+                assertTrue(side.stream().anyMatch(face -> List.of(face.a(), face.b(), face.c()).containsAll(joint)),
+                      "A T junction at " + lod + " exposes the background through the concrete");
+            }
+        }
+    }
+
+    @Test
+    void commCenterWarpedSlopeSharesLightingWithinEachPour() throws Exception {
+        BoardScene scene = commCenter();
+        var surface = new BoardSurface(scene, scene.tile(new Coords(8, 13)));
+        var walls = surface.walls(scene, BoardGeometry.floor(scene));
+        for (int e : List.of(4, 5)) {
+            Map<Vector3, Vector3> normals = new HashMap<>();
+            for (var face : walls) {
+                if (face.landEdge() != e) { continue; }
+                for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
+                    var shade = surface.relief.shade(p);
+                    Vector3 old = normals.putIfAbsent(p, shade.normal());
+                    if (old != null) {
+                        assertTrue(old.epsilonEquals(shade.normal(), .0001f),
+                              "An interior triangle edge must not crease the face at " + p);
+                    }
+                }
+            }
+            assertFalse(normals.isEmpty());
+        }
+    }
+
+    @Test
     void commCenterSlopeEndsInFlatCutFaces() throws Exception {
         BoardScene scene = commCenter();
         for (TerrainLod lod : TerrainLod.values()) {
@@ -439,7 +503,7 @@ class BoardConcreteMeshTest {
         BoardScene scene = commCenter();
         for (Coords at : List.of(new Coords(0, 10), new Coords(0, 2))) {
             var surface = new BoardSurface(scene, scene.tile(at));
-            Map<Integer, Float> projections = new java.util.HashMap<>();
+            Map<Byte, Float> projections = new java.util.HashMap<>();
             for (var face : surface.walls(scene, BoardGeometry.floor(scene))) {
                 if (scene.tile(at.translated(BoardGeometry.edgeDirection(face.landEdge()))) != null) { continue; }
                 for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
@@ -515,6 +579,25 @@ class BoardConcreteMeshTest {
                 }
                 assertEquals(expectedWallArea, wallArea, .01f, "Fitted panels have no holes or overlaps");
             }
+        }
+    }
+
+    @Test
+    void sandBlendPreservesTheStraightPavedEdgeOnTheCalibrationBoard() throws Exception {
+        BoardScene scene = BoardScenes.capturedScene("Calibration/32x34 Terrain Material Calibration.board");
+        var tile = scene.tile(new Coords(15, 21));
+        var slab = new BoardSurface(scene, scene.tile(new Coords(16, 21)), TerrainLod.DISTANT);
+        for (TerrainLod lod : TerrainLod.values()) {
+            if (lod == TerrainLod.FAR) { continue; }
+            var sand = new BoardSurface(scene, tile, lod);
+            var border = vertices(sand.faces);
+            border.retainAll(vertices(slab.faces));
+            assertEquals(2, border.size(), "1622 shares a straight edge with 1722");
+            var plan = TerrainSculpt.prepare(scene, tile, sand, BoardGeometry.floor(scene), lod,
+                  Map.of(tile.coords(), sand));
+            assertTrue(plan.blended().values().stream().flatMap(List::stream).anyMatch(t ->
+                  List.of(t.a().vertex().position, t.b().vertex().position, t.c().vertex().position).containsAll(border)),
+                  "Adaptive cover subdivision must leave the entire concrete edge intact at " + lod);
         }
     }
 
@@ -675,7 +758,6 @@ class BoardConcreteMeshTest {
     @ParameterizedTest
     @ValueSource(strings = { "GrassLands/16x17 Grasslands River CommCenter.board", "Deserts/16x17 AeroBase 1.board" })
     void boardCutsMeetEverySlope(String board) throws Exception {
-        GdxNativesLoader.load();
         BoardScene scene = BoardScenes.capturedScene(board);
         float floor = BoardGeometry.floor(scene);
         for (TerrainLod lod : TerrainLod.values()) {

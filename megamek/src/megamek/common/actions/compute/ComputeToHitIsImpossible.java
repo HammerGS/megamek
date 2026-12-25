@@ -47,6 +47,7 @@ import megamek.common.HexTarget;
 import megamek.common.LosEffects;
 import megamek.common.RangeType;
 import megamek.common.ToHitData;
+import megamek.common.actions.AirGroundAttack;
 import megamek.common.actions.EntityAction;
 import megamek.common.actions.WeaponAttackAction;
 import megamek.common.battleArmor.BattleArmor;
@@ -68,9 +69,6 @@ import megamek.common.weapons.Weapon;
 import megamek.common.weapons.artillery.ArtilleryCannonWeapon;
 import megamek.common.weapons.artillery.ArtilleryWeapon;
 import megamek.common.weapons.attacks.DiveBombAttack;
-import megamek.common.weapons.bayWeapons.LaserBayWeapon;
-import megamek.common.weapons.bayWeapons.PPCBayWeapon;
-import megamek.common.weapons.bayWeapons.PulseLaserBayWeapon;
 import megamek.common.weapons.bayWeapons.ScreenLauncherBayWeapon;
 import megamek.common.weapons.capitalWeapons.CapitalMissileWeapon;
 import megamek.common.weapons.gaussRifles.GaussWeapon;
@@ -982,6 +980,9 @@ class ComputeToHitIsImpossible {
 
             // Air-to-ground attacks
             if (Compute.isAirToGround(attacker, target) && !isArtilleryIndirect && !attacker.isDropping()) {
+                if (attacker.hasPassedGroundAttack()) {
+                    return Messages.getString("GroundRun.passed");
+                }
                 if (attacker.isBomber()
                       && weapon.isInternalBomb()
                       && ((IBomber) attacker).getUsedInternalBombs() >= 6) {
@@ -1022,16 +1023,7 @@ class ComputeToHitIsImpossible {
                 // Per TW p. 243: "The unit may fire one, some, or all of its non-ammo-dependent
                 // direct-fire energy and pulse weapons when strafing."
                 // This excludes plasma weapons since they require ammo.
-                boolean isDirectFireEnergy = (weaponType.hasFlag(WeaponType.F_DIRECT_FIRE) &&
-                      (weaponType.hasFlag(WeaponType.F_LASER) ||
-                            weaponType.hasFlag(WeaponType.F_PPC))) ||
-                      weaponType.hasFlag(WeaponType.F_FLAMER);
-                // Note: flamers are direct fire energy, but don't have the flag,
-                // so they won't work with targeting computers
-                boolean isEnergyBay = (weaponType instanceof LaserBayWeapon) ||
-                      (weaponType instanceof PPCBayWeapon) ||
-                      (weaponType instanceof PulseLaserBayWeapon);
-                if (isStrafing && !isDirectFireEnergy && !isEnergyBay) {
+                if (isStrafing && !AirGroundAttack.strafingWeapon(weaponType)) {
                     return Messages.getString("WeaponAttackAction.StrafeDirectEnergyOnly");
                 }
 
@@ -1041,25 +1033,9 @@ class ComputeToHitIsImpossible {
                     if (isStrafing && attacker.isSpheroid()) {
                         return Messages.getString("WeaponAttackAction.NoSpheroidStrafing");
                     }
-                    // Spheroid craft can only use aft or aft-side mounted weapons for strike attacks
-                    if (attacker.isSpheroid()) {
-                        if ((weapon.getLocation() != Aero.LOC_AFT) && !weapon.isRearMounted()) {
-                            return Messages.getString("WeaponAttackAction.InvalidDSAtgArc");
-                        }
-
-                    } else if (attacker instanceof LandAirMek) {
-                        // LAMs can't use leg or rear-mounted weapons
-                        if ((weapon.getLocation() == Mek.LOC_LEFT_LEG) ||
-                              (weapon.getLocation() == Mek.LOC_RIGHT_LEG) ||
-                              weapon.isRearMounted()) {
-                            return Messages.getString("WeaponAttackAction.InvalidAeroDSAtgArc");
-                        }
-
-                    } else {
-                        // and other types of aero can't use aft or rear-mounted weapons
-                        if ((weapon.getLocation() == Aero.LOC_AFT) || weapon.isRearMounted()) {
-                            return Messages.getString("WeaponAttackAction.InvalidAeroDSAtgArc");
-                        }
+                    if (!AirGroundAttack.inArc(attacker, weapon)) {
+                        return Messages.getString(attacker.isSpheroid() ? "WeaponAttackAction.InvalidDSAtgArc"
+                              : "WeaponAttackAction.InvalidAeroDSAtgArc");
                     }
                 }
 

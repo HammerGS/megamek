@@ -25,7 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** The native lobby's battlefield actions, without OpenGL or Swing: what reaches the Swing lobby, and what doesn't. */
+/** The native lobby's battlefield actions, without rendering or Swing: what reaches the Swing lobby, and what doesn't. */
 class LobbyBattlefieldControllerTest {
     private Game game;
     private Client client;

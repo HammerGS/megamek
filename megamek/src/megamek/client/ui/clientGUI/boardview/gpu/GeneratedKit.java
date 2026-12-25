@@ -14,14 +14,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntToDoubleFunction;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Matrix4;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import megamek.common.Configuration;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.TilesetScenery;
+import org.megamek.render.math.Matrix4;
 
 /**
  * A connected building kit generated from its JSON spec (a file under {@code models/buildings}: a standard kit's
@@ -172,8 +171,24 @@ final class GeneratedKit {
         return footprint.floors.isEmpty() ? null : footprint;
     }
 
+    /** Like a vaulted roof, an occupied deck is a roof choice on the same generated variant. */
+    private static final String TURRET = "~turret";
+
+    static String turretDeck(String asset) {
+        if (!TilesetScenery.generatedKit(asset)) { return asset; }
+        if (asset.endsWith(TilesetScenery.VAULTED)) {
+            asset = asset.substring(0, asset.length() - TilesetScenery.VAULTED.length());
+        }
+        return (asset.contains("@") ? asset : asset + "@") + TURRET;
+    }
+
     /** The spec of {@code variant} in its file, its shared part resolved in (#resolved). */
     private static JsonNode chosen(File spec, String variant) throws IOException {
+        if (variant != null && variant.endsWith(TURRET)) {
+            var deck = (ObjectNode) resolved(JSON.readTree(spec), variant.substring(0, variant.length() - TURRET.length()), false);
+            deck.remove("fittings");
+            return deck;
+        }
         boolean vaulted = variant != null && variant.endsWith(TilesetScenery.VAULTED);
         return resolved(JSON.readTree(spec),
               vaulted ? variant.substring(0, variant.length() - TilesetScenery.VAULTED.length()) : variant, vaulted);
@@ -411,7 +426,7 @@ final class GeneratedKit {
                 light(light, KitOutline.elbow(side, LIGHT_INSET), deck.applyAsDouble(lod), lod);
                 nodes.put(kit + "-lod" + lod + "-aol-" + side, light);
             }
-            var generated = GeneratedMesh.kit(kit + "-lod" + lod, nodes, boardUVs);
+            var generated = GeneratedMesh.assemble(kit + "-lod" + lod, nodes, boardUVs).bake();
             finishes(generated, modelled, lod, deck != null);
             return generated;
         }).toList();

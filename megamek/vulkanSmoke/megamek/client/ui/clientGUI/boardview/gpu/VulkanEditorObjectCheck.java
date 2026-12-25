@@ -10,9 +10,6 @@ import java.util.Set;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -21,6 +18,9 @@ import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -28,7 +28,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanEditorObjectCheck {
     private static final Coords START = new Coords(2, 2), END = new Coords(2, 3), POOL = new Coords(4, 1);
     private static final Coords BRIDGE = new Coords(1, 4);
-    private static final Coords UNKNOWN = new Coords(4, 4), WOODS = new Coords(5, 5);
+    private static final Coords UNKNOWN = new Coords(4, 4), WOODS = new Coords(5, 5), FORT = new Coords(0, 3);
     private static final Coords BUILDING = new Coords(0, 0), PAD = new Coords(5, 2), OUTSIDE = new Coords(-3, 2);
     private static final String MISSING = "scenery/missing-editor-fixture";
     private static final String CAR = "scenery/vehicles/car";
@@ -69,7 +69,12 @@ final class VulkanEditorObjectCheck {
             building.setDecorations(List.of(new BoardDecoration("vent", "prop", CAR, null, -.2, 0, 0, false, 1, onRoof, 0),
                   new BoardDecoration("tank", "prop", CAR, null, .2, 0, 23, false, 1, onRoof, 0, false, 45, -31)));
             board.setHex(BUILDING, building);
-            board.setHex(WOODS, new Hex(0, "woods:1", ""));
+            var woods = new Hex(0, "woods:1", "");
+            woods.setDecorations(List.of(new BoardDecoration("shaded", "prop", CAR, null, 0, 0, 0, false, 1,
+                  BoardDecoration.Placement.ground(), 0)));
+            board.setHex(WOODS, woods);
+            // The strongpoint stands out of the water.
+            board.setHex(FORT, new Hex(0, "water:1;fortified:1", ""));
             board.getHex(PAD).setDecorations(List.of(new BoardDecoration("pad", "decal", "decal/emblems/red-cross", null,
                   0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0), new BoardDecoration("post", "prop",
                   "scenery/parks/pillar", null, 0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0)));
@@ -164,6 +169,7 @@ final class VulkanEditorObjectCheck {
         if (BoardBridge.standing(publish().scene().tile(BRIDGE)) == null) { throw new AssertionError("Undo lost the bridge"); }
         expect(click(view, above(END), 0), END, "", "ground");
         woods(view);
+        fort(view);
         // Open water takes its hex; the car on that selected bed takes the next click through the surface.
         var water = above(POOL, -.3f, 0);
         expect(click(view, water, 0), POOL, "", "water");
@@ -180,7 +186,10 @@ final class VulkanEditorObjectCheck {
         }
     }
 
-    /** A tree of the woods takes Vegetation, on the board and in the side view; the ground between its trees stays Ground. */
+    /**
+     * A tree of the woods takes Vegetation, on the board and in the side view; the ground between its trees stays Ground.
+     * A crown hides the car parked under it.
+     */
     private void woods(VulkanBoardSession view) throws IOException {
         var picking = view.board().picking();
         Ray tree = null, soil = null;
@@ -188,11 +197,14 @@ final class VulkanEditorObjectCheck {
         for (float dx = -.4f; dx <= .4f; dx += .05f) {
             for (float dy = -.4f; dy <= .4f; dy += .05f) {
                 var ray = above(WOODS, dx, dy);
-                var ground = picking.hit(ray);
+                var struck = new VulkanBuildingPick.Struck();
+                var ground = picking.hit(ray, struck);
                 var hit = picking.objects().plant(picking, ray, ground);
                 if (hit == null || !WOODS.equals(hit.coords())) { continue; }
                 float z = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance())).z;
-                if (hit == ground) { soil = ray; } else if (tree == null || z > crown) { tree = ray; crown = z; }
+                if (hit != ground) {
+                    if (tree == null || z > crown) { tree = ray; crown = z; }
+                } else if (struck.part == null) { soil = ray; }
             }
         }
         if (tree == null || soil == null || Float.isNaN(GpuHexHover.top(picking.scene(), WOODS, crown))) {
@@ -213,6 +225,46 @@ final class VulkanEditorObjectCheck {
         if (side == null || !"vegetation".equals(side.component())) {
             throw new AssertionError("The side view must take Vegetation from a tree: " + side);
         }
+        var outline = picking.objects().get("shaded").geometry().outline();
+        var centre = outline.getBounds().getCenter(new Vector3()).mul(outline.getTransform());
+        Ray hidden = null, open = null;
+        for (int azimuth = 0; azimuth < 360; azimuth += 15) {
+            for (int elevation = 20; elevation <= 80; elevation += 10) {
+                double a = Math.toRadians(azimuth), e = Math.toRadians(elevation);
+                var direction = new Vector3((float) (Math.cos(e) * Math.cos(a)), (float) (Math.cos(e) * Math.sin(a)),
+                      (float) -Math.sin(e));
+                var ray = new Ray(new Vector3(direction).scl(-3 * BoardGeometry.width()).add(centre), direction);
+                var struck = new VulkanBuildingPick.Struck();
+                var hit = picking.hit(ray, struck);
+                if (hit == null || struck.part == null || !WOODS.equals(struck.part.owner())) { continue; }
+                var seen = picking.decoration(ray);
+                if (picking.objects().plant(picking, ray, hit) != hit) { hidden = ray; }
+                else if (seen != null && "shaded".equals(seen.object().id())) { open = ray; }
+            }
+        }
+        if (hidden == null || open == null) {
+            throw new AssertionError("The car in the woods must be picked in the open and stand behind a crown");
+        }
+        if (picking.decoration(hidden) != null) { throw new AssertionError("A crown in front must hide the car"); }
+        expect(click(view, hidden, 0), WOODS, "", "vegetation");
+    }
+
+    /** Authored scenery belongs to no layer: a click on it takes its hex's Ground, the open water around it Water. */
+    private void fort(VulkanBoardSession view) throws IOException {
+        var picking = view.board().picking();
+        Ray scenery = null, water = null;
+        for (float dx = -.4f; dx <= .4f; dx += .05f) {
+            for (float dy = -.4f; dy <= .4f; dy += .05f) {
+                var ray = above(FORT, dx, dy);
+                var struck = new VulkanBuildingPick.Struck();
+                var hit = picking.hit(ray, struck);
+                if (hit == null || !FORT.equals(hit.coords()) || picking.decoration(ray) != null) { continue; }
+                if (struck.part != null) { scenery = ray; } else if (hit.face() == null) { water = ray; }
+            }
+        }
+        if (scenery == null || water == null) { throw new AssertionError("The strongpoint must stand out of open water"); }
+        expect(click(view, scenery, 0), FORT, "", "ground");
+        expect(click(view, water, 0), FORT, "", "water");
     }
 
     private double tank() {
@@ -229,9 +281,9 @@ final class VulkanEditorObjectCheck {
         publish();
         var outline = picking.objects().get("tank").geometry().outline();
         var pose = new Matrix4().rotate(Vector3.Z, 23).rotate(Vector3.Y, -31).rotate(Vector3.X, 45);
-        var origin = outline.getCorner000(new Vector3());
-        if (!outline.getCorner100(new Vector3()).sub(origin).nor().epsilonEquals(new Vector3(Vector3.X).rot(pose), .001f)
-              || !outline.getCorner001(new Vector3()).sub(origin).nor().epsilonEquals(new Vector3(Vector3.Z).rot(pose), .001f)) {
+        var origin = outline.corner(0, new Vector3());
+        if (!outline.corner(4, new Vector3()).sub(origin).nor().epsilonEquals(new Vector3(Vector3.X).rot(pose), .001f)
+              || !outline.corner(1, new Vector3()).sub(origin).nor().epsilonEquals(new Vector3(Vector3.Z).rot(pose), .001f)) {
             throw new AssertionError("The selection box must follow the object's full pose");
         }
         var handle = GpuEditorRotation.of(source.editorState(), picking.scene(), camera.camera, 1, picking.objects()::at);

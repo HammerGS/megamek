@@ -6,8 +6,8 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 
-import com.badlogic.gdx.math.Matrix4;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanSceneSamples;
@@ -75,6 +75,12 @@ final class VulkanHexInk implements AutoCloseable {
             }
             install(scene);
         }
+        inverse.set(projection).inv();
+        if (wireframe) {
+            // Keep depth occlusion, but leave the ground's learned ink untouched by the bright green edges.
+            samples.bind(target, output);
+            return 0;
+        }
         // Clamp the visible region, including a margin for glyphs or a roof near a clipped edge.
         var visible = board.visibleArea(scene);
         int x = Math.max(0, visible.x - 1), y = Math.max(0, visible.y - 1);
@@ -86,7 +92,6 @@ final class VulkanHexInk implements AutoCloseable {
         parameters[18] = width;
         parameters[19] = height;
         samples.sample(cmd, target, output, parameters, Math.ceilDiv(width, 8), Math.ceilDiv(height, 8));
-        inverse.set(projection).inv();
         if (!lines) { return 1; }
         System.arraycopy(inverse.val, 0, parameters, 0, 16);
         parameters[16] = BoardGeometry.width();

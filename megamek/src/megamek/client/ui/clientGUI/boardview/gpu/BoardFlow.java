@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import org.megamek.render.math.Vector2;
 
 /** Visual currents inferred from connected surface elevations. Never supplies game movement or terrain rules. */
 final class BoardFlow {

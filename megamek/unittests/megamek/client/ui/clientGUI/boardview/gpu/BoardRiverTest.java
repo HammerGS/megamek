@@ -9,8 +9,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.BoardFile;
 import megamek.common.board.Coords;
@@ -18,6 +16,7 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Vector3;
 
 class BoardRiverTest {
     @Test
@@ -51,7 +50,7 @@ class BoardRiverTest {
                 Vector3 along = new Vector3(last).sub(first).nor();
                 float previous = 0;
                 for (Vector3 point : bank) {
-                    float width = Intersector.distanceSegmentPoint(first.x, first.y, last.x, last.y, point.x, point.y);
+                    float width = BoardRelief.distance(point.x, point.y, first.x, first.y, last.x, last.y);
                     assertTrue(width < BoardRelief.metres(4),
                           "The narrow bank stays near its two mouths instead of forming a long shelf: " + width);
                     float progress = new Vector3(point).sub(first).dot(along);
@@ -573,10 +572,11 @@ class BoardRiverTest {
         List<BoardSurface.Face> bank = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
         float water = BoardGeometry.waterZ(surface.tile);
         List<Float> edges = new ArrayList<>();
+        var depth = surface.waterDepthSampler();
         int joins = 0;
         for (var face : surface.faces) {
             if (face.finish() != BoardSurface.Finish.BED) { continue; }
-            WaterField.waterline(edges, surface, face);
+            WaterField.waterline(edges, depth, face);
             for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
                 if (p.z <= water + .1f || surface.outline.stream().noneMatch(q -> Math.hypot(p.x - q.x, p.y - q.y) < .001f)) {
                     continue;

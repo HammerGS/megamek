@@ -6,14 +6,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.BoardDecoration;
+import megamek.common.board.BoardModelBounds;
 import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import megamek.common.board.TilesetScenery;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Fixture positions must follow the same transformed, clipped ownership as the visible stadium. */
 class GpuAuthoredNightLightsTest {
@@ -28,14 +29,14 @@ class GpuAuthoredNightLightsTest {
             var data = (RigidGlb.Data) level;
             // Model a kit piece with both a night light and an explicit per-surface override.
             // The habitat's windows are generated from its atlas, rather than a piece in this source GLB.
-            String surface = data.materials.first().id;
+            String surface = data.materials.getFirst().id;
             data.emissions.put(surface, RigidGlb.Emission.OFF);
             data.ownGlows.put(surface, new float[] { .1f, .2f, .3f });
         }
         var generated = HabitatKit.lods(json.treeToValue(spec, HabitatKit.Spec.class), pieces, true, "review");
         for (int lod = 0; lod < generated.size(); lod++) {
             var source = (RigidGlb.Data) pieces.get(lod);
-            String surface = source.materials.first().id;
+            String surface = source.materials.getFirst().id;
             assertEquals(RigidGlb.Emission.OFF, generated.get(lod).emissions.get(surface));
             assertEquals(RigidGlb.Emission.NIGHT, generated.get(lod).emissions.get("structures/lunar/habitat-wall"));
             var finish = generated.get(lod).surfaces.get(surface);
@@ -60,6 +61,19 @@ class GpuAuthoredNightLightsTest {
         for (int angle : new int[] {0, 45, 90, 165}) {
             var frame = new Matrix4().rotate(Vector3.Z, angle).rotate(Vector3.X, 35).scale(-2, 1, .8f);
             assertEquals(2, GpuAuthoredBuilding.lightScale(frame), .0001);
+        }
+    }
+
+    @Test void aCourtsFloodlightsHangOverItsSlab() {
+        for (String court : List.of("scenery/sport/tennis-court", "scenery/sport/basketball-court")) {
+            var lamps = RigidGlb.nightLights(new java.io.File(megamek.common.Configuration.dataDir(), "models/board/" + court + ".glb"));
+            float[] box = BoardModelBounds.bounds(court);
+            assertEquals(4, lamps.size(), court);
+            for (var lamp : lamps) {
+                var at = lamp.position();
+                assertTrue(at.x > box[0] && at.x < box[3] && at.y > box[1] && at.y < box[4], court + " " + at);
+                assertTrue(at.z > .8f * box[5] && at.z < box[5], court + " " + at);
+            }
         }
     }
 

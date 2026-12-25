@@ -10,14 +10,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.TimeUtils;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.Triangle;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /**
  * The known minefields lying on their hexes in both board views. One that appears in play stamps onto its hex: the band
@@ -53,7 +51,7 @@ final class BoardMinefields {
     /** The minefields still landing, by hex: when the stamp started, or 0 while it waits for a replay to finish. */
     private final Map<Coords, Long> stamps = new LinkedHashMap<>();
     /** The stamps' clock; review sheets stop it. */
-    LongSupplier clock = TimeUtils::millis;
+    LongSupplier clock = System::currentTimeMillis;
 
     /** The scene's known minefields, by hex (BoardClientState.minefieldMarkers). */
     static List<Coords> mined(@Nullable BoardScene scene) {
@@ -107,7 +105,7 @@ final class BoardMinefields {
     float stamped(Coords hex) {
         Long start = stamps.get(hex);
         if (start == null) { return 1; }
-        return start == 0 ? 0 : MathUtils.clamp((clock.getAsLong() - start) / (float) STAMP_MILLIS, 0, 1);
+        return start == 0 ? 0 : Math.clamp((clock.getAsLong() - start) / (float) STAMP_MILLIS, 0, 1);
     }
 
     /** The opacity of a minefield's tag, which fades in as its stamp ends. */
@@ -133,7 +131,7 @@ final class BoardMinefields {
 
     /** How far a part of an animation that starts at {@code from} and lasts {@code length} has come, from 0 to 1. */
     private static float phase(float progress, float from, float length) {
-        return MathUtils.clamp((progress - from) / length, 0, 1);
+        return Math.clamp((progress - from) / length, 0, 1);
     }
 
     /**

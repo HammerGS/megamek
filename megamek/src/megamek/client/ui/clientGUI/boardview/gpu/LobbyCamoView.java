@@ -16,15 +16,15 @@ import megamek.client.lobby.CamoCatalog;
 import megamek.client.lobby.CamoChoice;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiSliderInput;
-import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiSliderInput;
+import megamek.client.ui.toolkit.UiTree;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
@@ -37,6 +37,7 @@ import megamek.client.ui.widgets.Touchable;
 import megamek.common.battlefieldSupport.OverlayStyle;
 import megamek.common.battlefieldSupport.StripeDirection;
 import megamek.common.icons.Camouflage;
+import org.megamek.render.math.Color;
 
 /**
  * The lobby's camo chooser in a {@link UiDialog}, as the Swing {@code CamoChooserDialog} offers it: the camo
@@ -303,7 +304,7 @@ final class LobbyCamoView {
         previewTextures.clear();
         previews.clearChildren();
         for (BufferedImage image : images) {
-            Texture texture = GpuStartScreen.texture(image, true);
+            Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
             previewTextures.add(texture);
             Image picture = new Image(new TextureRegionDrawable(texture), Scaling.FIT);
             previews.add(picture).size(PREVIEW).padRight(space("sm"));

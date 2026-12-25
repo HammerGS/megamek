@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
 
 import java.awt.BasicStroke;
 import java.awt.geom.Area;
@@ -12,36 +11,23 @@ import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class GpuRoadSourceTest {
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
-
     @Test
     void roadEndCoversTheTerrainRimBeyondItsHex() {
         var scene = BoardScenes.risingTracks(true);
@@ -85,7 +71,6 @@ class GpuRoadSourceTest {
               BoardScene.Surface.GRASS));
         var source = scene.tile(new Coords(3, 3));
         var road = BoardRoad.of(scene, source);
-        var texture = mock(Texture.class);
         float scale = BoardGeometry.hexScale(), half = 15;
         var origin = BoardGeometry.center(source.coords(), 0);
         for (int direction = 0; direction < 6; direction++) {
@@ -110,7 +95,6 @@ class GpuRoadSourceTest {
             var data = GpuRoads.mask(road, patch);
             var shifted = new GpuRoads.MaskData(data.pixels(), data.x() + (origin.x - centre.x) / scale,
                   data.y() + (origin.y - centre.y) / scale, data.width(), data.height());
-            var mask = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), shifted);
             var hex = new Path2D.Float();
             for (int corner = 0; corner < 6; corner++) {
                 var point = BoardGeometry.corner(receiving.coords(), 0, corner);
@@ -119,53 +103,47 @@ class GpuRoadSourceTest {
             hex.closePath();
             Area bounds = new Area(hex);
             bounds.add(new Area(new BasicStroke(.005f * scale).createStrokedShape(hex)));
-            for (boolean tessellated : new boolean[] { false, true }) {
-                var attributes = tessellated ? GpuRoadMaterial.TESSELLATED_VERTICES : GpuRoadMaterial.VERTICES;
-                var mesh = new MeshBuilder();
-                mesh.begin(attributes, GL20.GL_TRIANGLES);
-                var writer = new GpuMeshWriter(mesh);
-                GpuRoadMaterial.write(() -> writer, triangles, patch, mask, surface, source.coords(), false, 0, 1, tessellated, null);
-                int stride = attributes.vertexSize / Float.BYTES;
-                float[] vertices = new float[mesh.getNumVertices() * stride];
-                short[] indices = new short[mesh.getNumIndices()];
-                mesh.getVertices(vertices, 0); mesh.getIndices(indices, 0);
-                double terminalArea = 0;
-                int sides = 0;
-                for (int index = 0; index < indices.length; index += 3) {
-                    List<Vector3> points = new ArrayList<>();
-                    boolean vertical = true;
-                    for (int corner = 0; corner < 3; corner++) {
-                        int v = Short.toUnsignedInt(indices[index + corner]) * stride;
-                        vertical &= Math.abs(vertices[v + 5]) < .001f;
-                        points.add(new Vector3(vertices[v], vertices[v + 1], vertices[v + 2]));
-                    }
-                    if (!vertical) { continue; }
-                    sides++;
-                    for (var point : points) {
-                        assertTrue(bounds.contains(point.x, point.y), "A neighbour's patch emits sides only in its receiving hex");
-                    }
-                    boolean originalEdge = false;
-                    for (int edge = 0; edge < outline.size(); edge++) {
-                        var a = outline.get(edge); var b = outline.get((edge + 1) % outline.size());
-                        originalEdge |= points.stream().allMatch(p -> Line2D.ptSegDist(a.x, a.y, b.x, b.y, p.x, p.y) < .005f * scale);
-                    }
-                    assertTrue(originalEdge, "Slab sides keep the source outline; the hex cut creates no extra end wall");
-                    if (points.stream().allMatch(p -> Math.abs(new Vector3(p).sub(origin).dot(axis) / scale - end) < .005f)) {
-                        terminalArea += new Vector3(points.get(1)).sub(points.get(0))
-                              .crs(new Vector3(points.get(2)).sub(points.get(0))).len() / 2;
-                    }
+            var mesh = new VulkanMeshWriter(GpuRoads.COAT_FLOATS);
+            var coat = new TerrainRoutes.RoadPatch(patch, shifted, triangles, false, source, surface);
+            GpuRoads.write(() -> mesh, coat, new GpuRoads.Normals(), new float[mesh.stride()], patch.textureRepeat(1));
+            int stride = mesh.stride();
+            float[] vertices = mesh.vertices.items;
+            int[] indices = mesh.indices.toArray();
+            double terminalArea = 0;
+            int sides = 0;
+            for (int index = 0; index < indices.length; index += 3) {
+                List<Vector3> points = new ArrayList<>();
+                boolean vertical = true;
+                for (int corner = 0; corner < 3; corner++) {
+                    int v = indices[index + corner] * stride;
+                    vertical &= Math.abs(vertices[v + 5]) < .001f;
+                    points.add(new Vector3(vertices[v], vertices[v + 1], vertices[v + 2]));
                 }
-                assertTrue(sides > 0, "The small overlap retains its actual slab side faces");
-                assertEquals(2 * half * scale * 1.6f * GpuRoads.SLAB_RISE * scale, terminalArea, .02f,
-                      "The real terminal cap is kept once at the source road's end");
+                if (!vertical) { continue; }
+                sides++;
+                for (var point : points) {
+                    assertTrue(bounds.contains(point.x, point.y), "A neighbour's patch emits sides only in its receiving hex");
+                }
+                boolean originalEdge = false;
+                for (int edge = 0; edge < outline.size(); edge++) {
+                    var a = outline.get(edge); var b = outline.get((edge + 1) % outline.size());
+                    originalEdge |= points.stream().allMatch(p -> Line2D.ptSegDist(a.x, a.y, b.x, b.y, p.x, p.y) < .005f * scale);
+                }
+                assertTrue(originalEdge, "Slab sides keep the source outline; the hex cut creates no extra end wall");
+                if (points.stream().allMatch(p -> Math.abs(new Vector3(p).sub(origin).dot(axis) / scale - end) < .005f)) {
+                    terminalArea += new Vector3(points.get(1)).sub(points.get(0))
+                          .crs(new Vector3(points.get(2)).sub(points.get(0))).len() / 2;
+                }
             }
+            assertTrue(sides > 0, "The small overlap retains its actual slab side faces");
+            assertEquals(2 * half * scale * 1.6f * GpuRoads.SLAB_RISE * scale, terminalArea, .02f,
+                  "The real terminal cap is kept once at the source road's end");
         }
     }
 
     @Test
-    void tessellatedRoadsUseTheirSupportingControlTriangles() throws Exception {
+    void sculptedCoatsKeepTheirSupportingTrianglesAndBothUvPairs() throws Exception {
         var scene = BoardScenes.installedScene("unofficial/Drewbacca/16x17 Fire And Ice 2.board");
-        var texture = mock(Texture.class);
         int checked = 0;
         for (var at : List.of(new Coords(0, 6), new Coords(1, 6), new Coords(0, 7))) {
             var tile = scene.tile(at);
@@ -182,157 +160,32 @@ class GpuRoadSourceTest {
                     sources.put(new BoardTacticalGeometry.Triangle(new Vector3(face.a()).add(0, 0, lift),
                           new Vector3(face.b()).add(0, 0, lift), new Vector3(face.c()).add(0, 0, lift), -1), face);
                 }
-                var mask = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), GpuRoads.mask(road, patch));
-                var mesh = new MeshBuilder();
-                mesh.begin(GpuRoadMaterial.TESSELLATED_VERTICES, GL20.GL_TRIANGLES);
-                var writer = new GpuMeshWriter(mesh);
-                GpuRoadMaterial.write(() -> writer, triangles, patch, mask, surface, tile.coords(), false, 0, 1, true, null);
-                int stride = GpuRoadMaterial.TESSELLATED_VERTICES.vertexSize / Float.BYTES;
-                float[] vertices = new float[mesh.getNumVertices() * stride];
-                mesh.getVertices(vertices, 0);
-                for (int offset = 0; offset < vertices.length; offset += stride) {
-                    float[] v = Arrays.copyOfRange(vertices, offset, offset + stride);
-                    var face = sources.get(triangles.get(offset / stride / 3));
+                var mask = GpuRoads.mask(road, patch);
+                var mesh = new VulkanMeshWriter(GpuRoads.COAT_FLOATS);
+                var coat = new TerrainRoutes.RoadPatch(patch, mask, triangles, false, tile, surface);
+                float repeat = patch.textureRepeat(1);
+                GpuRoads.write(() -> mesh, coat, new GpuRoads.Normals(), new float[mesh.stride()], repeat);
+                assertEquals(triangles.size() * 3, mesh.indices.size);
+                float[] vertices = mesh.vertices.items;
+                for (int i = 0; i < mesh.indices.size; i++) {
+                    int offset = mesh.indices.items[i] * mesh.stride();
+                    var face = sources.get(triangles.get(i / 3));
                     assertTrue(face != null, "The coat must use an original supporting triangle");
-                    var point = List.of(face.a(), face.b(), face.c()).get(offset / stride % 3);
-                    var support = TerrainSculpt.sculptVertex(point, surface.relief.shade(point), Float.NaN, surface);
-                    assertEquals(point, new Vector3(v[0], v[1], v[2]), "Original control position before lift");
-                    String contact = "Support at " + support.position + " in " + at + " / " + patch.texture();
-                    assertEquals(support.normal.x, v[3], contact);
-                    assertEquals(support.normal.y, v[4], contact);
-                    assertEquals(support.normal.z, v[5], contact);
-                    // The shape payload follows the existing road mask and atlas coordinates: the ground's own inputs.
-                    int shape = stride - 5;
-                    assertEquals(support.color.toFloatBits(), v[shape]);
-                    assertEquals(support.uv.x, v[shape + 1]);
-                    assertEquals(support.uv.y, v[shape + 2]);
-                    assertEquals(patch.lift() * BoardGeometry.hexScale(), v[shape + 3], .00001f,
-                          "Clearance is applied after both patches evaluate the same surface");
-                    assertEquals(surface.fixedTessellation(point) ? 1 : 0, v[shape + 4], contact + ": fixed as its ground");
+                    var point = List.of(face.a(), face.b(), face.c()).get(i % 3);
+                    assertEquals(point.x, vertices[offset]);
+                    assertEquals(point.y, vertices[offset + 1]);
+                    assertEquals(point.z + lift, vertices[offset + 2], .00001f);
+                    assertEquals(1, new Vector3(vertices[offset + 3], vertices[offset + 4], vertices[offset + 5]).len(),
+                          .00001f, "Road normals must remain normalized across the lifted terrain");
+                    assertEquals(point.x / repeat, vertices[offset + 6]);
+                    assertEquals(-point.y / repeat, vertices[offset + 7]);
+                    assertEquals(GpuRoads.maskU(at, mask, point), vertices[offset + 8]);
+                    assertEquals(GpuRoads.maskV(at, mask, point), vertices[offset + 9]);
                     checked++;
-                }
-                float[] original = vertices.clone();
-                var relocated = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, .25f, .25f, .5f, .5f), mask.data);
-                GpuRoadMaterial.relocate(vertices, relocated, GpuRoadMaterial.TESSELLATED_VERTICES);
-                int region = GpuRoadMaterial.VERTICES.vertexSize / Float.BYTES - 4;
-                float[] placement = { relocated.offsetU, relocated.offsetV, relocated.scaleU, relocated.scaleV };
-                for (int i = 0; i < vertices.length; i++) {
-                    int field = i % stride - region;
-                    assertEquals(field >= 0 && field < 4 ? placement[field] : original[i], vertices[i],
-                          "An edited road atlas must relocate every coat without corrupting its shape inputs");
                 }
             }
         }
         assertTrue(checked > 100, "Exercise the reported road bends and their edge triangles");
-    }
-
-    /** A drawn ground corner's tessellation inputs. */
-    private record Corner(Vector3 normal, float color, float u, float v) { }
-
-    @Test
-    void tessellatedRoadsFollowTheGroundsSplitTriangles() throws Exception {
-        var texture = mock(Texture.class);
-        int pieces = 0;
-        for (String board : List.of("unofficial/Drewbacca/16x17 Fire And Ice 2.board",
-              "AGoAC Maps/16x17 Grassland 2 (Low Bridges).board")) {
-            var scene = BoardScenes.installedScene(board);
-            Map<Coords, BoardSurface> surfaces = new HashMap<>();
-            for (int x = 0; x < scene.width(); x++) {
-                for (int y = 0; y < scene.height(); y++) {
-                    surfaces.put(new Coords(x, y), new BoardSurface(scene, scene.tile(x, y), TerrainLod.FULL));
-                }
-            }
-            for (var surface : List.copyOf(surfaces.values())) {
-                var tile = surface.tile;
-                if (!BoardRoad.rendered(tile) || !surface.relief.sculpted()) { continue; }
-                var plan = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
-                      surfaces, true);
-                // The ground as drawn: the blend plan's triangles, and the other sculpted faces as their mesh writes
-                // them.
-                Map<List<Vector3>, List<Corner>> ground = new HashMap<>();
-                for (var group : plan.blended().values()) {
-                    for (var t : group) {
-                        List<Corner> corners = new ArrayList<>();
-                        for (var v : List.of(t.a().vertex(), t.b().vertex(), t.c().vertex())) {
-                            corners.add(new Corner(v.normal, v.color.toFloatBits(), v.uv.x, v.uv.y));
-                        }
-                        ground.put(List.of(t.a().vertex().position, t.b().vertex().position, t.c().vertex().position),
-                              corners);
-                    }
-                }
-                var layout = MeshBuilder.createAttributes(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
-                      | VertexAttributes.Usage.ColorPacked | VertexAttributes.Usage.TextureCoordinates);
-                var drawn = new MeshBuilder();
-                drawn.begin(layout, GL20.GL_TRIANGLES);
-                GpuTerrain.sculptedFaces(() -> drawn, surface, plan.formed(), tile.liquid().present()
-                      ? WaterField.palette(tile.liquid()) : Float.NaN, scene, surfaces);
-                int size = layout.vertexSize / Float.BYTES, normal = layout.getOffset(VertexAttributes.Usage.Normal);
-                int color = layout.getOffset(VertexAttributes.Usage.ColorPacked);
-                int uv = layout.getOffset(VertexAttributes.Usage.TextureCoordinates);
-                float[] floats = new float[drawn.getNumVertices() * size];
-                short[] indices = new short[drawn.getNumIndices()];
-                drawn.getVertices(floats, 0);
-                drawn.getIndices(indices, 0);
-                for (int i = 0; i < indices.length; i += 3) {
-                    List<Vector3> positions = new ArrayList<>();
-                    List<Corner> corners = new ArrayList<>();
-                    for (int k = 0; k < 3; k++) {
-                        int v = Short.toUnsignedInt(indices[i + k]) * size;
-                        positions.add(new Vector3(floats[v], floats[v + 1], floats[v + 2]));
-                        corners.add(new Corner(new Vector3(floats[v + normal], floats[v + normal + 1],
-                              floats[v + normal + 2]), floats[v + color], floats[v + uv], floats[v + uv + 1]));
-                    }
-                    ground.put(positions, corners);
-                }
-                // Faces the ground does not draw whole, and the pieces it draws instead.
-                Set<List<Vector3>> split = new HashSet<>(), whole = new HashSet<>();
-                Set<List<Vector3>> parts = new HashSet<>(ground.keySet());
-                for (var face : plan.formed()) {
-                    var corners = List.of(face.a(), face.b(), face.c());
-                    if (ground.containsKey(corners)) { whole.add(corners); } else { split.add(corners); }
-                }
-                plan.supports().forEach((face, vertices) -> {
-                    var corners = List.of(face.a(), face.b(), face.c());
-                    if (vertices.size() > 3) { split.add(corners); } else { whole.add(corners); }
-                });
-                parts.removeAll(whole);
-                var road = BoardRoad.of(scene, tile);
-                for (var patch : GpuRoads.patches(tile, road)) {
-                    var mask = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), GpuRoads.mask(road, patch));
-                    var mesh = new MeshBuilder();
-                    mesh.begin(GpuRoadMaterial.TESSELLATED_VERTICES, GL20.GL_TRIANGLES);
-                    var writer = new GpuMeshWriter(mesh);
-                    GpuRoadMaterial.write(() -> writer, GpuRoads.drape(tile, surface, patch), patch, mask, surface, tile.coords(), false, 0, 1,
-                          true, GpuTerrain.coatSupports(plan, surface, scene, surfaces));
-                    int stride = GpuRoadMaterial.TESSELLATED_VERTICES.vertexSize / Float.BYTES, shape = stride - 5;
-                    float[] vertices = new float[mesh.getNumVertices() * stride];
-                    mesh.getVertices(vertices, 0);
-                    for (int offset = 0; offset < vertices.length; offset += 3 * stride) {
-                        List<Vector3> positions = new ArrayList<>();
-                        for (int k = 0; k < 3; k++) {
-                            int v = offset + k * stride;
-                            positions.add(new Vector3(vertices[v], vertices[v + 1], vertices[v + 2]));
-                        }
-                        String at = board + " " + tile.coords() + " / " + patch.texture() + " " + positions;
-                        assertFalse(split.contains(positions), "A coat must not span a face its ground splits: " + at);
-                        var corners = ground.get(positions);
-                        if (corners == null) { continue; }
-                        if (parts.contains(positions)) { pieces++; }
-                        for (int k = 0; k < 3; k++) {
-                            int v = offset + k * stride;
-                            var corner = corners.get(k);
-                            var drawnNormal = new Vector3(vertices[v + 3], vertices[v + 4], vertices[v + 5]);
-                            assertEquals(corner.normal(), drawnNormal, at);
-                            assertEquals(corner.color(), vertices[v + shape], at);
-                            assertEquals(corner.u(), vertices[v + shape + 1], at);
-                            assertEquals(corner.v(), vertices[v + shape + 2], at);
-                            assertEquals(surface.fixedTessellation(positions.get(k)) ? 1 : 0, vertices[v + shape + 4], at);
-                        }
-                    }
-                }
-            }
-        }
-        assertTrue(pieces > 0, "Exercise coats over the ground's split triangles");
     }
 
     @Test

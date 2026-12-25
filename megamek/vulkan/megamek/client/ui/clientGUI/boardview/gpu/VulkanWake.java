@@ -10,11 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanCrossSection;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanDynamicImage;
@@ -26,6 +26,7 @@ final class VulkanWake implements AutoCloseable {
     private static final class Pose {
         Key key;
         int owner;
+        boolean multiHex;
         GpuUnitInstance instance;
         BoundingBox bounds;
     }
@@ -65,12 +66,15 @@ final class VulkanWake implements AutoCloseable {
     }
 
     void pose(BoardScene.Unit unit, int owner, GpuUnitInstance instance, BoundingBox bounds) {
+        // WaterField already follows the connected hull. Turrets and casemates are not separate hulls.
+        if (unit.armedBuilding()) { return; }
         if (poseCount == poses.size()) { poses.add(new Pose()); }
         var pose = poses.get(poseCount++);
         if (pose.key == null || pose.key.id != unit.id() || pose.key.part != unit.part()) {
             pose.key = new Key(unit.id(), unit.part());
         }
         pose.owner = owner;
+        pose.multiHex = unit.part() >= 0 || unit.footprint().size() > 1;
         pose.instance = instance;
         pose.bounds = bounds;
     }
@@ -101,6 +105,7 @@ final class VulkanWake implements AutoCloseable {
                 var pose = poses.get(i);
                 int slot = waders.add(scene, currents, pose.key, pose.instance, pose.bounds, elapsed);
                 if (slot >= 0) {
+                    if (pose.multiHex) { waders.multiHex |= 1 << slot; }
                     redraw |= owners[slot] != pose.owner;
                     owners[slot] = pose.owner;
                 }
@@ -130,6 +135,7 @@ final class VulkanWake implements AutoCloseable {
         if (!field.active()) { parameters[0] = 0; }
         parameters[4] = waders.count;
         parameters[5] = splashes.count();
+        parameters[6] = waders.multiHex;
         for (int i = 0; i < waders.count; i++) {
             int at = 8 + 12 * i;
             waders.cutParameters(i, wind.z, wind.x, wind.y, time, parameters, at, parameters, at + 4);

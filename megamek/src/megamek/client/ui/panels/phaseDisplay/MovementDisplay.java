@@ -79,6 +79,7 @@ import megamek.common.ToHitData;
 import megamek.common.actions.AirMekRamAttackAction;
 import megamek.common.actions.ChargeAttackAction;
 import megamek.common.actions.DfaAttackAction;
+import megamek.common.actions.MovementAttack;
 import megamek.common.actions.RamAttackAction;
 import megamek.common.battleArmor.BattleArmor;
 import megamek.common.battleArmor.ProtoMekClampMount;
@@ -179,7 +180,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
     public static int NO_UNIT_SELECTED = -1;
 
     private boolean isUnJammingRAC;
-    private boolean rollsShownOnPath;
+    private boolean nativeMovePlanner;
     private boolean isUsingChaff;
     private int mobileLinkActionEntity = Entity.NONE;
     private int originalFacing = -1;
@@ -289,6 +290,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     // buttons
     private Map<MoveCommand, MegaMekButton> buttons;
+
+    /** The command whose question the player has answered already, while its button is clicked for it. */
+    private MoveCommand confirmedCommand;
 
     // let's keep track of what we're moving, too
     // considering movement data
@@ -940,6 +944,29 @@ public class MovementDisplay extends ActionPhaseDisplay {
         return buttons.get(command);
     }
 
+    /**
+     * Clicks {@code command}'s button without the yes/no question its action asks first, as the player has confirmed
+     * it already (the battle view's More drawer asks in place). Does nothing while the button is disabled.
+     */
+    public void performConfirmed(MoveCommand command) {
+        MegaMekButton button = getBtn(command);
+        if ((button == null) || !button.isEnabled()) {
+            return;
+        }
+        confirmedCommand = command;
+        try {
+            button.doClick(0);
+        } finally {
+            confirmedCommand = null;
+        }
+    }
+
+    /** Whether {@code command} goes ahead: confirmed already ({@link #performConfirmed}), or the player says yes. */
+    private boolean confirm(MoveCommand command, String titleKey, String messageKey) {
+        return (confirmedCommand == command)
+              || clientgui.doYesNoDialog(Messages.getString(titleKey), Messages.getString(messageKey));
+    }
+
     private boolean isEnabled(MoveCommand command) {
         return getBtn(command).isEnabled();
     }
@@ -1082,6 +1109,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
         updateChaffButton();
         updateStartupButton();
         updateShutdownButton();
+        updateSelfDestructButton();
+        updateTraitorButton();
 
         updateAeroButtons();
 
@@ -2166,7 +2195,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
             currentlySelectedEntity.setPosition(anchor.coords());
             currentlySelectedEntity.setBoardId(anchor.boardId());
             currentlySelectedEntity.setFacing(anchor.facing());
-            currentlySelectedEntity.setDeployed(true);
+            markPlaced(currentlySelectedEntity);
             deployTrain(currentlySelectedEntity);
             if (savedGear == GEAR_JUMP) {
                 gear = GEAR_JUMP;
@@ -2419,7 +2448,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
             entity.setBoardId(boardId);
             entity.setFacing(facing);
             entity.setSecondaryFacing(facing);
-            entity.setDeployed(true);
+            markPlaced(entity);
             cmd = new MovePath(game, entity);
             addDeploymentToMovePath();
             settleEntryHeight(entity);
@@ -2493,7 +2522,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     /**
      * Has the selected walk-on unit, only placed on its entry hex, enter at {@code height} instead, free, when it may
-     * ({@link #entryHeights}); the GL HUD's height stepper, as deployment's {@code setPlacedHeight}.
+     * ({@link #entryHeights}); the board HUD's height stepper, as deployment's {@code setPlacedHeight}.
      *
      * @return whether it now enters at that height
      */
@@ -2609,12 +2638,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
     }
 
     /**
-     * Sets whether the board shows the planned path's piloting and control rolls on its hexes
-     * ({@link SharedUtility#getPathRolls}). While it does, Done asks about none of them; it still asks about the path's
-     * hazards that need no roll.
+     * The native planner shows rolls on the flight path and collects ground attack decisions before Done.
+     * The Swing planner still asks about rolls here and chooses ground attacks during firing.
      */
-    public void setRollsShownOnPath(boolean shown) {
-        rollsShownOnPath = shown;
+    public void setNativeMovePlanner(boolean active) {
+        nativeMovePlanner = active;
     }
 
     /**
@@ -2734,7 +2762,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
     }
 
     /**
-     * Sets how the selected walk-on unit starts while it sets up its entry; the GL HUD's setup tiles. It takes effect on
+     * Sets how the selected walk-on unit starts while it sets up its entry; the board HUD's setup tiles. It takes effect on
      * the unit at once, and the move sends it with the entry. A setup that would put two ECM suites on, or stealth
      * armor without one, is refused with a toast. EDT only.
      */
@@ -2891,8 +2919,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     private boolean checkNags() {
         // The board shows the path's rolls on its hexes, so Done asks only about the hazards that need none.
-        String check = rollsShownOnPath ? SharedUtility.doHazardCheck(cmd) : SharedUtility.doPSRCheck(cmd);
-        String thrustCheck = rollsShownOnPath ? "" : SharedUtility.doThrustCheck(cmd, clientgui.getClient());
+        String check = nativeMovePlanner ? SharedUtility.doHazardCheck(cmd) : SharedUtility.doPSRCheck(cmd);
+        String thrustCheck = nativeMovePlanner ? "" : SharedUtility.doThrustCheck(cmd, clientgui.getClient());
 
         Entity currentlySelectedEntity = currentEntity();
 
@@ -3210,12 +3238,18 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     @Override
     public synchronized void ready() {
+        ready(null);
+    }
+
+    public synchronized void ready(@Nullable MovementAttack attack) {
         Entity currentEntity = currentEntity();
         if (currentEntity == null) {
             return;
         }
 
+        boolean ramming = cmd.contains(MoveStepType.RAM);
         cmd.clipToPossible();
+        MovePath draft = cmd;
 
         if (mobileAvoidanceEntity != Entity.NONE) {
             if (cmd.isJumping() || cmd.getMpUsed() > currentEntity.getWalkMP()) {
@@ -3250,6 +3284,27 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
+        if (ramming && !confirmRam(currentEntity)) {
+            return;
+        }
+        if (currentEntity instanceof IAero aero && game.getBoard(currentEntity).isGround()
+              && (cmd.contains(MoveStepType.LAND) || cmd.contains(MoveStepType.VERTICAL_LAND))) {
+            String blocked = aero.hasRoomForLanding(cmd.contains(MoveStepType.LAND) ? HORIZONTAL : VERTICAL);
+            if (blocked != null) {
+                clientgui.addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.flight.landRefused", blocked));
+                return;
+            }
+        }
+        if (currentEntity.getNPassenger() > 0 && (cmd.contains(MoveStepType.LAUNCH)
+              || cmd.contains(MoveStepType.UNDOCK)) && !offerLaunchPassengers(currentEntity, cmd)) {
+            return;
+        }
+
+        if (attack != null && (cmd != draft || currentEntity() != currentEntity || !game.getPhase().isMovement()
+              || !clientgui.getClient().isMyTurn() || !cmd.isMoveLegal() || !attack.canDeclare(cmd))) {
+            clientgui.addToast(ToastLevel.WARNING, Messages.getString("MovementAttack.changed"), currentEntity);
+            return;
+        }
         disableButtons();
 
         if (currentEntity.isAirborne() || currentEntity.isSpaceborne()) {
@@ -3285,11 +3340,120 @@ public class MovementDisplay extends ActionPhaseDisplay {
                       board.expectMinefield(step.getPosition());
                   }
               });
+        if (attack != null || (nativeMovePlanner && currentEntity.isAirborneAeroOnGroundMap())) {
+            cmd.setMovementAttack(attack);
+        }
         clientgui.getClient().moveEntity(this.currentEntity, cmd);
         if (currentEntity.isWeaponOrderChanged()) {
             clientgui.getClient().sendEntityWeaponOrderUpdate(currentEntity);
         }
         endMyTurn();
+    }
+
+    private boolean confirmRam(Entity actor) {
+        MovePath draft = cmd;
+        MoveStep ram = draft.getLastStep();
+        if (ram == null || ram.getType() != MoveStepType.RAM || !(ram.getTarget(game) instanceof Entity target)
+              || (game.getBoard(actor).isGround() && !validGroundRam(actor, target, draft))) {
+            clientgui.addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.attack.changed"));
+            return false;
+        }
+        if (declineDishonor(actor, target)) {
+            return false;
+        }
+        return cmd == draft && currentEntity() == actor && clientgui.getClient().isMyTurn()
+              && game.getPhase().isMovement() && game.getEntity(target.getId()) == target;
+    }
+
+    private boolean validGroundRam(Entity actor, Entity target, MovePath draft) {
+        Player player = clientgui.getClient().getLocalPlayer();
+        return target.isDeployed() && target.isAirborne() && !target.isDestroyed() && !target.isHidden()
+              && target.getTransportId() == Entity.NONE && target.getBoardId() == draft.getFinalBoardId()
+              && draft.getFinalCoords().equals(target.getPosition()) && draft.getFinalAltitude() == target.getAltitude()
+              && EntityVisibilityUtils.detectedOrHasVisual(player, game, target)
+              && !EntityVisibilityUtils.onlyDetectedBySensors(player, target)
+              && !new RamAttackAction(actor.getId(), target.getTargetType(), target.getId(), target.getPosition())
+                    .toHit(game, draft.clone()).cannotSucceed();
+    }
+
+    /** Submit the HUD's reviewed attack through the normal movement checks. A cancelled nag leaves the draft intact. */
+    public void confirmMovementAttack(MovePath attack, Entity target) {
+        Entity actor = currentEntity();
+        MovePath draft = cmd;
+        if (actor == null || attack.getEntity() != actor || attack.getLastStep() == null) {
+            return;
+        }
+        MoveStepType type = attack.getLastStep().getType();
+        if ((type != MoveStepType.CHARGE && type != MoveStepType.DFA)
+              || (type == MoveStepType.CHARGE && attack.getSecondLastStep() == null)
+              || !attack.isMoveLegal() || declineDishonor(actor, target)) {
+            return;
+        }
+        if (type == MoveStepType.CHARGE) {
+            offerChargeShield(actor);
+        }
+        // A modal warning runs a nested event loop. Don't overwrite a new turn's movement on return.
+        if (cmd != draft || currentEntity() != actor || !clientgui.getClient().isMyTurn()
+              || !game.getPhase().isMovement() || game.getEntity(target.getId()) != target
+              || !attack.getFinalCoords().equals(target.getPosition())
+              || attack.getFinalBoardId() != target.getBoardId()) {
+            return;
+        }
+        cmd = attack;
+        try {
+            cmd.getLastStep().setTarget(target);
+            ready();
+        } finally {
+            if (cmd == attack) {
+                cmd = draft;
+            }
+        }
+    }
+
+    private boolean declineDishonor(Entity actor, Targetable target) {
+        String warning = needNagForDishonor() ? HonorNagHelper.warningFor(game, actor, target) : null;
+        if (warning == null) {
+            return false;
+        }
+        if (checkNagForDishonor(Messages.getString("HonorNag.title"), warning)) {
+            return true;
+        }
+        HonorNagHelper.recordDishonor(game, actor, target);
+        return false;
+    }
+
+    private void offerChargeShield(Entity actor) {
+        if (!actor.hasShield() || actor.getClubs().stream().anyMatch(club ->
+              club.getType().hasFlag(MiscTypeFlag.S_LANCE) && !club.isDestroyed()
+                    && !club.isBreached() && !club.isMissing())) {
+            return;
+        }
+        if (!clientgui.doYesNoDialog(Messages.getString("MovementDisplay.ChargeDialog.RaiseShield"),
+              Messages.getString("MovementDisplay.ChargeDialog.ShieldMessage"))) {
+            return;
+        }
+        for (MiscMounted mount : actor.getMisc()) {
+            if ((mount.getLocation() == Mek.LOC_LEFT_ARM || mount.getLocation() == Mek.LOC_RIGHT_ARM)
+                  && mount.getType().hasFlag(MiscType.F_SHIELD) && !mount.isInoperable()
+                  && actor.getInternal(mount.getLocation()) > 0) {
+                mount.setMode(MiscType.S_ACTIVE_SHIELD);
+                Enumeration<EquipmentMode> modes = mount.getType().getModes();
+                int index = 0;
+                while (modes.hasMoreElements() && !modes.nextElement().equals(MiscType.S_ACTIVE_SHIELD)) {
+                    index++;
+                }
+                clientgui.getClient().sendModeChange(actor.getId(), mount.equipmentIndex(), index);
+                break;
+            }
+        }
+    }
+
+    /** Piloting roll to remain standing after a successful Death From Above. */
+    public static PilotingRollData dfaLandingRoll(Entity actor) {
+        PilotingRollData roll = actor.getBasePilotingRoll(EntityMovementType.MOVE_JUMP);
+        roll.addModifier(Game.rulesManager.getRulesPSR().getSuccessfulDFAModifier(),
+              Messages.getString("MovementDisplay.DFADialog.dfaModifier"));
+        return roll;
     }
 
     /**
@@ -3768,19 +3932,6 @@ public class MovementDisplay extends ActionPhaseDisplay {
                                                                   cmd.getHexesMoved(),
                                                                   targetAero.getCurrentVelocity());
 
-                    // Warn if this ram would dishonor the player in the eyes of a Forced Withdrawal bot.
-                    String ramDishonorWarning = needNagForDishonor()
-                          ? HonorNagHelper.warningFor(game, currentlySelectedEntity, target) : null;
-                    if (ramDishonorWarning != null) {
-                        if (checkNagForDishonor(Messages.getString("HonorNag.title"), ramDishonorWarning)) {
-                            clear();
-                            return;
-                        }
-                        // Player accepted; remember it so the rest of this turn isn't re-warned.
-                        HonorNagHelper.recordDishonor(game, currentlySelectedEntity, target);
-                    }
-
-                    // Ask the player if they want to charge.
                     if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.RamDialog.title",
                                                                    target.getDisplayName()),
                                                 Messages.getString("MovementDisplay.RamDialog.message",
@@ -3880,16 +4031,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
                         title = "MovementDisplay.AirMekRamDialog.title";
                         msg = "MovementDisplay.AirMekRamDialog.message";
                     }
-                    // Warn if this charge would dishonor the player in the eyes of a Forced Withdrawal bot.
-                    String chargeDishonorWarning = needNagForDishonor()
-                          ? HonorNagHelper.warningFor(game, currentlySelectedEntity, target) : null;
-                    if (chargeDishonorWarning != null) {
-                        if (checkNagForDishonor(Messages.getString("HonorNag.title"), chargeDishonorWarning)) {
-                            clear();
-                            return;
-                        }
-                        // Player accepted; remember it so the rest of this turn isn't re-warned.
-                        HonorNagHelper.recordDishonor(game, currentlySelectedEntity, target);
+                    if (declineDishonor(currentlySelectedEntity, target)) {
+                        clear();
+                        return;
                     }
 
                     // Ask the player if they want to charge.
@@ -3903,49 +4047,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
                                                                    toAttacker))) {
                         // if they answer yes, charge the target.
                         cmd.getLastStep().setTarget(target);
-                        if (currentlySelectedEntity.hasShield()) {
-                            boolean hasLance = false;
-                            for (MiscMounted getClub : currentlySelectedEntity.getClubs()) {
-                                if (getClub.getType().hasFlag(MiscTypeFlag.S_LANCE)
-                                    && !getClub.isDestroyed()
-                                    && !getClub.isBreached()
-                                    && !getClub.isMissing()) {
-                                    hasLance = true;
-                                }
-                            }
-                            // No shield up when a lance is present
-                            if (!hasLance) {
-                                // Do we want to raise the shield?
-                                if (clientgui.doYesNoDialog(Messages.getString(
-                                                                    "MovementDisplay.ChargeDialog.RaiseShield"),
-                                                            Messages.getString(
-                                                                    "MovementDisplay.ChargeDialog.ShieldMessage"))) {
-                                    for (MiscMounted m : currentlySelectedEntity.getMisc()) {
-                                        MiscType type = m.getType();
-                                        if (((m.getLocation() == Mek.LOC_LEFT_ARM) || (m.getLocation()
-                                                                                       == Mek.LOC_RIGHT_ARM))
-                                            && type.hasFlag(MiscType.F_SHIELD)
-                                            && !m.isInoperable()
-                                            && (currentlySelectedEntity.getInternal(m.getLocation()) > 0)) {
-                                            // Only one shield needs to be raised
-                                            m.setMode(MiscType.S_ACTIVE_SHIELD);
-                                            Enumeration<EquipmentMode> shieldModes = m.getType().getModes();
-                                            int nMode = 0;
-                                            while (shieldModes.hasMoreElements()) {
-                                                EquipmentMode shieldMode = shieldModes.nextElement();
-                                                if (shieldMode.equals(MiscType.S_ACTIVE_SHIELD)) {
-                                                    break;
-                                                }
-                                                nMode++;
-                                            }
-                                            clientgui.getClient().sendModeChange(currentlySelectedEntity.getId(),
-                                                                                 m.equipmentIndex(), nMode);
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        offerChargeShield(currentlySelectedEntity);
                         ready();
                     } else {
                         // else clear movement
@@ -3987,25 +4089,10 @@ public class MovementDisplay extends ActionPhaseDisplay {
                 if (toHit != null && toHit.getValue() != TargetRoll.IMPOSSIBLE) {
                     // if yes, ask them if they want to DFA
                     if (currentlySelectedEntity != null) {
-                        // Calculate piloting roll to stay standing after DFA
-                        PilotingRollData pilotRoll = currentlySelectedEntity.getBasePilotingRoll(
-                                EntityMovementType.MOVE_JUMP);
-                        pilotRoll.addModifier(Game.rulesManager.getRulesPSR().getSuccessfulDFAModifier(),
-                                              Messages.getString(
-                                                      "MovementDisplay"
-                                                      + ".DFADialog"
-                                                      + ".dfaModifier"));
-
-                        // Warn if this DFA would dishonor the player in the eyes of a Forced Withdrawal bot.
-                        String dfaDishonorWarning = needNagForDishonor()
-                              ? HonorNagHelper.warningFor(game, currentlySelectedEntity, target) : null;
-                        if (dfaDishonorWarning != null) {
-                            if (checkNagForDishonor(Messages.getString("HonorNag.title"), dfaDishonorWarning)) {
-                                clear();
-                                return;
-                            }
-                            // Player accepted; remember it so the rest of this turn isn't re-warned.
-                            HonorNagHelper.recordDishonor(game, currentlySelectedEntity, target);
+                        PilotingRollData pilotRoll = dfaLandingRoll(currentlySelectedEntity);
+                        if (declineDishonor(currentlySelectedEntity, target)) {
+                            clear();
+                            return;
                         }
 
                         if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.DFADialog.title",
@@ -4587,7 +4674,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
 
     private void updateRollButton() {
         final Entity currentEntity = currentEntity();
-        if ((currentEntity == null) || !currentEntity.isAero()) {
+        if (currentEntity == null) {
+            return;
+        }
+        if (!currentEntity.isAero()) {
+            setRollEnabled(false);
             return;
         }
 
@@ -4614,16 +4705,15 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (currentEntity.isAero()) {
-            if (!((IAero) currentEntity).isVSTOL()) {
-                return;
-            }
-            if (game.getBoard(currentEntity).isSpace()) {
+            if (!((IAero) currentEntity).isVSTOL() || game.getBoard(currentEntity).isSpace()) {
+                setHoverEnabled(false);
                 return;
             }
         } else if (!(currentEntity instanceof ProtoMek) &&
                    !(currentEntity instanceof LandAirMek && (currentEntity.getConversionMode()
                                                              == LandAirMek.CONV_MODE_AIR_MEK)) &&
                    (currentEntity.getAltitude() <= 3)) {
+            setHoverEnabled(false);
             return;
         }
 
@@ -4637,6 +4727,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (!currentEntity.isAero()) {
+            setThrustEnabled(false);
             return;
         }
 
@@ -4663,10 +4754,13 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        // Large craft only use aero speed controls when not landed on the ground map.
-        if (currentEntity.isDropShip() && currentEntity.isAeroLandedOnGroundMap()) {
+        // Both immediate and next-turn velocity changes spend one point of this turn's thrust.
+        if ((currentEntity.isDropShip() && currentEntity.isAeroLandedOnGroundMap())
+              || cmd.getMpUsed() >= currentEntity.getRunMPWithoutMASC()) {
             setAccEnabled(false);
             setDecEnabled(false);
+            setAccNEnabled(false);
+            setDecNEnabled(false);
             return;
         }
 
@@ -4941,11 +5035,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_EVADE)) {
-            return;
-        }
-
-        if (!((currentEntity instanceof Mek) || (currentEntity instanceof Tank))) {
+        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_EVADE)
+              || !((currentEntity instanceof Mek) || (currentEntity instanceof Tank))) {
+            setEvadeEnabled(false);
             return;
         }
 
@@ -4960,19 +5052,12 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (!game
-                .getOptions()
-                .booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_VEHICLE_ADVANCED_MANEUVERS)) {
-            return;
-        }
-
-        if (!(currentEntity instanceof Tank || currentEntity instanceof QuadVee)) {
-            return;
-        }
-
-        if (currentEntity.getMovementMode() != EntityMovementMode.WHEELED &&
-            currentEntity.getMovementMode() != EntityMovementMode.HOVER &&
-            currentEntity.getMovementMode() != EntityMovementMode.VTOL) {
+        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_VEHICLE_ADVANCED_MANEUVERS)
+              || !(currentEntity instanceof Tank || currentEntity instanceof QuadVee)
+              || (currentEntity.getMovementMode() != EntityMovementMode.WHEELED
+                    && currentEntity.getMovementMode() != EntityMovementMode.HOVER
+                    && currentEntity.getMovementMode() != EntityMovementMode.VTOL)) {
+            setBootleggerEnabled(false);
             return;
         }
 
@@ -4987,6 +5072,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (currentEntity instanceof Infantry) {
+            setShutdownEnabled(false);
             return;
         }
 
@@ -5001,6 +5087,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
 
         if (currentEntity instanceof Infantry) {
+            setStartupEnabled(false);
             return;
         }
 
@@ -5014,13 +5101,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (!game
-                .getOptions()
-                .booleanOption(OptionsConstants.ADVANCED_TAC_OPS_SELF_DESTRUCT)) {
-            return;
-        }
-
-        if (currentEntity instanceof Infantry) {
+        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_TAC_OPS_SELF_DESTRUCT)
+              || (currentEntity instanceof Infantry)) {
+            setSelfDestructEnabled(false);
             return;
         }
 
@@ -5557,37 +5640,18 @@ public class MovementDisplay extends ActionPhaseDisplay {
             return;
         }
 
-        if (game.getBoard(currentEntity).isSpace()) {
-            return;
-        }
-
-        if (!currentEntity.isAirborne()) {
-            return;
-        }
-
-        if (!currentEntity.isAero()) {
-            return;
-        }
-
-        IAero a = (IAero) currentEntity;
-
-        if (a.isSpheroid()) {
-            return;
-        }
-
-        if (a.didFailManeuver()) {
+        if (game.getBoard(currentEntity).isSpace() || !currentEntity.isAirborne() || !currentEntity.isAero()
+              || ((IAero) currentEntity).isSpheroid()) {
             setManeuverEnabled(false);
+            return;
         }
 
         setManeuverEnabled((cmd == null) || !cmd.contains(MoveStepType.MANEUVER));
     }
 
     private void updateStrafeButton() {
-        if (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_VTOL_STRAFING)) {
-            return;
-        }
-
-        setStrafeEnabled(currentEntity() instanceof VTOL);
+        setStrafeEnabled(game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_VTOL_STRAFING)
+              && (currentEntity() instanceof VTOL));
     }
 
     private void updateBombButton() {
@@ -7002,11 +7066,6 @@ public class MovementDisplay extends ActionPhaseDisplay {
                 int[] unitsLaunched = choiceDialog.getChoices();
                 for (int element : unitsLaunched) {
                     bayChoices.add(currentFighters.get(element).getId());
-                    // Prompt the player to load passengers aboard small craft
-                    Entity en = game.getEntity(currentFighters.get(element).getId());
-                    if (en instanceof SmallCraft) {
-                        loadPassengerAtLaunch((SmallCraft) en);
-                    }
                 }
                 choices.put(i, bayChoices);
                 // now remove them (must be a better way?)
@@ -7088,12 +7147,6 @@ public class MovementDisplay extends ActionPhaseDisplay {
                         int[] unitsLaunched = choiceDialog.getChoices();
                         for (int element : unitsLaunched) {
                             collarChoices.add(currentDropships.get(element).getId());
-                            // Prompt the player to load passengers aboard the launching ship(s)
-                            Entity en = game
-                                    .getEntity(currentDropships.get(element).getId());
-                            if (en instanceof SmallCraft) {
-                                loadPassengerAtLaunch((SmallCraft) en);
-                            }
                         }
                         choices.put(i, collarChoices);
                         // now remove them (must be a better way?)
@@ -7110,38 +7163,59 @@ public class MovementDisplay extends ActionPhaseDisplay {
         return choices;
     }
 
-    /**
-     * Worker function that consolidates code for loading DropShips / Small Craft with passengers
-     *
-     * @param craft The launching entity, which has already been tested to see if it's a small craft
-     */
-    private void loadPassengerAtLaunch(SmallCraft craft) {
-        final Entity currentEntity = currentEntity();
-        if (currentEntity == null) {
-            LOGGER.error("Cannot load passenger at launch for a null current entity.");
-            return;
-        }
-
-        int space = getSpace(craft, currentEntity);
-        if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.FillSmallCraftPassengerDialog.Title"),
-              Messages.getString("MovementDisplay.FillSmallCraftPassengerDialog.message",
-                    craft.getShortName(),
-                    space,
-                    currentEntity.getShortName() + "'",
-                    currentEntity.getNPassenger()))) {
-            // Move the passengers
-            currentEntity.setNPassenger(currentEntity.getNPassenger() - space);
-            if (currentEntity instanceof Aero) {
-                ((Aero) currentEntity).addEscapeCraft(craft.getExternalIdAsString());
+    /** Both movement UIs may undo a launch. Transfer passengers only after the final movement warnings. */
+    private boolean offerLaunchPassengers(Entity carrier, MovePath draft) {
+        List<Integer> launching = draft.getStepVector().stream()
+              .filter(step -> step.getType() == MoveStepType.LAUNCH || step.getType() == MoveStepType.UNDOCK)
+              .flatMap(step -> step.getLaunched().values().stream()).flatMap(Vector::stream).distinct().toList();
+        Map<SmallCraft, Integer> transfers = new LinkedHashMap<>();
+        int aboard = carrier.getNPassenger();
+        int remaining = aboard;
+        for (int id : launching) {
+            if (remaining == 0 || !(game.getEntity(id) instanceof SmallCraft craft)) {
+                continue;
             }
-            clientgui.getClient().sendUpdateEntity(currentEntity);
-            craft.addPassengers(currentEntity.getExternalIdAsString(), space);
-            clientgui.getClient().sendUpdateEntity(craft);
+            int space = getSpace(craft, remaining);
+            if (space <= 0) {
+                continue;
+            }
+            boolean load = clientgui.doYesNoDialog(
+                  Messages.getString("MovementDisplay.FillSmallCraftPassengerDialog.Title"),
+                  Messages.getString("MovementDisplay.FillSmallCraftPassengerDialog.message", craft.getShortName(),
+                        space, carrier.getShortName(), remaining));
+            if (cmd != draft || currentEntity() != carrier || !clientgui.getClient().isMyTurn()
+                  || !game.getPhase().isMovement() || carrier.getNPassenger() != aboard) {
+                return false;
+            }
+            if (load) {
+                transfers.put(craft, space);
+                remaining -= space;
+            }
         }
+        // A prompt runs a nested event loop. Recheck the entire load before sending the first update.
+        for (var transfer : transfers.entrySet()) {
+            SmallCraft craft = transfer.getKey();
+            if (game.getEntity(craft.getId()) != craft || craft.getTransportId() != carrier.getId()
+                  || !carrier.getLoadedUnits().contains(craft) || getSpace(craft, aboard) < transfer.getValue()) {
+                clientgui.addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.flight.launch.changed"));
+                return false;
+            }
+        }
+        if (!transfers.isEmpty()) {
+            carrier.setNPassenger(remaining);
+            transfers.forEach((craft, count) -> {
+                if (carrier instanceof Aero aero) {
+                    aero.addEscapeCraft(craft.getExternalIdAsString());
+                }
+                craft.addPassengers(carrier.getExternalIdAsString(), count);
+            });
+            clientgui.getClient().sendUpdateEntity(carrier);
+            transfers.keySet().forEach(clientgui.getClient()::sendUpdateEntity);
+        }
+        return true;
     }
 
-    private static int getSpace(SmallCraft craft,
-                                Entity currentEntity) {
+    private static int getSpace(SmallCraft craft, int remaining) {
         int space = 0;
         for (Bay b : craft.getTransportBays()) {
             if ((b instanceof CargoBay) || (b instanceof InfantryBay) || (b instanceof BattleArmorBay)) {
@@ -7153,8 +7227,7 @@ public class MovementDisplay extends ActionPhaseDisplay {
         // Passengers don't 'load' into bays to consume space, so update what's available for anyone already aboard
         space -= (int) Math.round((craft.getTotalOtherCrew() + craft.getTotalPassengers()) * 0.1);
         // Make sure the text displays either the carrying capacity or the number of passengers left aboard
-        space = Math.min(space, currentEntity.getNPassenger());
-        return space;
+        return Math.min(space, remaining);
     }
 
     /**
@@ -7903,7 +7976,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
             movePath = new MovePath(game, entity);
             // If we are using WoD, clone the deployment step and possible jump steps.
             if (cmd.contains(MoveStepType.DEPLOY)) {
-                if (cmd.getStep(0).getType() == MoveStepType.START_JUMP) {
+                if (game.useVectorMove() && entity.isAero()) {
+                    // addStep recompiles its argument. Don't overwrite the draft's entry vectors during the search.
+                    movePath.previewDeploymentVectors();
+                    movePath.addStep(MoveStepType.DEPLOY);
+                } else if (cmd.getStep(0).getType() == MoveStepType.START_JUMP) {
                     movePath.addStep(cmd.getStep(0));
                     if (jumpSubGear == GEAR_SUB_MEK_BOOSTERS) {
                         movePath.addStep(cmd.getStep(1));
@@ -7989,8 +8066,11 @@ public class MovementDisplay extends ActionPhaseDisplay {
         // Increment the entity's delta-v then compute the movement envelope. LAM and Aerospace both implement this
         // interface
         IAero ae = (IAero) entity;
-        int currentVelocity = ae.getCurrentVelocity();
-        ae.setCurrentVelocity(cmd.getFinalVelocity());
+        // In vector movement getCurrentVelocity() sums the vectors, still empty before first entry.
+        int currentVelocity = ae.getCurrentVelocityActual();
+        if (!game.useVectorMove()) {
+            ae.setCurrentVelocity(cmd.getFinalVelocity());
+        }
 
         // Refresh the new velocity envelope on the map.
         try {
@@ -8379,9 +8459,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                     updateDonePanel();
                 }
             }
-        } else if (actionCmd.equals(MoveCommand.MOVE_FLEE.getCmd()) &&
-                   clientgui.doYesNoDialog(Messages.getString("MovementDisplay.EscapeDialog.title"),
-                                           Messages.getString("MovementDisplay.EscapeDialog.message"))) {
+        } else if (actionCmd.equals(MoveCommand.MOVE_FLEE.getCmd()) && confirm(MoveCommand.MOVE_FLEE,
+              "MovementDisplay.EscapeDialog.title", "MovementDisplay.EscapeDialog.message")) {
             addStepToMovePath(MoveStepType.FLEE);
             ready();
             clear();
@@ -8389,15 +8468,15 @@ public class MovementDisplay extends ActionPhaseDisplay {
             handleFlyOffOrClimbOut();
         } else if (actionCmd.equals(MoveCommand.MOVE_EJECT.getCmd())) {
             if (entity instanceof Tank) {
-                if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.AbandonDialog.title"),
-                                            Messages.getString("MovementDisplay.AbandonDialog.message"))) {
+                if (confirm(MoveCommand.MOVE_EJECT, "MovementDisplay.AbandonDialog.title",
+                      "MovementDisplay.AbandonDialog.message")) {
                     clear();
                     addStepToMovePath(MoveStepType.EJECT);
                     ready();
                 }
             } else if (entity.isLargeCraft()) {
-                if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.AbandonDialog.title"),
-                                            Messages.getString("MovementDisplay.AbandonDialog.message"))) {
+                if (confirm(MoveCommand.MOVE_EJECT, "MovementDisplay.AbandonDialog.title",
+                      "MovementDisplay.AbandonDialog.message")) {
                     clear();
                     // If we're abandoning while grounded, find a legal position to put an
                     // EjectedCrew unit
@@ -8409,8 +8488,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                     }
                     ready();
                 }
-            } else if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.AbandonDialog1.title"),
-                                               Messages.getString("MovementDisplay.AbandonDialog1.message"))) {
+            } else if (confirm(MoveCommand.MOVE_EJECT, "MovementDisplay.AbandonDialog1.title",
+                  "MovementDisplay.AbandonDialog1.message")) {
                 clear();
                 addStepToMovePath(MoveStepType.EJECT);
                 ready();
@@ -8418,9 +8497,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
         } else if (actionCmd.equals(MoveCommand.MOVE_ABANDON.getCmd())) {
             // Mek abandonment (two-phase per TacOps:AR p.165)
             if ((entity instanceof Mek mek) && mek.canAbandon()) {
-                if (clientgui.doYesNoDialog(
-                        Messages.getString("MovementDisplay.MekAbandonDialog.title"),
-                        Messages.getString("MovementDisplay.MekAbandonDialog.message"))) {
+                if (confirm(MoveCommand.MOVE_ABANDON, "MovementDisplay.MekAbandonDialog.title",
+                      "MovementDisplay.MekAbandonDialog.message")) {
                     clear();
                     addStepToMovePath(MoveStepType.ABANDON);
                     ready();
@@ -8757,15 +8835,27 @@ public class MovementDisplay extends ActionPhaseDisplay {
             cmd.compile(game, entity, false);
             updateMove();
         } else if (actionCmd.equals(MoveCommand.MOVE_ACCELERATION.getCmd())) {
+            if (!isEnabled(MoveCommand.MOVE_ACCELERATION)) {
+                return;
+            }
             removeIllegalSteps();
             addStepToMovePath(MoveStepType.ACCELERATION);
         } else if (actionCmd.equals(MoveCommand.MOVE_DECELERATION.getCmd())) {
+            if (!isEnabled(MoveCommand.MOVE_DECELERATION)) {
+                return;
+            }
             removeIllegalSteps();
             addStepToMovePath(MoveStepType.DECELERATION);
         } else if (actionCmd.equals(MoveCommand.MOVE_ACC.getCmd())) {
+            if (!isEnabled(MoveCommand.MOVE_ACC)) {
+                return;
+            }
             addStepToMovePath(MoveStepType.ACC);
             computeMovementEnvelope(entity);
         } else if (actionCmd.equals(MoveCommand.MOVE_DEC.getCmd())) {
+            if (!isEnabled(MoveCommand.MOVE_DEC)) {
+                return;
+            }
             addStepToMovePath(MoveStepType.DEC);
             computeMovementEnvelope(entity);
         } else if (actionCmd.equals(MoveCommand.MOVE_EVADE.getCmd())) {
@@ -8773,8 +8863,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
         } else if (actionCmd.equals(MoveCommand.MOVE_BOOTLEGGER.getCmd())) {
             addStepToMovePath(MoveStepType.BOOTLEGGER);
         } else if (actionCmd.equals(MoveCommand.MOVE_SHUTDOWN.getCmd())) {
-            if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.ShutdownDialog.title"),
-                                        Messages.getString("MovementDisplay.ShutdownDialog.message"))) {
+            if (confirm(MoveCommand.MOVE_SHUTDOWN, "MovementDisplay.ShutdownDialog.title",
+                  "MovementDisplay.ShutdownDialog.message")) {
                 addStepToMovePath(MoveStepType.SHUTDOWN);
                 ready();
             }
@@ -8782,13 +8872,12 @@ public class MovementDisplay extends ActionPhaseDisplay {
             // Check if unit has pending abandonment - warn that startup will cancel it
             boolean proceedWithStartup;
             if (entity.isPendingAbandon()) {
-                proceedWithStartup = clientgui.doYesNoDialog(
-                        Messages.getString("MovementDisplay.StartupCancelAbandonDialog.title"),
-                        Messages.getString("MovementDisplay.StartupCancelAbandonDialog.message"));
+                proceedWithStartup = confirm(MoveCommand.MOVE_STARTUP,
+                      "MovementDisplay.StartupCancelAbandonDialog.title",
+                      "MovementDisplay.StartupCancelAbandonDialog.message");
             } else {
-                proceedWithStartup = clientgui.doYesNoDialog(
-                        Messages.getString("MovementDisplay.StartupDialog.title"),
-                        Messages.getString("MovementDisplay.StartupDialog.message"));
+                proceedWithStartup = confirm(MoveCommand.MOVE_STARTUP, "MovementDisplay.StartupDialog.title",
+                      "MovementDisplay.StartupDialog.message");
             }
             if (proceedWithStartup) {
                 clear();
@@ -8796,8 +8885,8 @@ public class MovementDisplay extends ActionPhaseDisplay {
                 ready();
             }
         } else if (actionCmd.equals(MoveCommand.MOVE_SELF_DESTRUCT.getCmd())) {
-            if (clientgui.doYesNoDialog(Messages.getString("MovementDisplay.SelfDestructDialog.title"),
-                                        Messages.getString("MovementDisplay.SelfDestructDialog.message"))) {
+            if (confirm(MoveCommand.MOVE_SELF_DESTRUCT, "MovementDisplay.SelfDestructDialog.title",
+                  "MovementDisplay.SelfDestructDialog.message")) {
                 addStepToMovePath(MoveStepType.SELF_DESTRUCT);
                 ready();
             }
@@ -10575,6 +10664,13 @@ public class MovementDisplay extends ActionPhaseDisplay {
         clientgui.showSensorRanges(entity);
     }
 
+    private static void markPlaced(Entity entity) {
+        // A local placement isn't a completed deployment. Re-facing must still use the original entry velocity.
+        boolean first = entity.wasNeverDeployed();
+        entity.setDeployed(true);
+        entity.setNeverDeployed(first);
+    }
+
     private boolean pathZeroOrDeploy() {
         return (cmd.length() == 0) || isDeploymentOnly(cmd);
     }
@@ -10588,6 +10684,9 @@ public class MovementDisplay extends ActionPhaseDisplay {
     private void addDeploymentToMovePath() {
         if ((gear == GEAR_JUMP) || (gear == GEAR_DFA)) {
             initializeJumpMovePath();
+        }
+        if (game.useVectorMove() && cmd.getEntity().isAero()) {
+            cmd.previewDeploymentVectors();
         }
         addStepToMovePath(MoveStepType.DEPLOY);
     }

@@ -35,11 +35,18 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
             }
             int pixels = view.target().width() * view.target().height();
             compare(mapped, flat, pixels, 0, "normal maps", covered -> Math.max(1, covered / 1000));
-            if (!mapped.equals(check.frame(true))) {
-                throw new AssertionError("Normal maps did not reproduce the original frame after toggling");
+            boolean kozice = name.endsWith("Kozice Valley (CDS).board");
+            // A missing helper normal at a cliff or molten bank can move a highlight between identical frames.
+            boolean molten = board.scene().tiles().stream().anyMatch(tile -> tile.liquid().molten());
+            for (int frame = 0; frame < (kozice || molten ? 12 : 1); frame++) {
+                var replay = check.frame(true);
+                int mismatch = mapped.mismatch(replay);
+                if (mismatch >= 0) {
+                    throw new AssertionError("Normal map replay " + frame + " changed "
+                          + VulkanBoardPreview.difference(view.target(), mapped, replay, mismatch));
+                }
             }
             // A dry, matte board may have no narrow highlight at this scale. Kozice has sunlit wet banks.
-            boolean kozice = name.endsWith("Kozice Valley (CDS).board");
             for (boolean simple : new boolean[] { true, false }) {
                 var edges = switches.with(BoardSwitch.CONTACT_SHADOWS, !simple);
                 board.switches(edges);

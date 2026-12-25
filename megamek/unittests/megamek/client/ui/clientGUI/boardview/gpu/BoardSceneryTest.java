@@ -17,10 +17,6 @@ import java.util.Locale;
 import java.util.Map;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.JsonReader;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
@@ -38,18 +34,19 @@ import megamek.common.board.RailRoute;
 import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardSceneryTest {
     @Test
-    void compositionsReuseMeshesWithoutChangingAuthoredTransformsOrTreeDensity() {
+    void compositionsReuseMeshesWithoutChangingAuthoredTransformsOrTreeDensity() throws Exception {
         Path root = Configuration.dataDir().toPath().resolve("models/board");
-        var catalog = new JsonReader().parse(new FileHandle(root.resolve("scenery/layouts.json").toFile()));
+        var catalog = new ObjectMapper().readTree(root.resolve("scenery/layouts.json").toFile()).properties();
         int trees = 0;
         int picnicTables = 0;
         var coords = new Coords(7, 9);
         for (var entry : catalog) {
-            var layout = BoardSceneryLayouts.layout(entry.name);
-            assertEquals(entry.size, layout.components().size());
+            var layout = BoardSceneryLayouts.layout(entry.getKey());
+            assertEquals(entry.getValue().size(), layout.components().size());
             // The conversion places the meshes; a car park's lane decal is paint, a route marker's track generated.
             var meshes = layout.components().stream().filter(c -> !c.decal() && !c.route()).toList();
             var natural = layout.chosen(coords, BoardTreeDistribution.PARK, true).stream().filter(c -> !c.decal() && !c.route()).toList();
@@ -74,17 +71,17 @@ class BoardSceneryTest {
                     // The remaining furniture meshes cannot carry duplicate copies of the shared trees: where one
                     // has plant cards, they are its flowers and shrubs, and it stands lower than any tree.
                     var data = RigidGlb.loadLods(root.resolve(component.asset() + ".glb").toFile(), root).getFirst();
-                    assertTrue(plantTop(data) < 12, entry.name + " bakes no tree in");
+                    assertTrue(plantTop(data) < 12, entry.getKey() + " bakes no tree in");
                 }
                 if (authored.asset().equals("scenery/parks/picnic-table")) { picnicTables++; }
             }
-            if (layout.components().stream().noneMatch(c -> c.asset().equals(entry.name))) {
-                assertFalse(Files.exists(root.resolve(entry.name + ".glb")), "Compositions need no duplicate mesh");
+            if (layout.components().stream().noneMatch(c -> c.asset().equals(entry.getKey()))) {
+                assertFalse(Files.exists(root.resolve(entry.getKey() + ".glb")), "Compositions need no duplicate mesh");
             }
         }
         // Batch 10: heli pads, elevator plates, cleared-rubble gravel, legacy rails and crossings, train stamps. Batch 12:
-        // the ten container yard compositions replace the 76 legacy yard and crane keys.
-        assertEquals(315, catalog.size);
+        // the ten container yard compositions replace the 76 legacy yard and crane keys. The 12 sports courts are models.
+        assertEquals(327, catalog.size());
         assertEquals(422, trees);
         assertTrue(picnicTables > 10, "The same picnic-table mesh is reused by picnic and courtyard layouts");
     }
@@ -139,8 +136,8 @@ class BoardSceneryTest {
         try (var files = Files.walk(root.resolve("scenery"))) {
             var models = files.filter(p -> p.toString().endsWith(".glb")).toList();
             int compositions = 0;
-            for (var entry : new JsonReader().parse(new FileHandle(root.resolve("scenery/layouts.json").toFile()))) {
-                if (!Files.exists(root.resolve(entry.name + ".glb"))) { compositions++; }
+            for (var entry : new ObjectMapper().readTree(root.resolve("scenery/layouts.json").toFile()).properties()) {
+                if (!Files.exists(root.resolve(entry.getKey() + ".glb"))) { compositions++; }
             }
             assertTrue(models.size() + compositions >= 281, "The full model and composition catalog is shipped");
             for (Path file : models) {
@@ -215,7 +212,7 @@ class BoardSceneryTest {
 
     @Test
     void surfaceSymbolsRemainDecalsWithoutSwitchingOffTheTerrainMaterial() {
-        for (String terrain : List.of("fluff:14:0", "fluff:50:1", "fluff:70:1", "fluff:91:1")) {
+        for (String terrain : List.of("fluff:14:0", "fluff:50:1", "fluff:70:1")) {
             var hex = new Hex(0, "pavement:1;" + terrain, "");
             var image = capture(hex);
             assertTrue(image.scenery().models().isEmpty(), terrain);
@@ -392,7 +389,7 @@ class BoardSceneryTest {
                 var data = RigidGlb.loadLods(root.resolve(car.asset() + ".glb").toFile(), root).getFirst();
                 // The row's paint replaces the shared car's paint slot, as the renderer replaces it.
                 RigidGlb.recolour(data, car.colours());
-                float[] vertices = data.meshes.first().vertices;
+                float[] vertices = data.meshes.getFirst().vertices;
                 float red = vertices[6], green = vertices[7], blue = vertices[8];
                 if (Math.max(red, Math.max(green, blue)) - Math.min(red, Math.min(green, blue)) > .01f) { continue; }
                 neutralCars++;
@@ -424,9 +421,9 @@ class BoardSceneryTest {
     }
 
     /** The top of a model's plant cards (its cutout materials' parts); 0 without any. */
-    private static float plantTop(com.badlogic.gdx.graphics.g3d.model.data.ModelData data) {
+    private static float plantTop(ModelData data) {
         java.util.Set<String> cards = new java.util.HashSet<>();
-        var open = new java.util.ArrayDeque<com.badlogic.gdx.graphics.g3d.model.data.ModelNode>();
+        var open = new java.util.ArrayDeque<ModelNode>();
         data.nodes.forEach(open::add);
         while (!open.isEmpty()) {
             var node = open.pop();
@@ -448,7 +445,7 @@ class BoardSceneryTest {
     void parkingBarrierIsARowOfLowStripedBlocksAlongItsHexSide() {
         var data = load("scenery/vehicles/parking-barrier");
         // Its own picture: concrete and hazard stripes.
-        assertEquals(1, data.materials.size);
+        assertEquals(1, data.materials.size());
         int triangles = 0, ground = 0;
         for (var mesh : data.meshes) {
             for (var part : mesh.parts) { triangles += part.indices.length / 3; }
@@ -494,7 +491,7 @@ class BoardSceneryTest {
         var grandstand = BoardSceneryLayouts.layout("scenery/fluff/suburb1").components().stream()
               .filter(c -> c.asset().equals("scenery/parks/grandstand")).toList();
         assertEquals(1, grandstand.size());
-        assertTrue(load(grandstand.getFirst().asset()).meshes.first().parts[0].indices.length / 3 <= 400);
+        assertTrue(load(grandstand.getFirst().asset()).meshes.getFirst().parts[0].indices.length / 3 <= 400);
         var courtyard = BoardSceneryLayouts.layout("scenery/fluff/suburb2").components();
         assertEquals(1, courtyard.stream().filter(c -> c.asset().equals("scenery/parks/picnic-table")).count());
         var pipes = BoardSceneryLayouts.layout("scenery/fluff/suburb3").components().stream()

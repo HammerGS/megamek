@@ -20,7 +20,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * The suite's design tokens, read from {@code design-tokens.json}: the one source of truth that the Swing and libGDX
+ * The suite's design tokens, read from {@code design-tokens.json}: the one source of truth that the Swing and Vulkan
  * themes are built from. Read-only; colors are packed 0xAARRGGBB. No AWT, so the native toolkit can use it too.
  *
  * <p>An app of the suite extends them with its own roles through an overlay ({@link #addOverlay}) rather than a copy of
@@ -367,7 +367,7 @@ public final class DesignTokens {
 
     /**
      * Sets the user's color vision palette. Themes built from {@link #shipped()} keep their colors until they are built
-     * again: Swing by setting the look and feel again, libGDX by {@code UiTheme.refreshTokens()}.
+     * again: Swing by setting the look and feel again, Vulkan by {@code UiTheme.refreshTokens()}.
      */
     public static void setPalette(Palette palette) {
         activePalette = palette;

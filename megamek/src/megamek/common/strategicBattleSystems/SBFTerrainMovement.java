@@ -131,7 +131,7 @@ record SBFTerrainMovement(SBFElementType type, SBFMovementMode mode, ASSpecialAb
     /**
      * Movement bonuses that a Formation gains only when all its movers have them (Terrain Modifiers on Movement, IO:BF
      * p. 166: "all Elements in the Formation must have this mode or type ... to gain the bonus"): the infantry
-     * reductions, the ProtoMek building cost, the LG 'Mech reduction of advanced terrain and the wheeled urban reduction.
+     * reductions, the ProtoMek building cost, the LG Mek reduction of advanced terrain and the wheeled urban reduction.
      */
     record Bonuses(boolean infantry, boolean protoMek, boolean large, boolean wheeled) {
         static Bonuses of(List<SBFTerrainMovement> movers) {

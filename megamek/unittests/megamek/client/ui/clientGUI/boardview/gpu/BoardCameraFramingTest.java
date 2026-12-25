@@ -9,13 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardCameraFramingTest {
     @Test
@@ -552,6 +552,52 @@ class BoardCameraFramingTest {
                 assertTrue(screen.x >= 0 && screen.x <= 500 && screen.y >= 0 && screen.y <= 740);
             }
         }
+    }
+
+    @Test
+    void zoomLimitsFollowTheDisplayScaleInBothDirections() {
+        var camera = camera(40);
+        camera.zoom(.01f);
+        float closest = camera.camera.zoom;
+        camera.resize(2400, 1600, null, 2);
+        camera.zoomAt(.9f, 1200, 800);
+        assertEquals(closest / 2, camera.camera.zoom, .0001f);
+        camera.zoom(10_000);
+        float farthest = camera.camera.zoom;
+        camera.resize(1200, 800, null, 1);
+        camera.zoom(1.1f);
+        assertEquals(farthest * 2, camera.camera.zoom, .0001f);
+    }
+
+    @Test
+    void manualZoomCannotReverseAfterAutomaticFramingBeyondTheManualRange() {
+        var camera = camera(40);
+        camera.look(camera.focus, 30);
+        camera.zoom(1.1f);
+        assertEquals(30, camera.camera.zoom);
+        camera.zoom(.9f);
+        assertEquals(27, camera.camera.zoom);
+    }
+
+    @Test
+    void changingScaleDuringSelectionKeepsTheSameFramingTrajectory() {
+        var normal = camera(40);
+        var dense = camera(40);
+        var unit = unit(1, 18, 14, 3, 2);
+        float step = BoardCamera.CAMERA_FRAMING_SECONDS / 4;
+        for (var view : List.of(normal, dense)) {
+            view.frameSelection(unit, 1200);
+            view.advance(step);
+            assertTrue(view.isFraming());
+        }
+        dense.resize(2400, 1600, null, 2);
+        for (int i = 0; i < 3; i++) {
+            normal.advance(step);
+            dense.advance(step);
+            assertEquals(normal.camera.zoom / 2, dense.camera.zoom, .0001f);
+            assertTrue(normal.focus.epsilonEquals(dense.focus, .001f));
+        }
+        assertFalse(dense.isFraming());
     }
 
     @Test

@@ -14,9 +14,7 @@ import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.common.Hex;
 import megamek.common.WoodsClearingTracker;
 import megamek.common.board.BoardBillboard;
@@ -33,10 +31,13 @@ import megamek.common.board.LaneJunction;
 import megamek.common.board.RailRoute;
 import megamek.common.board.SingleLane;
 import megamek.common.board.TilesetScenery;
-import megamek.common.units.EntityMovementMode;
+import megamek.common.units.AbstractBuildingEntity;
 import megamek.common.units.IBuilding;
 import megamek.common.units.MobileStructure;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** Copies terrain appearance on the Swing thread; no game objects cross into the renderer. */
 final class BoardFeatures {
@@ -312,7 +313,7 @@ final class BoardFeatures {
     /** The lift jets under each hex of an airborne VTOL mobile structure, one level. */
     static final String MOBILE_JETS = "scenery/military/mobile-jets";
 
-    /** Whether {@code asset} is what a mobile structure moves on ({@link #mobile}), fitted to its levels as a structure is. */
+    /** Whether {@code asset} is what a mobile structure moves on ({@link #structure}), fitted to its levels as a structure is. */
     static boolean mobileGear(String asset) { return asset.equals(MOBILE_TRACKS) || asset.equals(MOBILE_JETS); }
 
     /**
@@ -320,16 +321,20 @@ final class BoardFeatures {
      * as {@link #MOBILE_STRUCTURE}, its body standing where the rules put it (BuildingElevation#roof): a tracked one's on
      * its undercarriage, the two lowest levels (TO:AUE p.78, MobileStructure#getStructureBaseElevation), whose track unit
      * stands under it; an airborne one's at its altitude over its lift jets; a vessel's hull half under the surface, with
-     * nothing under it. What it moves on turns with the structure's facing. Any other hex's features as they are.
+     * nothing under it. What it moves on turns with the structure's facing. Static and mobile structures leave the
+     * deck clear wherever a turret stands.
      */
-    static List<BoardScene.Feature> mobile(List<BoardScene.Feature> features, IBuilding building, Coords coords, Hex hex) {
-        if (!(building instanceof MobileStructure mobile)) { return features; }
-        String gear = switch (mobile.getMovementMode()) {
+    static List<BoardScene.Feature> structure(List<BoardScene.Feature> features, IBuilding building, Coords coords, Hex hex) {
+        if (!(building instanceof AbstractBuildingEntity entity)) { return features; }
+        boolean turret = entity.getWeaponsAt(coords).stream().anyMatch(weapon -> !UnitModelEquipment.wallMounted(entity, weapon));
+        var mobile = entity instanceof MobileStructure structure ? structure : null;
+        if (mobile == null && !turret) { return features; }
+        String gear = mobile == null ? null : switch (mobile.getMovementMode()) {
             case TRACKED -> MOBILE_TRACKS;
             case VTOL -> MOBILE_JETS;
             default -> null;
         };
-        int gearLevels = mobile.getMovementMode() == EntityMovementMode.TRACKED ? mobile.getStructureBaseElevation() : 1;
+        int gearLevels = MOBILE_TRACKS.equals(gear) ? mobile.getStructureBaseElevation() : 1;
         List<BoardScene.Feature> result = new ArrayList<>();
         for (var feature : features) {
             if (feature.kind() != BoardScene.FeatureKind.BUILDING || feature.decoration() != null) {
@@ -338,14 +343,16 @@ final class BoardFeatures {
             }
             // The hex's roof stands the body's height over its foot; a foot under the surface is in the water, over the
             // hex's bed, where the board stands what a water hex holds.
-            int body = Math.max(1, mobile.getHeight(coords));
+            String asset = mobile == null ? feature.asset() : MOBILE_STRUCTURE;
+            float body = mobile == null ? feature.height() : Math.max(1, mobile.getHeight(coords));
             float foot = feature.height() - body;
             float drawnFoot = foot < 0 ? foot + hex.depth() : foot;
-            result.add(new BoardScene.Feature(MOBILE_STRUCTURE, feature.x(), feature.y(), feature.rotation(), feature.scale(),
+            result.add(new BoardScene.Feature(turret ? GeneratedKit.turretDeck(asset) : asset,
+                  feature.x(), feature.y(), feature.rotation(), feature.scale(),
                   body, feature.elevation() + drawnFoot, feature.kind(), feature.connections(), feature.authoredPlacement(),
                   null, feature.stretch(), feature.colours(), feature.parts(), feature.ruin()));
             if (gear != null && foot >= gearLevels) {
-                // Under the body, not on the highest support as placed scenery stands (GpuTerrain).
+                // The landing gear stands directly under the body.
                 result.add(new BoardScene.Feature(gear, 0, 0, -60 * mobile.getFacing(), 1, gearLevels,
                       feature.elevation() + foot - gearLevels, BoardScene.FeatureKind.PROP));
             }
@@ -969,21 +976,32 @@ final class BoardFeatures {
 
     /** Apply the completed scene's fitted entrance clearance to captured controls, shared by every graphics mode. */
     static List<BoardScene.Feature> fittedControls(BoardScene scene, BoardScene.Tile tile) {
-        if (tile.features().stream().noneMatch(feature -> groundControl(feature) >= 0 || laneSign(feature))) {
-            return tile.features();
-        }
-        // Ice hides the road under it, whose furniture would stand through the sheet.
+        return fittedControls(scene, tile, tile.features());
+    }
+
+    /** Filter the retained features as well as route previews. Derive the stop directions only when needed. */
+    static List<BoardScene.Feature> fittedControls(BoardScene scene, BoardScene.Tile tile, List<BoardScene.Feature> features) {
+        // roadControls emits ground controls only on paved roads. Elevated controls stay with their deck.
+        if (tile.road() != BoardRoad.Kind.PAVED) { return features; }
         boolean iced = tile.liquid().present() && tile.frozen();
-        if (tile.features().stream().noneMatch(feature -> groundControl(feature) >= 0)) {
-            return iced ? tile.features().stream().filter(feature -> !laneSign(feature)).toList() : tile.features();
-        }
-        var road = BoardRoad.of(scene, tile);
-        var approaches = road.stopApproaches(tile.roadExits(), road.crossing(tile, false));
-        return tile.features().stream().filter(feature -> {
-            if (laneSign(feature)) { return !iced; }
+        int stops = iced ? 0 : -1;
+        var shown = features;
+        for (int i = features.size() - 1; i >= 0; i--) {
+            var feature = features.get(i);
             int direction = groundControl(feature);
-            return direction < 0 || !iced && approaches.stream().anyMatch(approach -> approach.direction() == direction);
-        }).toList();
+            if (direction >= 0 && stops < 0) {
+                var road = BoardRoad.of(scene, tile);
+                stops = 0;
+                for (var approach : road.stopApproaches(tile.roadExits(), road.crossing(tile, false))) {
+                    stops |= 1 << approach.direction();
+                }
+            }
+            boolean hidden = direction < 0 ? iced && laneSign(feature) : (stops & 1 << direction) == 0;
+            if (!hidden) { continue; }
+            if (shown == features) { shown = new ArrayList<>(features); }
+            shown.remove(i);
+        }
+        return shown == features ? features : List.copyOf(shown);
     }
 
     /** Classic draws only structures, infrastructure and objects that its tileset does not already depict. */
@@ -996,7 +1014,7 @@ final class BoardFeatures {
               || asset.equals(BoardBillboard.ASSET) || !foliage.test(asset));
     }
 
-    /** A scatter plant's shade by its turn, as the bake shaded each bush: 0.88 to 1.12 (tree-instances.glsl). */
+    /** A scatter plant's turn varies its brightness from 0.88 to 1.12. */
     static final float SCATTER_TINT = .12f;
 
     /** The normal represents a crown envelope independent of the card carrying its cutout. */
@@ -1227,7 +1245,11 @@ final class BoardFeatures {
 
     /** Whether {@code tile} is a Solaris elevator's: a flat lift in a shaft whose straight walls are steel. */
     static boolean shaft(BoardScene.Tile tile) {
-        return tile.features().stream().anyMatch(feature -> feature.kind() == BoardScene.FeatureKind.SHAFT);
+        var features = tile.features();
+        for (int i = 0; i < features.size(); i++) {
+            if (features.get(i).kind() == BoardScene.FeatureKind.SHAFT) { return true; }
+        }
+        return false;
     }
 
     /**
@@ -1237,8 +1259,7 @@ final class BoardFeatures {
      * instead: they dig none there.
      */
     static BoardScene.Tile withTrench(BoardScene.Tile tile, int holes) {
-        if (tile.features().stream().anyMatch(feature -> feature.authoredPlacement() && feature.decoration() == null
-              && BoardGroundCut.digs(feature.asset()))) { return tile; }
+        if (BoardGroundCut.digs(tile)) { return tile; }
         List<BoardScene.Feature> features = new ArrayList<>(tile.features());
         features.add(new BoardScene.Feature(TRENCH, 0, 0, 60 * Math.floorMod(tile.coords().hashCode(), 6), 1, 1, 0,
               BoardScene.FeatureKind.SCENERY, 0, true, null, megamek.common.board.BoardDecoration.Stretch.NONE,

@@ -9,9 +9,9 @@ import java.util.Map;
 import java.util.Objects;
 
 import megamek.client.ui.util.KeyCommandBind;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Stage;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
 import org.megamek.render.ui.Button;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanPipelineCache;
@@ -57,10 +57,10 @@ final class VulkanBattleHud implements AutoCloseable {
         services = renderer.services;
         var skin = renderer.theme.skin;
         try {
-            tuning = new GpuBoardTuning(skin, source, camera, true, gpu.apiVersion(), gpu.name(), services.frameRate);
+            tuning = new GpuBoardTuning(skin, source, camera, gpu.apiVersion(), gpu.name(), services.frameRate);
             tuning.useScenario(source.scenarioAtmosphere(), true);
             hud = game == null ? null : new GpuHud(game, skin, batch, camera, tuning, history);
-            ui = hud != null ? hud : new GpuMapHud(source, skin, batch, camera, tuning, history, () -> null);
+            ui = hud != null ? hud : new GpuMapHud(source, skin, batch, camera, tuning, history);
             if (source.isEditor() && ui instanceof GpuMapHud map) {
                 map.previews(new VulkanEditorPreviews(gpu, cache));
             }

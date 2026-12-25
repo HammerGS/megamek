@@ -4,9 +4,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 
 import megamek.client.ui.Messages;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Label;
 import megamek.common.loaders.MekSummary;
 import megamek.common.loaders.MekSummaryCache;

@@ -37,7 +37,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
       List<Waypoint> plannedPath, int selectedId, String phase, List<Command> commands, Light light,
       List<FiringLine> firingLines, List<RangeBorder> rangeBorders, List<BoardMarker> markers, BoardTactical tactical,
       List<RangeLabel> rangeLabels, BoardFieldOfView fieldOfView, BoardElectronicWarfare electronicWarfare,
-      List<Designation> designations, List<StarShell> starShells, BoardGround ground) {
+      List<Designation> designations, List<StarShell> starShells, BoardGround ground, GpuEditorPreview.Data workGhosts) {
 
     BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Unit> units,
           List<Waypoint> plannedPath, int selectedId, String phase, List<Command> commands, Light light,
@@ -46,7 +46,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
           List<Designation> designations, List<StarShell> starShells) {
         this(boardId, width, height, tiles, units, plannedPath, selectedId, phase, commands, light, firingLines,
               rangeBorders, markers, tactical, rangeLabels, fieldOfView, electronicWarfare, designations, starShells,
-              null);
+              null, GpuEditorPreview.Data.NONE);
     }
 
     BoardScene withGround(BoardGround retained) {
@@ -171,7 +171,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               hex.containsTerrain(Terrains.WATER) && hex.containsTerrain(Terrains.FIELDS), null);
         var building = buildings.apply(pixels.coords());
         return new Tile(pixels.coords(), ground,
-              BoardFeatures.mobile(BoardFeatures.capture(hex, pixels.coords(), pixels.structureModels(), ways, pixels.scenery(),
+              BoardFeatures.structure(BoardFeatures.capture(hex, pixels.coords(), pixels.structureModels(), ways, pixels.scenery(),
                     megamek.common.board.BoardTreeDistribution.NATURAL, buildingReferences, searchedWoods), building, pixels.coords(), hex),
               Cover.capture(hex, building, pixels.coords()), false,
               hex.containsTerrain(Terrains.BLACK_ICE) && hex.getTerrain(Terrains.BLACK_ICE).isBlackIceDetected(),
@@ -205,7 +205,6 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
           megamek.common.board.BuildingInteriors interiors, megamek.common.board.BuildingVolumes.Reference reference,
           int collapsedHeight) {
         Cover {
-            if (!GpuTerrain.VISIBLE_BUILDING_INTERIORS) { interiors = megamek.common.board.BuildingInteriors.NO; }
         }
 
         Cover(int woods, boolean jungle, int structure, int exits, int cf, int wallWeight, int height) {
@@ -283,7 +282,11 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
      * attacker and the target the attack names.
      */
     record FiringLine(Waypoint source, Waypoint target, int rgb, boolean indirect, int attackerId,
-          TargetKey targetKey) { }
+          TargetKey targetKey, boolean draft) {
+        FiringLine(Waypoint source, Waypoint target, int rgb, boolean indirect, int attackerId, TargetKey targetKey) {
+            this(source, target, rgb, indirect, attackerId, targetKey, false);
+        }
+    }
 
     /**
      * A TAG that hit, still marking its target for semi-guided and homing rounds: a laser designator line from the
@@ -322,7 +325,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         ROCK("rock", "rock-ground", "temperate-debris", "temperate-cliff", "temperate-cliff", "rock-floor", 0.7f),
         CONCRETE("concrete", "concrete-ground", "temperate-debris", "temperate-cliff", "concrete-bank", null, 1),
         SNOW("snow", "snow-ground", "temperate-debris", "temperate-cliff", "snow-ground", null, -1),
-        LUNAR("lunar", "lunar-ground", "lunar-debris", "lunar-cliff", "lunar-cliff", "lunar-floor", 0.7f),
+        LUNAR("rock", "lunar-ground", "lunar-debris", "lunar-cliff", "lunar-cliff", "lunar-floor", 0.7f),
         FUNGUS("fungus", "fungus-ground", "fungus-debris", "fungus-cliff", "fungus-bank", "fungus-floor", 0.35f),
         DESERT("sand", "desert-ground", "arid-debris", "arid-cliff", "desert-cap", "desert-floor", 0.12f),
         MARS("mars", "mars-ground", "mars-ground", "mars-cliff", "mars-cap", "mars-floor", 0.12f),
@@ -921,6 +924,20 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
             return !sensorContact && model != null && model.state() != null && model.state().pose().dead();
         }
 
+        /** Render only: pose the captured participant for combat without reviving it on the board. */
+        Unit attackGhost() {
+            if (!dead()) { return this; }
+            var ghost = new UnitModel(model.asset(), model.fallback(), model.variant(), model.figures(), model.twist(),
+                  model.damage(), model.state().withDead(false));
+            return new Unit(id, part, name, location, image, false, annotations, height, airborne, ghost, outlineRgb,
+                  footprint, attachment, heat);
+        }
+
+        /** The model is the armament of the building drawn as terrain on this hex. */
+        boolean armedBuilding() {
+            return model != null && model.state() != null && model.state().structure().building() != null;
+        }
+
         Unit withAttachment(Attachment value) {
             return new Unit(id, part, name, location, image, sensorContact, annotations, height, airborne, model, outlineRgb,
                   footprint, value, heat);
@@ -1124,20 +1141,25 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         if (shown == tiles && retained == ground) { return this; }
         return new BoardScene(boardId, width, height, shown, units, plannedPath, selectedId, phase, commands, light,
               firingLines, rangeBorders, markers, tactical, rangeLabels, fieldOfView, electronicWarfare, designations,
-              starShells, retained);
+              starShells, retained, workGhosts);
     }
 
     BoardScene withUnits(List<Unit> shown) {
         return new BoardScene(boardId, width, height, tiles, shown, plannedPath, selectedId, phase, commands, light,
               firingLines, rangeBorders, markers, tactical, rangeLabels, fieldOfView, electronicWarfare, designations,
-              starShells, ground);
+              starShells, ground, workGhosts);
+    }
+
+    private List<FiringLine> declaredLines() {
+        return firingLines.stream().noneMatch(FiringLine::draft) ? firingLines
+              : firingLines.stream().filter(line -> !line.draft()).toList();
     }
 
     /** Keep the displayed selection without exposing the next turn's commands, route or firing guides. */
     BoardScene withPlaybackSelection(int id) {
         return new BoardScene(boardId, width, height, tiles, units, List.of(), id, phase,
-              List.of(), light, List.of(), List.of(), markers, tactical, List.of(), fieldOfView,
-              electronicWarfare, designations, starShells, ground);
+              List.of(), light, declaredLines(), List.of(), markers, tactical, List.of(), fieldOfView,
+              electronicWarfare, designations, starShells, ground, workGhosts);
     }
 
     /** Board artwork, terrain and authorized contacts advance with the queue; interactive tools stay live. */
@@ -1153,10 +1175,11 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               markers.stream().filter(marker -> marker.kind() == BoardMarker.Kind.PLAYER_NOTE)).toList();
         return new BoardScene(boardId, width, height, world.tiles, world.units,
               hideMovement ? List.of() : world.plannedPath, selectedId, phase, commands, light,
-              hideMovement ? List.of() : world.firingLines, hideMovement ? List.of() : world.rangeBorders, shownMarkers,
+              settled == null ? List.of() : settled.declaredLines(), hideMovement ? List.of() : world.rangeBorders, shownMarkers,
               tactical.duringPlayback(settled == null ? BoardTactical.EMPTY : settled.tactical, hideMovement),
               hideMovement ? List.of() : world.rangeLabels, hideMovement ? BoardFieldOfView.EMPTY : world.fieldOfView,
-              world.electronicWarfare, world.designations, world.starShells, world.ground);
+              world.electronicWarfare, world.designations, world.starShells, world.ground,
+              settled == null ? GpuEditorPreview.Data.NONE : settled.workGhosts);
     }
 
     /** Excludes HUD commands and other live controls, which do not need a playback checkpoint. */
@@ -1167,7 +1190,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               && firingLines.equals(other.firingLines) && rangeBorders.equals(other.rangeBorders)
               && rangeLabels.equals(other.rangeLabels) && fieldOfView.equals(other.fieldOfView)
               && electronicWarfare.equals(other.electronicWarfare) && designations.equals(other.designations)
-              && starShells.equals(other.starShells);
+              && starShells.equals(other.starShells) && workGhosts.equals(other.workGhosts);
     }
 
     /**
@@ -1226,8 +1249,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
 
     /**
      * An immutable, visibility-filtered checkpoint in packet order; it consumes no animation time. {@code broken}: the
-     * trees the attack before it took down, which break away from its {@code hit} as the checkpoint shows (GpuTerrain
-     * #breakTrees); none for any other.
+     * trees the attack before it took down, which break away from its {@code hit} as the checkpoint shows; none for any other.
      */
     record SceneUpdate(BoardScene scene, List<Detonation.Felled> broken, TileTransition.Hit hit) implements Animation {
         SceneUpdate {
@@ -1245,13 +1267,13 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
 
     /**
      * Hexes the server changed that move from their before to their after tile on the shared timeline: raised Solaris
-     * elevators rising or sinking ({@link GpuTerrain#present}), and structures coming down ({@link #collapses}). One per
+     * elevators rising or sinking, and structures coming down ({@link #collapses}). One per
      * checkpoint, queued just before it; the checkpoint applies as the change starts, and the change plays for
      * {@link #seconds} of animation time.
      */
     record TileTransition(int boardId, List<Change> changes, List<Collapse> collapses) implements Animation {
         static final double SECONDS = 1.5;
-        /** How long a collapse alone holds the playback: its pieces fall on and settle after it (GpuDestruction). */
+        /** How long a collapse alone holds the playback: its pieces fall on and settle after it. */
         static final double COLLAPSE_SECONDS = 1;
 
         /** An elevator's hex. */
@@ -1261,7 +1283,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
 
             float height(float progress) {
                 float eased = progress * progress * (3 - 2 * progress);
-                return com.badlogic.gdx.math.MathUtils.lerp(BoardGeometry.surfaceZ(before), BoardGeometry.surfaceZ(after),
+                return org.megamek.render.math.MathUtils.lerp(BoardGeometry.surfaceZ(before), BoardGeometry.surfaceZ(after),
                       eased);
             }
         }
@@ -1393,13 +1415,21 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         public int boardId() { return result.boardId(); }
     }
 
+    /** The flight on either side of a release, retained for replay after the map markings expire. */
+    record FlightLeg(Waypoint before, Waypoint after) { }
+
     /**
      * Target type is captured with the visible event, independently of its chosen model or sprite. An attacker off the
      * map (off-board artillery) has no place on the board to show, so the camera frames only its target.
      * {@code attackerClan} decides a mixed-tech weapon's look (laser colour).
      */
     record Combat(megamek.common.ResolvedAttack result, Unit attacker, Unit target, Waypoint destination,
-          boolean conventionalInfantryTarget, boolean attackerOffBoard, boolean attackerClan) implements Animation {
+          boolean conventionalInfantryTarget, boolean attackerOffBoard, boolean attackerClan, FlightLeg flight) implements Animation {
+        Combat(megamek.common.ResolvedAttack result, Unit attacker, Unit target, Waypoint destination,
+              boolean conventionalInfantryTarget, boolean attackerOffBoard, boolean attackerClan) {
+            this(result, attacker, target, destination, conventionalInfantryTarget, attackerOffBoard, attackerClan, null);
+        }
+
         Combat(megamek.common.ResolvedAttack result, Unit attacker, Unit target, Waypoint destination) {
             this(result, attacker, target, destination, false, false);
         }
@@ -1447,7 +1477,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         boolean forced() { return type == EntityMovementType.MOVE_NONE; }
     }
 
-    /** Immutable pixel ownership avoids accessing AWT images or the tileset from the GL thread. */
+    /** Immutable pixel ownership avoids accessing AWT images or the tileset from the render thread. */
     public static final class Pixels {
         private final int width;
         private final int height;

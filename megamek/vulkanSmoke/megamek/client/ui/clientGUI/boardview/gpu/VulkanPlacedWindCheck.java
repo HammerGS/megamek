@@ -8,13 +8,13 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.Hex;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -123,12 +123,12 @@ record VulkanPlacedWindCheck(VulkanBoardSession view, VulkanBuffer readback) {
         var saved = board.time();
         try {
             double phase = .13 * BoardGeometry.centerX(TREE) / BoardRelief.metres(1);
-            board.resume(new VulkanBoardRenderer.Time(0, phase, 0));
+            board.resume(new VulkanBoardRenderer.Time(0, phase, 0, saved.ocean()));
             reference.put(0, geometry(0), 0, 2 * BYTES);
             // Bound the noise of small differences in shader and host trigonometry.
-            board.resume(new VulkanBoardRenderer.Time(0, phase + .0001, 0));
+            board.resume(new VulkanBoardRenderer.Time(0, phase + .0001, 0, saved.ocean()));
             int noise = motion(reference, geometry(0), above, TREE);
-            board.resume(new VulkanBoardRenderer.Time(0, phase + Math.PI, 0));
+            board.resume(new VulkanBoardRenderer.Time(0, phase + Math.PI, 0, saved.ocean()));
             int moved = motion(reference, geometry(0), above, TREE);
             if (moved <= noise) {
                 throw new AssertionError("Crown moved as one piece, " + moved + " pixels vs " + noise + " noise");

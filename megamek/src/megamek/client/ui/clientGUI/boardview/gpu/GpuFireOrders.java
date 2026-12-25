@@ -243,6 +243,9 @@ final class GpuFireOrders implements AutoCloseable {
          * letter order, then the focus without attacks.
          */
         Set<TargetKey> carded() {
+            if (targets.isEmpty()) {
+                return focus.key().equals(TargetKey.NONE) ? Set.of() : Set.of(focus.key());
+            }
             return GpuFireOrders.carded(targets.stream().map(Target::key).toList(), focus.key());
         }
 
@@ -293,7 +296,7 @@ final class GpuFireOrders implements AutoCloseable {
     private RollKey badgeKey;
     private List<Badge> badges = List.of();
     private boolean badgeJob;
-    /** GL thread writes, EDT reads: the aimed shot dialog's weapon and unit, null while it is closed. */
+    /** Render thread writes, EDT reads: the aimed shot dialog's weapon and unit, null while it is closed. */
     private volatile AimTarget aimRequest;
     // EDT: the dialog's choice as last computed (a roll per location), kept for its key.
     private RollKey aimKey;
@@ -560,7 +563,7 @@ final class GpuFireOrders implements AutoCloseable {
         return carded;
     }
 
-    // GL-safe commands (B.5). Each is posted through the source's input guard and runs only while the actor of the
+    // Commands from the render thread. Each is posted through the source's input guard and runs only while the actor of the
     // last capture still declares its attacks in the local firing turn; every command but selectWeapon keeps the
     // weapon the Unit Display selects.
 
@@ -851,7 +854,7 @@ final class GpuFireOrders implements AutoCloseable {
     }
 
     /**
-     * GL thread: the aimed shot dialog's weapon and unit (null: it closed). The next capture describes the weapon's
+     * Render thread: the aimed shot dialog's weapon and unit (null: it closed). The next capture describes the weapon's
      * choice there in the orders ({@link Snapshot#aimChoice}).
      */
     void showAim(@Nullable AimTarget request) {

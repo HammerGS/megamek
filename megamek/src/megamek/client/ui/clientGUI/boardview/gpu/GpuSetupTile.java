@@ -1,19 +1,19 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.onChange;
 
 import java.util.function.Consumer;
 
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Actor;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
+import org.megamek.render.math.Color;
 
 /**
  * One deployment setup choice as a tile (Core Rulebook p. 224): its caption over its value, and a switch for an on/off

@@ -6,11 +6,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** A render-only timeline; advancing it never writes to Entity or MovePath. */
 final class UnitMotion {
@@ -44,6 +44,7 @@ final class UnitMotion {
     private static final double REFERENCE_JUMP_MP = 3;
     static final double TURN_SECONDS_PER_FACING = .25;
     static final double POSTURE_SECONDS = .4;
+    private static final double BLEND_SECONDS = .18;
     /** After a fall lands, the body rebounds off the ground and settles: for how long, and how far back up it tips. */
     static final double REBOUND_SECONDS = .16;
     private static final float REBOUND = .08f;
@@ -132,8 +133,17 @@ final class UnitMotion {
     }
     private record Playback(List<BoardScene.Waypoint> path, double duration, JumpArc jump, EntityMovementType type,
           boolean transport, long sequence, List<Travel> travel, List<GearPause> gear, List<PosturePause> postures,
-          double stagger, double settle) {
+          List<Pivot> pivots, double stagger, double settle) {
         double end() { return duration + stagger + settle; }
+
+        Pivot pivot(double seconds) {
+            for (int i = 0; i < pivots.size(); i++) {
+                var pivot = pivots.get(i);
+                if (seconds < pivot.start) { break; }
+                if (seconds < pivot.end) { return pivot; }
+            }
+            return null;
+        }
     }
 
     /** Delayed children sample the same route and clock; they never own another movement timeline. */
@@ -149,7 +159,7 @@ final class UnitMotion {
                 return new Sample(false, EntityMovementType.MOVE_NONE, time < 0 ? 0 : 1, 0, 0, 1,
                       arrivalHeading(playback.path()), time < 0 ? Float.POSITIVE_INFINITY : (float) (time - playback.duration()), null);
             }
-            return sample(playback, time);
+            return sample(playback, time, facing(playback, time));
         }
 
         Vector3 offset(int unit, String member) {
@@ -244,17 +254,67 @@ final class UnitMotion {
             return ramp * t * t * t * (1 - t / 2);
         }
     }
-    private record Travel(double start, double end, Easing easing, double[] distances) {
+    /** Prefix distances keep the feet in phase across pivots, reversals and extra waypoint records. */
+    private record Travel(double start, double end, Easing easing, double[] distances, float steps, float stride,
+          float direction, float pivots, float pivot) {
         double distance() { return distances[distances.length - 1]; }
+
+        Travel timed(double start, double end, Easing easing) {
+            return new Travel(start, end, easing, distances, steps, stride, direction, pivots, pivot);
+        }
     }
+    /**
+     * The feet can finish a turn while the first stride begins, or start one while braking. Preserve the
+     * midpoint and heading of the turn. The two cubics meet there with the same angular velocity.
+     */
+    private record Pivot(double start, double middle, double end, float from, float turns, float before,
+                         double rampIn, double rampOut) {
+        float fraction(double seconds) {
+            boolean entry = seconds < middle;
+            double half = entry ? middle - start : end - middle;
+            double t = (entry ? seconds - start : end - seconds) / half;
+            double slope = 3 * half / (end - start);
+            double part = .5 * t * t * (3 - 2 * t + (t - 1) * slope);
+            return (float) (entry ? part : 1 - part);
+        }
+
+        /** Blend each foot's turning arc with the adjacent straight or lateral stride. */
+        float turn(double seconds) {
+            double weight = seconds < middle ? (seconds - start) / rampIn : (end - seconds) / rampOut;
+            return Math.copySign(60 * (float) smooth(Math.min(1, weight)), turns);
+        }
+    }
+
     private record GearPause(int waypoint, boolean retract, double start, double end) { }
-    private record PosturePause(BoardScene.Waypoint from, BoardScene.Waypoint to, double start, double end) { }
+    private record PosturePause(BoardScene.Waypoint from, BoardScene.Waypoint to, double start, double end,
+          double blend, double launch) {
+        // Only the last stride overlaps a ground fall. Finish the handoff before splash or impact.
+        double elapsed(double seconds) {
+            double t = seconds - start;
+            if (t >= blend) { return t; }
+            if (t <= -blend) { return 0; }
+            return t + blend * smooth((blend - t) / (2 * blend));
+        }
+
+        double travelTime(double seconds) {
+            double t = (seconds - start + 2 * blend) / (3 * blend);
+            return seconds - blend * smooth(t);
+        }
+
+        // Start the next stride at rest, then meet the route clock at full speed.
+        double leaving(double seconds) {
+            double t = seconds - end + launch;
+            return end + t * t / (4 * launch);
+        }
+    }
     /**
      * How a unit stands or lies. While it falls or gets up, {@code upright} and {@code lying} are its facings standing
      * and lying, in degrees; NaN otherwise.
      */
     record Posture(float crouch, float fallen, megamek.common.units.FallSide side, boolean rising, float progress, float kneel,
           float upright, float lying) {
+        static final float ROLL_END = .8f;
+
         static Posture of(ProneCause cause, megamek.common.units.FallSide side, boolean hullDown) {
             return new Posture(cause == ProneCause.VOLUNTARY ? 1 : 0,
                   cause == ProneCause.FORCED || cause == ProneCause.UNKNOWN ? 1 : 0, side, false, 1,
@@ -288,26 +348,29 @@ final class UnitMotion {
 
         /** Tipped {@code degrees} over onto the side the unit falls on, in the body's own frame. */
         static Quaternion tip(megamek.common.units.FallSide side, float degrees) {
+            return new Quaternion(tipAxis(side), degrees);
+        }
+
+        static Vector3 tipAxis(megamek.common.units.FallSide side) {
             float lead = lead(side);
-            return new Quaternion(new Vector3(-MathUtils.cosDeg(lead), MathUtils.sinDeg(lead), 0), degrees);
+            return new Vector3(-MathUtils.cosDeg(lead), MathUtils.sinDeg(lead), 0);
         }
 
         /**
          * Getting up, {@code progress} of the way, in the body's own frame. Lying turned as it fell ({@link #lyingTurn}),
-         * with its head along its facing it first rolls onto its front about its length, then stands; otherwise it gets
-         * up the way it fell.
+         * with its head along its facing it rolls onto its front as it stands. Otherwise it gets up the way it fell.
          */
         static Quaternion rising(megamek.common.units.FallSide side, float progress) {
             float turned = lyingTurn(side);
-            float roll = turned == lead(side) ? MathUtils.clamp(progress / .25f, 0, 1) : 0;
-            return new Quaternion(Vector3.Z, turned).mul(tip(side, 90))
-                  .slerp(tip(megamek.common.units.FallSide.FRONT, 90), roll).slerp(new Quaternion(), rise(progress));
+            if (turned == 0) { return tip(side, 90 * (1 - progress)); }
+            // Roll around the body's length, easing out before the feet take over the turn.
+            return tip(megamek.common.units.FallSide.FRONT, 90 * (1 - progress))
+                  .mul(new Quaternion(Vector3.Z, turned * (1 - roll(progress, ROLL_END))));
         }
 
-        /** How far up a body getting up {@code progress} of the way stands: it starts after its roll. */
-        static float rise(float progress) {
-            float rise = MathUtils.clamp((progress - .2f) / .8f, 0, 1);
-            return rise * rise * (3 - 2 * rise);
+        static float roll(float progress, float duration) {
+            float t = Math.min(1, progress / duration);
+            return t + t * t * (1 - t);
         }
 
         /** Where the side the unit falls on faces, in degrees clockwise from its front. */
@@ -336,30 +399,39 @@ final class UnitMotion {
     record Boarding(long sequence, Stage stage, float progress, int origin, int destination, float arrivalHeading,
           List<BoardScene.Waypoint> path) {
         Vector3 position(float progress) {
-            float step = MathUtils.clamp(progress, 0, 1) * (path.size() - 1);
+            float step = Math.clamp(progress, 0, 1) * (path.size() - 1);
             int index = Math.min((int) step, path.size() - 2);
             return curve(path, index, step - index, false);
         }
 
         float heading(float progress) {
-            float step = MathUtils.clamp(progress, 0, 1) * (path.size() - 1);
+            float step = Math.clamp(progress, 0, 1) * (path.size() - 1);
             int index = Math.min((int) step, path.size() - 2);
             var tangent = curve(path, index, step - index, true);
+            if (tangent.x == 0 && tangent.y == 0) {
+                return MathUtils.lerpAngleDeg(path.get(index).facing() * 60, path.get(index + 1).facing() * 60, step - index);
+            }
             return MathUtils.atan2(tangent.x, tangent.y) * MathUtils.radiansToDegrees;
         }
     }
     /** Derived from this timeline; animation never guesses movement type or posture from the final Entity. */
     record Sample(boolean moving, EntityMovementType type, float progress, float steps, float turn,
           float forward, float heading, float settledSeconds, ProneCause proneCause, Boarding boarding, JumpJets jets,
-          BoardScene.AeroState aeroState, LandingGear gear, long sequence, Group group, Posture posture, float lateral) {
+          BoardScene.AeroState aeroState, LandingGear gear, long sequence, Group group, Posture posture, float lateral,
+          float stride, float pivots, float activity) {
         Sample(boolean moving, EntityMovementType type, float progress, float steps, float turn,
               float forward, float heading, float settledSeconds, ProneCause proneCause, Boarding boarding, JumpJets jets,
               BoardScene.AeroState aeroState, LandingGear gear, long sequence, Group group) {
-            this(moving, type, progress, steps, turn, forward, heading, settledSeconds, proneCause, boarding, jets, aeroState, gear, sequence, group, null, 0);
+            this(moving, type, progress, steps, turn, forward, heading, settledSeconds, proneCause, boarding, jets, aeroState, gear, sequence, group,
+                  null, 0, forward < -.001f ? -steps : steps, 0, envelope(moving, progress));
         }
         Sample(boolean moving, EntityMovementType type, float progress, float steps, float turn,
               float forward, float heading, float settledSeconds, ProneCause proneCause) {
             this(moving, type, progress, steps, turn, forward, heading, settledSeconds, proneCause, null, null, null, null, 0, null);
+        }
+
+        private static float envelope(boolean moving, float progress) {
+            return moving ? Math.clamp(Math.min(progress, 1 - progress) * 12, 0, 1) : 0;
         }
 
         /** Keep the grounded footprint while gear moves, even when the final game snapshot already has one flight hex. */
@@ -387,6 +459,7 @@ final class UnitMotion {
               Float.POSITIVE_INFINITY, null);
     }
     private final ArrayDeque<Playback> remaining = new ArrayDeque<>();
+    private final BoardSurface.Cache surfaces;
     private final Vector3 position = new Vector3();
     private float facing;
     private double elapsed;
@@ -399,6 +472,11 @@ final class UnitMotion {
     private ProneCause arrivedProne;
 
     public UnitMotion(BoardScene.Waypoint initial) {
+        this(initial, new BoardSurface.Cache());
+    }
+
+    UnitMotion(BoardScene.Waypoint initial, BoardSurface.Cache surfaces) {
+        this.surfaces = surfaces;
         snap(initial);
     }
 
@@ -468,7 +546,14 @@ final class UnitMotion {
               members > 0 && !transport ? FORMATION_SETTLE_SECONDS : 0, Math.max(0, speedGainPerHex), gravity, through));
     }
 
-    /** Only the render copy folds intermediate facing steps into travel; explicit state changes still stop. */
+    /** A failed check on the next step cannot change the approach to this corner. */
+    private static boolean canTurnThrough(BoardScene.Waypoint from, BoardScene.Waypoint at, BoardScene.Waypoint to) {
+        return !from.coords().equals(at.coords()) && !at.coords().equals(to.coords())
+              && !changesGear(from, at) && !changesGear(at, to) && !changesPosture(from, at)
+              && (!changesPosture(at, to) || falls(at, to));
+    }
+
+    /** Only the render copy folds intermediate facing steps into travel. */
     private static void blendTravelTurns(List<BoardScene.Waypoint> path) {
         for (int first = 1; first < path.size() - 1; first++) {
             int last = first;
@@ -476,14 +561,9 @@ final class UnitMotion {
                 last++;
             }
             if (last > first && last < path.size() - 1
-                  && travelDistance(path.get(first - 1), path.get(first)) > 0
-                  && travelDistance(path.get(last), path.get(last + 1)) > 0
+                  && canTurnThrough(path.get(first - 1), path.get(last), path.get(last + 1))
                   && Math.abs(UpperBodyTurn.shortestTurn(heading(path.get(last), path.get(last + 1))
-                        - heading(path.get(first - 1), path.get(first)))) < 179.99
-                  && !changesGear(path.get(first - 1), path.get(first))
-                  && !changesPosture(path.get(first - 1), path.get(first))
-                  && !changesGear(path.get(last), path.get(last + 1))
-                  && !changesPosture(path.get(last), path.get(last + 1))) {
+                        - heading(path.get(first - 1), path.get(first)))) < 179.99) {
                 path.subList(first, last).clear();
             }
         }
@@ -501,9 +581,9 @@ final class UnitMotion {
         List<PosturePause> postures = new ArrayList<>();
         if (type == EntityMovementType.MOVE_JUMP) {
             JumpArc arc = jumpArc(path, jumpMP, gravity);
-            double end = addPosture(postures, path.getFirst(), path.getLast(), arc.duration());
+            double end = addPosture(postures, path.getFirst(), path.getLast(), arc.duration(), 0);
             return new Playback(path, end, arc, type, false, sequence,
-                  List.of(), List.of(), List.copyOf(postures), stagger, settle);
+                  List.of(), List.of(), List.copyOf(postures), List.of(), stagger, settle);
         }
         // A fighter in flight is already at speed: it neither sets off from nothing nor brakes to a stop.
         double flightPace = flightPace(path);
@@ -512,6 +592,7 @@ final class UnitMotion {
         List<GearPause> gear = new ArrayList<>();
         List<Travel> travel = new ArrayList<>();
         int blockStart = 0;
+        float steps = 0, stride = 0, pivots = 0;
         for (int i = 1; i < path.size(); i++) {
             var from = path.get(i - 1);
             var to = path.get(i);
@@ -519,7 +600,7 @@ final class UnitMotion {
                   && !Boolean.TRUE.equals(to.hullDown());
             if (standing) {
                 if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
-                time = addPosture(postures, from, to, time);
+                time = addPosture(postures, from, to, time, 0);
                 blockStart = travel.size();
             }
             boolean changes = changesGear(path.get(i - 1), path.get(i));
@@ -534,15 +615,31 @@ final class UnitMotion {
             double seconds = flightPace > 0
                   ? flightSeconds(path.get(i - 1), path.get(i), distances[distances.length - 1], flightPace)
                   : travelSeconds(path.get(i - 1), path.get(i), distances[distances.length - 1], type, movementMP);
-            boolean turningInPlace = seconds > 0 && travelDistance(path.get(i - 1), path.get(i)) == 0;
-            if (turningInPlace) {
+            float distance = (float) distances[distances.length - 1];
+            boolean turningInPlace = seconds > 0 && distance == 0;
+            float pivot = turningInPlace ? pivotTurn(from, to) : 0;
+            // The server normally sends an in-place stand followed by a separate step or turn.
+            // Only overlap a real departure. A stand alone, a new fall or a gear change stays in place.
+            if (ramps && !transport && !changes && (distance > 0 || pivot != 0) && !postures.isEmpty()) {
+                var rise = postures.getLast();
+                if (rise.end() == time && rise.to().proneCause() == ProneCause.NONE && falls(rise.to(), rise.from())) {
+                    postures.set(postures.size() - 1, new PosturePause(rise.from(), rise.to(), rise.start(),
+                          rise.end(), 0, Math.min(BLEND_SECONDS, seconds)));
+                }
+            }
+            // One acceleration curve per uninterrupted turn, including turns longer than 180 degrees.
+            if (turningInPlace && (i == 1 || pivot * pivotTurn(path.get(i - 2), from) <= 0)) {
                 if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 blockStart = travel.size();
             }
             double end = time + seconds;
-            travel.add(new Travel(time, end, null, distances));
+            float direction = distance > 0 && MathUtils.cosDeg(heading(from, to) - from.facing() * 60) < -.001f ? -1 : 1;
+            travel.add(new Travel(time, end, null, distances, steps, stride, direction, pivots, Math.abs(pivot)));
+            steps += distance;
+            stride += distance * direction;
+            pivots += Math.abs(pivot);
             time = end;
-            if (turningInPlace) {
+            if (turningInPlace && (i + 1 == path.size() || pivot * pivotTurn(to, path.get(i + 1)) <= 0)) {
                 if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 blockStart = travel.size();
             }
@@ -556,13 +653,60 @@ final class UnitMotion {
                 if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex); }
                 double postureStart = type == EntityMovementType.MOVE_NONE
                       ? Math.max(travel.getLast().start(), time - POSTURE_SECONDS) : time;
-                time = Math.max(time, addPosture(postures, from, to, postureStart));
+                double blend = ramps && !changes && distance > 0 && falls(from, to)
+                      ? Math.min(BLEND_SECONDS, (time - travel.getLast().start()) * .5) : 0;
+                time = Math.max(time, addPosture(postures, from, to, postureStart, blend));
                 blockStart = travel.size();
             }
         }
         if (ramps) { time += rampTravel(travel, blockStart, path, speedGainPerHex, through ? 1 : 0); }
         return new Playback(path, time + (transport ? UNLOAD_SECONDS : 0), null, type, transport, sequence,
-              List.copyOf(travel), List.copyOf(gear), List.copyOf(postures), stagger, settle);
+              List.copyOf(travel), List.copyOf(gear), List.copyOf(postures),
+              ramps && pivots > 0 ? pivotBlends(path, travel, postures) : List.of(), stagger, settle);
+    }
+
+    private static List<Pivot> pivotBlends(List<BoardScene.Waypoint> path, List<Travel> travel, List<PosturePause> postures) {
+        List<Pivot> pivots = new ArrayList<>();
+        int posture = 0;
+        for (int i = 0; i < travel.size(); i++) {
+            var first = travel.get(i);
+            if (first.pivot() == 0) { continue; }
+            int begin = i;
+            float turns = pivotTurn(path.get(i), path.get(i + 1));
+            while (i + 1 < travel.size() && travel.get(i + 1).easing() == first.easing()) {
+                i++;
+                turns += pivotTurn(path.get(i), path.get(i + 1));
+            }
+            var last = travel.get(i);
+            double lead = 0, tail = 0;
+            double window = Math.min(BLEND_SECONDS, (last.end() - first.start()) / 3);
+            while (posture < postures.size() && postures.get(posture).end() <= first.start()) {
+                var pause = postures.get(posture++);
+                if (pause.end() == first.start()) { lead = pause.launch(); }
+            }
+            if (begin > 0) {
+                var before = travel.get(begin - 1);
+                if (before.distance() > 0 && Math.abs(before.end() - first.start()) < 1e-9) {
+                    lead = Math.min(window, .5 * (before.end() - before.start()));
+                }
+            }
+            if (i + 1 < travel.size()) {
+                var after = travel.get(i + 1);
+                if (after.distance() > 0 && Math.abs(last.end() - after.start()) < 1e-9) {
+                    tail = Math.min(window, .5 * (after.end() - after.start()));
+                }
+            }
+            pivots.add(new Pivot(first.start() - lead, (first.start() + last.end()) * .5, last.end() + tail,
+                  path.get(begin).facing(), turns, first.pivots(), lead > 0 ? lead : window, tail > 0 ? tail : window));
+        }
+        return List.copyOf(pivots);
+    }
+
+    private static float pivotTurn(BoardScene.Waypoint from, BoardScene.Waypoint to) {
+        // A single waypoint can carry both the recovery and its new facing.
+        boolean pivot = from.samePoseExceptFacing(to) || (from.coords().equals(to.coords()) && from.elevation() == to.elevation()
+              && to.proneCause() == ProneCause.NONE && falls(to, from));
+        return pivot ? UpperBodyTurn.shortestTurn((to.facing() - from.facing()) * 60) / 60 : 0;
     }
 
     static boolean changesPosture(BoardScene.Waypoint from, BoardScene.Waypoint to) {
@@ -579,11 +723,11 @@ final class UnitMotion {
               || from.coords().equals(to.coords()) && (changesPosture(from, to) || from.elevation() != to.elevation());
     }
 
-    private static double addPosture(List<PosturePause> pauses, BoardScene.Waypoint from, BoardScene.Waypoint to, double time) {
+    private static double addPosture(List<PosturePause> pauses, BoardScene.Waypoint from, BoardScene.Waypoint to, double time, double blend) {
         if (!changesPosture(from, to)) {
             return time;
         }
-        pauses.add(new PosturePause(from, to, time, time + POSTURE_SECONDS));
+        pauses.add(new PosturePause(from, to, time, time + POSTURE_SECONDS, blend, 0));
         return time + POSTURE_SECONDS;
     }
 
@@ -636,8 +780,8 @@ final class UnitMotion {
             double scale = seconds == 0 ? 1 : easing.duration() / seconds;
             for (int i = begin; i < end; i++) {
                 Travel leg = travel.get(i);
-                travel.set(i, new Travel(time + (leg.start() - oldStart) * scale,
-                      time + (leg.end() - oldStart) * scale, easing, leg.distances()));
+                travel.set(i, leg.timed(time + (leg.start() - oldStart) * scale,
+                      time + (leg.end() - oldStart) * scale, easing));
             }
             time = travel.get(end - 1).end();
         }
@@ -779,6 +923,11 @@ final class UnitMotion {
     }
 
     private static float travelFacing(Playback playback, double seconds) {
+        var pivot = playback.pivot(seconds);
+        if (pivot != null) {
+            float angle = (pivot.from() + pivot.turns() * pivot.fraction(seconds)) * 60;
+            return angle - 360 * (float) Math.floor(angle / 360);
+        }
         float progress = progress(playback, seconds);
         if (playback.jump() != null) {
             return MathUtils.lerpAngleDeg(playback.path().getFirst().facing() * 60,
@@ -810,7 +959,7 @@ final class UnitMotion {
 
     /** How far down a fall is at {@code t} of its time: it topples, gathering speed until it hits the ground. */
     static float fall(float t) {
-        t = MathUtils.clamp(t, 0, 1);
+        t = Math.clamp(t, 0, 1);
         return t * t * (.4f + .6f * t);
     }
 
@@ -845,11 +994,7 @@ final class UnitMotion {
     record WaterImpact(Vector3 position, float age, float drop, float facing, long sequence) { }
 
     /** A fall's splash is sampled from the posture clock, so pausing, skipping and low frame rates agree. */
-    WaterImpact waterImpact(BoardScene scene) {
-        return waterImpact(scene, GpuWaterImpacts.LIFETIME);
-    }
-
-    WaterImpact waterImpact(BoardScene scene, float lifetime) {
+    WaterImpact waterImpact(BoardScene scene, float standingHeight, float lifetime) {
         Playback playback = isMoving() ? remaining.getFirst() : arrivedPlayback;
         if (playback == null) { return null; }
         // Arrival already counted the settle interval in settledSeconds.
@@ -857,27 +1002,43 @@ final class UnitMotion {
         WaterImpact impact = null;
         for (var pause : playback.postures()) {
             if (time < pause.start() || time > pause.end() + lifetime) { continue; }
-            if (Posture.of(pause.from()).fallen() > 0 || Posture.of(pause.to()).fallen() == 0) { continue; }
+            if (!falls(pause.from(), pause.to())) { continue; }
             BoardScene.Tile water = scene.tile(pause.to().coords());
             if (water == null || !water.liquid().present() || water.liquid().molten() || water.frozen()) { continue; }
+            // The last stride blends into the fall but has settled by impact. A shove can still
+            // carry the body through the surface, even when it comes to rest fully submerged.
+            boolean displaced = playback.type() == EntityMovementType.MOVE_NONE
+                  && (!pause.from().coords().equals(pause.to().coords()) || pause.from().elevation() != pause.to().elevation());
+            float base = pause.to().elevation();
+            float submerged = water.elevation() - (displaced ? Math.max(base, pause.from().elevation()) : base);
+            if (base >= water.elevation() || submerged >= standingHeight) { continue; }
+            // Sample the lowest exposed part of the torso. At depth two a superheavy's waist is already underwater.
+            float contactHeight = Math.max(1, submerged) + .15f;
+            float level = BoardGeometry.level();
+            float surface = BoardGeometry.waterZ(water);
             double contact = pause.start() + (pause.end() - pause.start()) * .65;
-            // Follow a falling body into the water, including vertical drops and a simultaneous displacement.
+            // With planted feet only the fall curve changes. Avoid rebuilding the whole route and pose at each sample.
             for (int step = 0; step <= 32; step++) {
-                double at = pause.start() + (pause.end() - pause.start()) * step / 32;
-                var point = position(playback, at);
-                float torso = point.z + BoardGeometry.level() * (1.15f - .9f * posture(playback, at).fallen());
-                if (BoardGeometry.contains(water.coords(), point.x, point.y) && torso <= BoardGeometry.waterZ(water)) {
+                float fraction = step / 32f;
+                double at = pause.start() + (pause.end() - pause.start()) * fraction;
+                float z = base * level;
+                if (displaced) {
+                    var point = position(playback, at);
+                    if (!BoardGeometry.contains(water.coords(), point.x, point.y)) { continue; }
+                    z = point.z;
+                }
+                if (z + level * (contactHeight - .9f * fall(fraction)) <= surface) {
                     contact = at;
                     break;
                 }
             }
             float age = (float) (time - contact);
             if (age < 0 || age > lifetime) { continue; }
-            var point = position(playback, contact);
-            if (!BoardGeometry.contains(water.coords(), point.x, point.y)) {
-                point = BoardGeometry.center(water.coords(), water.elevation());
+            var point = displaced ? position(playback, contact) : BoardGeometry.center(water.coords(), base);
+            if (displaced && !BoardGeometry.contains(water.coords(), point.x, point.y)) {
+                point = BoardGeometry.center(water.coords(), base);
             }
-            point.z = BoardGeometry.waterZ(water) + .25f;
+            point.z = surface + .25f;
             float drop = Math.max(0, pause.from().elevation() - water.elevation());
             var side = pause.to().fallSide();
             float heading = pause.to().facing() * 60 + Posture.lead(side) - Posture.lyingTurn(side);
@@ -917,7 +1078,7 @@ final class UnitMotion {
         return surfacePosition(remaining.getFirst(), elapsed, position, scene);
     }
 
-    private static Vector3 surfacePosition(Playback playback, double seconds, Vector3 position, BoardScene scene) {
+    private Vector3 surfacePosition(Playback playback, double seconds, Vector3 position, BoardScene scene) {
         if (playback.jump() != null) { return position; }
         int index = Math.min((int) (progress(playback, seconds) * (playback.path().size() - 1)), playback.path().size() - 2);
         BoardScene.Waypoint from = playback.path().get(index), to = playback.path().get(index + 1);
@@ -930,7 +1091,7 @@ final class UnitMotion {
             if (from.coords().translated(direction).equals(to.coords())
                   && BoardSurface.hasRoadApproach(start, end, direction)) {
                 BoardScene.Tile tile = BoardGeometry.contains(from.coords(), position.x, position.y) ? start : end;
-                return new Vector3(position.x, position.y, new BoardSurface(scene, tile).height(position.x, position.y));
+                return new Vector3(position.x, position.y, surfaces.height(scene, tile, position.x, position.y));
             }
         }
         return position;
@@ -975,13 +1136,14 @@ final class UnitMotion {
         if (!isMoving()) {
             return new Sample(false, EntityMovementType.MOVE_NONE, 1, 0, 0, 1, arrivalHeading, settledSeconds, arrivedProne, arrival, null, null, null, sequence,
                   arrivedGroup == null ? null : new Group(arrivedGroup, arrivedGroup.duration() + arrivedGroup.stagger() + settledSeconds),
-                  rebound(), 0);
+                  rebound(), 0, 0, 0, 0);
         }
         Playback playback = remaining.getFirst();
-        Sample pose = sample(playback, elapsed);
+        Sample pose = sample(playback, elapsed, facing);
+        if (playback.stagger() == 0) { return pose; }
         return new Sample(pose.moving(), pose.type(), pose.progress(), pose.steps(), pose.turn(), pose.forward(), pose.heading(),
               pose.settledSeconds(), pose.proneCause(), pose.boarding(), pose.jets(), pose.aeroState(), pose.gear(), pose.sequence(),
-              playback.stagger() == 0 ? null : new Group(playback, elapsed), pose.posture(), pose.lateral());
+              new Group(playback, elapsed), pose.posture(), pose.lateral(), pose.stride(), pose.pivots(), pose.activity());
     }
 
     /**
@@ -999,24 +1161,34 @@ final class UnitMotion {
         return new Posture(down.crouch(), 1 - REBOUND * lift, down.side(), false, 1, down.kneel(), Float.NaN, Float.NaN);
     }
 
-    private static Sample sample(Playback playback, double seconds) {
+    private static Sample sample(Playback playback, double seconds, float facing) {
         float progress = progress(playback, seconds);
-        float facing = facing(playback, seconds);
         float step = progress * (playback.path().size() - 1);
         int index = Math.min((int) step, playback.path().size() - 2);
         var from = playback.path().get(index);
         var to = playback.path().get(index + 1);
-        float distance = playback.jump() == null ? 0
-              : (float) (horizontalDistance(playback.path().getFirst(), playback.path().getLast()) * progress);
+        float distance, stride, pivots;
+        float turn = UpperBodyTurn.shortestTurn((to.facing() - from.facing()) * 60);
+        var state = aeroState(from, to);
         float dx, dy;
         if (playback.jump() == null) {
-            for (int i = 1; i <= index + 1; i++) {
-                distance += distanceAt(playback.travel().get(i - 1).distances(), i == index + 1 ? step - index : 1);
+            var leg = playback.travel().get(index);
+            float traveled = distanceAt(leg.distances(), step - index);
+            distance = leg.steps() + traveled;
+            stride = leg.stride() + leg.direction() * traveled;
+            var pivot = playback.pivot(seconds);
+            if (state == null || state == BoardScene.AeroState.LANDED) {
+                turn = pivot == null ? 0 : pivot.turn(seconds);
             }
+            pivots = pivot == null ? leg.pivots() + leg.pivot() * (step - index)
+                  : pivot.before() + Math.abs(pivot.turns()) * pivot.fraction(seconds);
             var tangent = curve(playback.path(), index, step - index, true);
             dx = tangent.x;
             dy = tangent.y;
         } else {
+            distance = (float) (horizontalDistance(playback.path().getFirst(), playback.path().getLast()) * progress);
+            stride = distance;
+            pivots = 0;
             dx = BoardGeometry.centerX(playback.path().getLast().coords()) - BoardGeometry.centerX(playback.path().getFirst().coords());
             dy = BoardGeometry.centerY(playback.path().getLast().coords()) - BoardGeometry.centerY(playback.path().getFirst().coords());
         }
@@ -1035,30 +1207,48 @@ final class UnitMotion {
             jets = new JumpJets(playback.sequence(), flame, 1 - progress, (float) seconds, playback);
         }
         LandingGear gear = landingGear(playback, seconds);
-        BoardScene.AeroState state = aeroState(from, to);
-        float turn = UpperBodyTurn.shortestTurn((to.facing() - from.facing()) * 60);
-        if (playback.jump() == null && (state == null || state == BoardScene.AeroState.LANDED) && travelDistance(from, to) > 0) {
-            // The curved route already drives the walking gait; adding pivot steps would jump its phase at corners.
-            turn = 0;
-        }
         return new Sample(seconds < playback.duration(), playback.type(), progress, distance,
               turn,
               MathUtils.cosDeg(direction - facing), direction, (float) Math.max(0, seconds - playback.duration()), posture, boarding(playback, seconds), jets,
               gear == null ? state : BoardScene.AeroState.LANDED, gear, playback.sequence(), null, posture(playback, seconds),
-              MathUtils.sinDeg(direction - facing));
+              MathUtils.sinDeg(direction - facing), stride, pivots, activity(playback, seconds, progress));
+    }
+
+    private static double smooth(double t) {
+        return t * t * (3 - 2 * t);
+    }
+
+    /** Fade locomotion in simulation time, independent of route length and waypoint density. */
+    private static float activity(Playback playback, double seconds, float progress) {
+        if (playback.jump() != null || playback.transport() || playback.type() == EntityMovementType.MOVE_NONE
+              || (playback.postures().isEmpty() && playback.travel().getFirst().easing() == null)) {
+            return Sample.envelope(seconds < playback.duration(), progress);
+        }
+        double start = playback.travel().getFirst().start();
+        double end = playback.travel().getLast().end();
+        // Bound the gait by the surrounding postures. A failed stand has no travel between them.
+        for (int i = 0; i < playback.postures().size(); i++) {
+            var pause = playback.postures().get(i);
+            if (seconds < pause.end() - pause.launch()) {
+                end = pause.start() + pause.blend();
+                break;
+            }
+            start = pause.end() - pause.launch();
+        }
+        return (float) smooth(Math.clamp(Math.min(seconds - start, end - seconds) / BLEND_SECONDS, 0, 1));
     }
 
     private static Posture posture(Playback playback, double seconds) {
         var point = playback.path().getFirst();
         var side = point.fallSide();
         for (PosturePause pause : playback.postures()) {
-            if (seconds < pause.start()) {
+            if (seconds < pause.start() - pause.blend()) {
                 break;
             }
             if (seconds < pause.end()) {
-                float t = (float) ((seconds - pause.start()) / POSTURE_SECONDS);
+                float t = (float) (pause.elapsed(seconds) / POSTURE_SECONDS);
                 // A fall gathers speed until it hits the ground; any other change of posture eases in and out.
-                t = falls(pause.from(), pause.to()) ? fall(t) : t * t * (3 - 2 * t);
+                t = falls(pause.from(), pause.to()) ? fall(t) : (float) smooth(t);
                 var from = Posture.of(pause.from());
                 var to = Posture.of(pause.to());
                 boolean rising = from.fallen() > to.fallen();
@@ -1107,6 +1297,17 @@ final class UnitMotion {
             return playback.jump().progress(seconds);
         }
         // Ease continuous travel once; boarding, gear, posture and stationary turns delimit blocks.
+        for (int i = 0; i < playback.postures().size(); i++) {
+            var pause = playback.postures().get(i);
+            if (seconds < pause.start() - 2 * pause.blend()) { break; }
+            if (pause.launch() > 0 && seconds > pause.end() - pause.launch() && seconds < pause.end() + pause.launch()) {
+                seconds = pause.leaving(seconds);
+            }
+            if (seconds < pause.start() + pause.blend()) {
+                seconds = pause.travelTime(seconds);
+                break;
+            }
+        }
         for (int first = 0; first < playback.travel().size();) {
             int last = first;
             while (last + 1 < playback.travel().size()
@@ -1117,6 +1318,12 @@ final class UnitMotion {
             double start = playback.travel().get(first).start(), end = playback.travel().get(last).end();
             if (seconds <= end) {
                 Easing easing = playback.travel().get(first).easing();
+                // Release the planted foot gradually as a pivot feeds the next stride.
+                if (first > 0 && easing != null && playback.travel().get(first - 1).pivot() > 0
+                      && playback.travel().get(first).distance() > 0 && seconds > start) {
+                    double t = (seconds - start) / Math.min(BLEND_SECONDS, (end - start) * .5);
+                    if (t < 1) { seconds = start + (seconds - start) * t * (2 - t); }
+                }
                 float fraction = end == start ? 1 : (float) Math.clamp((seconds - start) / (end - start), 0, 1);
                 seconds = start + (easing == null ? fraction * fraction * (3 - 2 * fraction)
                       : easing.progress(seconds - start)) * (end - start);
@@ -1145,7 +1352,7 @@ final class UnitMotion {
             case DRIVE -> progress(playback, seconds);
             case UNLOAD -> (float) ((seconds - playback.duration() + UNLOAD_SECONDS) / UNLOAD_SECONDS);
         };
-        return new Boarding(playback.sequence(), stage, MathUtils.clamp(fraction, 0, 1),
+        return new Boarding(playback.sequence(), stage, Math.clamp(fraction, 0, 1),
               playback.path().getFirst().coords().hashCode(), playback.path().getLast().coords().hashCode(),
               arrivalHeading(playback.path()), playback.path());
     }
@@ -1162,8 +1369,7 @@ final class UnitMotion {
         var from = path.get(index - 1);
         var at = path.get(index);
         var to = path.get(index + 1);
-        if (horizontalDistance(from, at) == 0 || horizontalDistance(at, to) == 0
-              || changesGear(from, at) || changesGear(at, to) || changesPosture(from, at) || changesPosture(at, to)) {
+        if (!canTurnThrough(from, at, to)) {
             return 0;
         }
         return Math.abs(UpperBodyTurn.shortestTurn(heading(at, to) - heading(from, at)));
@@ -1256,7 +1462,7 @@ final class UnitMotion {
     }
 
     private static float distanceAt(double[] distances, float progress) {
-        float step = MathUtils.clamp(progress, 0, 1) * (distances.length - 1);
+        float step = Math.clamp(progress, 0, 1) * (distances.length - 1);
         int index = Math.min((int) step, distances.length - 2);
         return (float) (distances[index] + (distances[index + 1] - distances[index]) * (step - index));
     }

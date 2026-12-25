@@ -6,6 +6,8 @@ import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,9 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.LongMap;
-import com.badlogic.gdx.utils.ObjectSet;
+import org.megamek.render.math.Vector3;
 
 /**
  * The ground carriageways reserve. {@link #mesh} lays each reserved piece of a hex at its road's grade, beside the hex's
@@ -56,6 +56,8 @@ final class BoardRoadCut {
     }
 
     private static final int OUTSIDE = -2, TOP = -1;
+    /** Barycentric probes of the centre and three edge midpoints of a replacement triangle. */
+    private static final float[][] FLAT_PROBES = { { 1 / 3f, 1 / 3f }, { .5f, 0 }, { 0, .5f }, { .5f, .5f } };
 
     /** A cut face's two edges, its top and its foot, from a to b, facing (fx, fy) towards the lower side. */
     interface WallBuilder {
@@ -82,10 +84,7 @@ final class BoardRoadCut {
     private final float cx, cy;
     /** The cell's edges that are the board's, by edge bit: the board's cut below them reaches a road's surface exactly. */
     private final int boardEdges;
-    /** The road faces last sampled, on a grid of {@link #ROAD_CELL} cells by their bounds; see {@link #roadHeight}. */
-    private List<BoardSurface.Face> indexed;
-    private final LongMap<List<BoardSurface.Face>> roadCells = new LongMap<>();
-    private final ObjectSet<BoardSurface.Face> visited = new ObjectSet<>();
+    private RoadIndex index;
     /** Size of a road lookup cell, in tile pixels. */
     private static final float ROAD_CELL = 4;
 
@@ -362,16 +361,25 @@ final class BoardRoadCut {
             ends.computeIfAbsent(s.by(), key -> new ArrayList<>()).add(s.bx());
         }
         // A crossing where the grade bends along the side, for any source meeting there, holds the road's shape: it stays.
-        Set<Point> bends = new HashSet<>();
+        Set<Point> keep = new HashSet<>(), tested = new HashSet<>();
+        float[] endpoints = new float[2 * sweep.segments().size()];
         for (int source = 0; source < triangles.size(); source++) {
+            if (triangles.get(source).isEmpty()) { continue; }
+            // A crossing belongs to several triangles. Only the current source can share its test and endpoint
+            // heights. A road, the track beside it and the ground may all meet here at different elevations.
+            tested.clear();
+            boolean graded = source > 0 && pieces.get(source - 1).grade().graded();
+            if (graded) { Arrays.fill(endpoints, Float.NaN); }
             for (Point[] t : triangles.get(source)) {
                 for (Point p : t) {
-                    if (!bends.contains(p) && !end(p, ends) && bends(p, source - 1, sweep.segments())) { bends.add(p); }
+                    if (tested.add(p) && !keep.contains(p) && !end(p, ends)
+                          && bends(p, source - 1, sweep.segments(), graded ? endpoints : null)) {
+                        keep.add(p);
+                    }
                 }
             }
         }
         // A crossing whose rejoined faces would leave the grade, in any source, stays in every source.
-        Set<Point> keep = new HashSet<>(bends);
         List<List<Point[]>> kept = new ArrayList<>();
         for (boolean again = true; again; ) {
             Set<Point> failed = new HashSet<>();
@@ -431,7 +439,10 @@ final class BoardRoadCut {
                 int i = t[0].equals(v) ? 0 : t[1].equals(v) ? 1 : 2;
                 next.put(t[(i + 1) % 3], t[(i + 2) % 3]);
             }
-            Point start = next.keySet().stream().filter(w -> !next.containsValue(w)).findFirst().orElse(null);
+            Point start = null;
+            for (Point w : next.keySet()) {
+                if (!next.containsValue(w)) { start = w; break; }
+            }
             List<Point> ring = new ArrayList<>();
             for (Point w = start; w != null && ring.size() <= fan.size(); w = next.get(w)) { ring.add(w); }
             if (ring.size() != fan.size() + 1) {
@@ -478,11 +489,12 @@ final class BoardRoadCut {
 
     /** Whether faces lie on a source's surface: at their middles and the middles of their edges, within .001 of a hex. */
     private boolean flat(List<Point[]> faces, int source) {
+        if (source == TOP || !pieces.get(source).grade().graded()) { return true; }
         float tolerance = .001f * BoardGeometry.hexScale();
         for (Point[] t : faces) {
             float ha = height(source, t[0].x(), t[0].y()), hb = height(source, t[1].x(), t[1].y());
             float hc = height(source, t[2].x(), t[2].y());
-            for (float[] w : new float[][] { { 1 / 3f, 1 / 3f }, { .5f, 0 }, { 0, .5f }, { .5f, .5f } }) {
+            for (float[] w : FLAT_PROBES) {
                 float x = t[0].x() + w[0] * (t[1].x() - t[0].x()) + w[1] * (t[2].x() - t[0].x());
                 float y = t[0].y() + w[0] * (t[1].y() - t[0].y()) + w[1] * (t[2].y() - t[0].y());
                 if (Math.abs(height(source, x, y) - (ha + w[0] * (hb - ha) + w[1] * (hc - ha))) > tolerance) { return false; }
@@ -501,15 +513,23 @@ final class BoardRoadCut {
 
     /**
      * Whether a source's surface bends along the side through a row's crossing: its height there departs from the straight
-     * line between the side's own ends.
+     * line between the side's own ends. Level sources need no endpoint heights, but even they retain a point
+     * when no side through it was found.
      */
-    private boolean bends(Point p, int source, List<Segment> sides) {
-        for (Segment s : sides) {
+    private boolean bends(Point p, int source, List<Segment> sides, float[] endpoints) {
+        for (int i = 0; i < sides.size(); i++) {
+            Segment s = sides.get(i);
             if (s.ay() == s.by() || p.y() <= s.low() || p.y() >= s.high() || Math.abs(s.x(p.y()) - p.x()) > 4 * epsilon) {
                 continue;
             }
+            if (endpoints == null) { return false; }
+            int start = 2 * i;
+            if (Float.isNaN(endpoints[start])) {
+                endpoints[start] = height(source, s.ax(), s.ay());
+                endpoints[start + 1] = height(source, s.bx(), s.by());
+            }
             float u = (p.y() - s.ay()) / (s.by() - s.ay());
-            float straight = height(source, s.ax(), s.ay()) + u * (height(source, s.bx(), s.by()) - height(source, s.ax(), s.ay()));
+            float straight = endpoints[start] + u * (endpoints[start + 1] - endpoints[start]);
             return Math.abs(height(source, p.x(), p.y()) - straight) > .001f * BoardGeometry.hexScale();
         }
         return true;
@@ -687,7 +707,7 @@ final class BoardRoadCut {
             if (checkPlanes) {
                 // A natural top is cut at the headroom and a fill's depth under the road (see reserved).
                 boolean surfaceCut = !(natural && top && !pouredHere);
-                List<BoardSurface.Face> planes = nudge > 0 || pouredTop ? List.of() : near(road, minX, minY, maxX, maxY);
+                List<BoardSurface.Face> planes = nudge > 0 || pouredTop ? List.of() : index(road).near(minX, minY, maxX, maxY);
                 if (planes.isEmpty()) {
                     Segment first = surfaceCut ? zero(under[0], under[1], under[2]) : zero(over[0], over[1], over[2]);
                     Segment second = surfaceCut ? zero(over[0], over[1], over[2])
@@ -809,58 +829,100 @@ final class BoardRoadCut {
         return result;
     }
 
-    /** The road's emitted surface at a point, as BoardSurface#sampleHeight finds it, from the faces whose cell holds it. */
-    private float roadHeight(List<BoardSurface.Face> road, float x, float y, float fallback) {
-        List<BoardSurface.Face> near = near(road, x, y, x, y);
-        return near.isEmpty() ? fallback : BoardSurface.sampleHeight(near, x, y, fallback);
+    private RoadIndex index(List<BoardSurface.Face> road) {
+        if (index == null || road != index.faces) { index = new RoadIndex(road); }
+        return index;
     }
 
-    /** The road faces whose cells hold any of the given bounds. */
-    private List<BoardSurface.Face> near(List<BoardSurface.Face> road, float minX, float minY, float maxX, float maxY) {
-        float cell = ROAD_CELL * BoardGeometry.hexScale();
-        if (road != indexed) {
-            indexed = road;
-            roadCells.clear();
-            // Past the bounds by the sample's border tolerance, so every face it may take is in the cell.
+    private float roadHeight(List<BoardSurface.Face> road, float x, float y, float fallback) {
+        float height = index(road).height(x, y);
+        return Float.isFinite(height) ? height : fallback;
+    }
+
+    /** One hex's road mesh. Store contiguous cell ranges so a height probe needs no map or temporary collection. */
+    private static final class RoadIndex {
+        private final List<BoardSurface.Face> faces, entries;
+        private final float cell = ROAD_CELL * BoardGeometry.hexScale();
+        private final int left, bottom, columns, rows;
+        private final int[] start, faceId;
+        private final BitSet seen = new BitSet();
+        private final List<BoardSurface.Face> nearby = new ArrayList<>();
+
+        RoadIndex(List<BoardSurface.Face> road) {
+            faces = road;
+            int[] bounds = new int[road.size() * 4];
+            int x0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, y0 = x0, y1 = x1;
+            // Cover the border tolerance used by BoardSurface.sampleHeight.
             float pad = .002f * BoardGeometry.hexScale();
-            for (BoardSurface.Face face : road) {
+            for (int i = 0; i < road.size(); i++) {
+                var face = road.get(i);
                 Vector3 a = face.a(), b = face.b(), c = face.c();
-                int x0 = (int) Math.floor((Math.min(a.x, Math.min(b.x, c.x)) - pad) / cell);
-                int x1 = (int) Math.floor((Math.max(a.x, Math.max(b.x, c.x)) + pad) / cell);
-                int y0 = (int) Math.floor((Math.min(a.y, Math.min(b.y, c.y)) - pad) / cell);
-                int y1 = (int) Math.floor((Math.max(a.y, Math.max(b.y, c.y)) + pad) / cell);
-                for (int i = x0; i <= x1; i++) {
-                    for (int j = y0; j <= y1; j++) {
-                        long key = cellKey(i, j);
-                        List<BoardSurface.Face> bucket = roadCells.get(key);
-                        if (bucket == null) {
-                            bucket = new ArrayList<>();
-                            roadCells.put(key, bucket);
-                        }
-                        bucket.add(face);
+                int k = 4 * i;
+                bounds[k] = coordinate(Math.min(a.x, Math.min(b.x, c.x)) - pad);
+                bounds[k + 1] = coordinate(Math.max(a.x, Math.max(b.x, c.x)) + pad);
+                bounds[k + 2] = coordinate(Math.min(a.y, Math.min(b.y, c.y)) - pad);
+                bounds[k + 3] = coordinate(Math.max(a.y, Math.max(b.y, c.y)) + pad);
+                x0 = Math.min(x0, bounds[k]);
+                x1 = Math.max(x1, bounds[k + 1]);
+                y0 = Math.min(y0, bounds[k + 2]);
+                y1 = Math.max(y1, bounds[k + 3]);
+            }
+            left = road.isEmpty() ? 0 : x0;
+            bottom = road.isEmpty() ? 0 : y0;
+            columns = road.isEmpty() ? 0 : x1 - x0 + 1;
+            rows = road.isEmpty() ? 0 : y1 - y0 + 1;
+            start = new int[columns * rows + 1];
+            for (int i = 0; i < bounds.length; i += 4) {
+                for (int x = bounds[i]; x <= bounds[i + 1]; x++) {
+                    for (int y = bounds[i + 2]; y <= bounds[i + 3]; y++) { start[offset(x, y)]++; }
+                }
+            }
+            for (int i = 1; i < start.length; i++) { start[i] += start[i - 1]; }
+            faceId = new int[start[start.length - 1]];
+            entries = Arrays.asList(new BoardSurface.Face[faceId.length]);
+            // Fill backwards from the end offsets to preserve the original order in every cell.
+            for (int i = bounds.length - 4; i >= 0; i -= 4) {
+                int id = i / 4;
+                for (int x = bounds[i]; x <= bounds[i + 1]; x++) {
+                    for (int y = bounds[i + 2]; y <= bounds[i + 3]; y++) {
+                        int slot = --start[offset(x, y)];
+                        entries.set(slot, road.get(id));
+                        faceId[slot] = id;
                     }
                 }
             }
         }
-        int x0 = (int) Math.floor(minX / cell), x1 = (int) Math.floor(maxX / cell);
-        int y0 = (int) Math.floor(minY / cell), y1 = (int) Math.floor(maxY / cell);
-        if (x0 == x1 && y0 == y1) { return roadCells.get(cellKey(x0, y0), List.of()); }
-        // A plane may span several cells. Keep the first visit in cell order, including ties at road mouths.
-        List<BoardSurface.Face> near = new ArrayList<>();
-        for (int i = x0; i <= x1; i++) {
-            for (int j = y0; j <= y1; j++) {
-                var bucket = roadCells.get(cellKey(i, j));
-                if (bucket == null) { continue; }
-                for (var face : bucket) {
-                    if (visited.add(face)) { near.add(face); }
+
+        private int coordinate(float value) { return (int) Math.floor(value / cell); }
+        private int offset(int x, int y) { return (x - left) * rows + y - bottom; }
+
+        float height(float x, float y) {
+            int i = coordinate(x), j = coordinate(y);
+            if (i < left || j < bottom || i >= left + columns || j >= bottom + rows) { return Float.NaN; }
+            int c = offset(i, j);
+            return BoardSurface.sampleHeight(entries, start[c], start[c + 1], x, y);
+        }
+
+        /** Scratch result consumed before the next bounds query. Keep first visits in cell order at tied road mouths. */
+        List<BoardSurface.Face> near(float minX, float minY, float maxX, float maxY) {
+            int x0 = Math.max(left, coordinate(minX)), x1 = Math.min(left + columns - 1, coordinate(maxX));
+            int y0 = Math.max(bottom, coordinate(minY)), y1 = Math.min(bottom + rows - 1, coordinate(maxY));
+            seen.clear();
+            nearby.clear();
+            for (int x = x0; x <= x1; x++) {
+                for (int y = y0; y <= y1; y++) {
+                    int c = offset(x, y);
+                    for (int i = start[c]; i < start[c + 1]; i++) {
+                        if (!seen.get(faceId[i])) {
+                            nearby.add(entries.get(i));
+                            seen.set(faceId[i]);
+                        }
+                    }
                 }
             }
+            return nearby;
         }
-        visited.clear();
-        return near;
     }
-
-    private static long cellKey(int i, int j) { return (long) i << 32 ^ (j & 0xffffffffL); }
 
     /**
      * The trace of a boundary segment's vertical plane on a face, in the face's (s, t) coordinates; null if none. On an
@@ -1073,7 +1135,7 @@ final class BoardRoadCut {
                   s.bx(), s.by());
             if (hit != null && hit[0] * length > epsilon && (1 - hit[0]) * length > epsilon) { stations.add(hit[0]); }
         }
-        for (BoardSurface.Face face : near(road, Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y))) {
+        for (BoardSurface.Face face : index(road).near(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y))) {
             corners.add(face.a());
             corners.add(face.b());
             corners.add(face.c());

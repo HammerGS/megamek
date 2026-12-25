@@ -6,9 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.BipedMek;
@@ -16,12 +13,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Vector3;
 
 class UnitFamilyScaleTest {
     @ParameterizedTest
     @CsvSource({ "1, 1, 18", ".9, 1, 18", "1, 1.3, 12", ".9, 1.3, 12", "1, .7, 30", ".9, .7, 30" })
     void referenceAssaultIsTwoLevelsBeforeUniformUnitScaling(float size, float hex, int level) throws Exception {
-        GdxNativesLoader.load();
         var original = BoardGeometry.tuning();
         var model = model(UnitFamilyScale.MEK);
         var reference = UnitModelDescriptor.read(Configuration.dataDir().toPath()
@@ -35,14 +32,12 @@ class UnitFamilyScaleTest {
             assertEquals(placed.x, placed.z, .00001f, "The authored proportions must survive world-unit conversion");
         } finally {
             BoardGeometry.tune(original);
-            model.dispose();
         }
     }
 
     @ParameterizedTest
     @EnumSource(UnitFamilyScale.class)
     void everyFamilyUsesTheSameUniformConversionBeforeItsReadabilityMultiplier(UnitFamilyScale family) {
-        GdxNativesLoader.load();
         var original = BoardGeometry.tuning();
         var reference = model(UnitFamilyScale.DEFAULT);
         var model = model(family);
@@ -58,28 +53,20 @@ class UnitFamilyScaleTest {
             }
         } finally {
             BoardGeometry.tune(original);
-            reference.dispose();
-            model.dispose();
         }
     }
 
     @ParameterizedTest
     @CsvSource({ "INFANTRY, 1", "BATTLE_ARMOR, 1", "PROTOMEK, -1", "MEK, -1", "VEHICLE, -1" })
     void facingSouthTurnsEveryUnitButTroopsWhoseFiguresTurnThemselves(UnitFamilyScale family, float north) {
-        GdxNativesLoader.load();
         var model = model(family);
-        try {
-            model.place(model.restPose(), Camera.orthographic().up, new Vector3(), 180, unit(false));
-            assertEquals(north, new Vector3(Vector3.Y).rot(model.instance.transform).nor().y, .0001f);
-        } finally {
-            model.dispose();
-        }
+        model.place(model.restPose(), Camera.orthographic().up, new Vector3(), 180, unit(false));
+        assertEquals(north, new Vector3(Vector3.Y).rot(model.restPose().transform).nor().y, .0001f);
     }
 
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void familyScaleStacksWithBoardTuningWithoutMovingTheUnitOrChangingOtherFamilies(boolean multiHex) {
-        GdxNativesLoader.load();
         var original = BoardGeometry.tuning();
         var family = UnitFamilyScale.INFANTRY;
         float originalSize = family.UNIT_SCALE, originalHeight = family.HEIGHT_SCALE;
@@ -90,15 +77,15 @@ class UnitFamilyScaleTest {
             BoardGeometry.tune(new BoardGeometry.Tuning(1.3f, .55f, 1.2f, 20, .8f, .81f));
             Vector3 baseline = place(model, unit);
             Vector3 otherBaseline = place(other, unit);
-            Vector3 anchor = model.instance.transform.getTranslation(new Vector3());
+            Vector3 anchor = model.restPose().transform.getTranslation(new Vector3());
             family.UNIT_SCALE = originalSize * 1.25f;
             family.HEIGHT_SCALE = originalHeight * 1.4f;
             assertScale(new Vector3(baseline).scl(1.25f, 1.25f, 1.75f), place(model, unit));
             assertScale(otherBaseline, place(other, unit));
-            assertScale(anchor, model.instance.transform.getTranslation(new Vector3()));
-            assertEquals(model.instance.transform.getScaleX(), model.horizontalScale(unit), .0001f,
+            assertScale(anchor, model.restPose().transform.getTranslation(new Vector3()));
+            assertEquals(model.restPose().transform.getScaleX(), model.horizontalScale(unit), .0001f,
                   "Animation distance conversion must match actual placement");
-            assertEquals(model.instance.transform.getScaleZ(), model.verticalScale(model.horizontalScale(unit), unit), .0001f);
+            assertEquals(model.restPose().transform.getScaleZ(), model.verticalScale(model.horizontalScale(unit), unit), .0001f);
 
             var board = BoardGeometry.tuning();
             BoardGeometry.tune(new BoardGeometry.Tuning(board.hexScale(), board.unitScale() * 1.2f,
@@ -106,20 +93,17 @@ class UnitFamilyScaleTest {
             float horizontal = multiHex ? .9f : 1.2f;
             assertScale(new Vector3(baseline).scl(1.25f * horizontal, 1.25f * horizontal, 1.75f * horizontal * .8f),
                   place(model, unit));
-            assertScale(anchor, model.instance.transform.getTranslation(new Vector3()));
+            assertScale(anchor, model.restPose().transform.getTranslation(new Vector3()));
         } finally {
             family.UNIT_SCALE = originalSize;
             family.HEIGHT_SCALE = originalHeight;
             BoardGeometry.tune(original);
-            model.dispose();
-            other.dispose();
         }
     }
 
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void levelHeightResizesUnitsEvenlySoTheyStayAsManyLevelsTall(boolean multiHex) {
-        GdxNativesLoader.load();
         var original = BoardGeometry.tuning();
         var model = model(UnitFamilyScale.MEK);
         var unit = unit(multiHex);
@@ -132,10 +116,9 @@ class UnitFamilyScaleTest {
                   30, board.gridShade(), board.multiHexUnitScale()));
             // Half as high again per level: the whole unit grows by half, not only its height.
             assertScale(new Vector3(baseline).scl(1.5f), place(model, unit));
-            assertEquals(levels, model.instance.transform.getScaleZ() / BoardGeometry.LEVEL, .0001f);
+            assertEquals(levels, model.restPose().transform.getScaleZ() / BoardGeometry.LEVEL, .0001f);
         } finally {
             BoardGeometry.tune(original);
-            model.dispose();
         }
     }
 
@@ -145,7 +128,6 @@ class UnitFamilyScaleTest {
           "75, MEK_HEAVY", "76, MEK_ASSAULT", "100, MEK_ASSAULT", "101, MEK_SUPER_HEAVY", "150, MEK_SUPER_HEAVY"
     })
     void mekWeightScaleUsesCapturedRulesClassAndStacksWithFamilyTuning(double weight, UnitFamilyScale weightScale) {
-        GdxNativesLoader.load();
         var original = BoardGeometry.tuning();
         var family = UnitFamilyScale.MEK;
         float familySize = family.UNIT_SCALE, familyHeight = family.HEIGHT_SCALE;
@@ -161,16 +143,16 @@ class UnitFamilyScaleTest {
                     Vector3 baseline = place(model, unit);
                     Vector3 otherClassBaseline = place(model, otherClass);
                     Vector3 otherFamilyBaseline = place(otherFamily, unit);
-                    Vector3 anchor = model.instance.transform.getTranslation(new Vector3());
+                    Vector3 anchor = model.restPose().transform.getTranslation(new Vector3());
                     family.UNIT_SCALE = familySize * 1.1f;
                     family.HEIGHT_SCALE = familyHeight * 1.2f;
                     weightScale.UNIT_SCALE = classSize * 1.25f;
                     weightScale.HEIGHT_SCALE = classHeight * 1.4f;
                     assertScale(new Vector3(baseline).scl(1.375f, 1.375f, 2.31f), place(model, unit));
-                    assertScale(anchor, model.instance.transform.getTranslation(new Vector3()));
+                    assertScale(anchor, model.restPose().transform.getTranslation(new Vector3()));
                     if (modular) {
-                        assertEquals(model.instance.transform.getScaleX(), model.horizontalScale(unit), .0001f);
-                        assertEquals(model.instance.transform.getScaleZ(),
+                        assertEquals(model.restPose().transform.getScaleX(), model.horizontalScale(unit), .0001f);
+                        assertEquals(model.restPose().transform.getScaleZ(),
                               model.verticalScale(model.horizontalScale(unit), unit), .0001f);
                     }
                     assertScale(new Vector3(otherClassBaseline).scl(1.1f, 1.1f, 1.32f), place(model, otherClass));
@@ -180,8 +162,6 @@ class UnitFamilyScaleTest {
                     family.HEIGHT_SCALE = familyHeight;
                     weightScale.UNIT_SCALE = classSize;
                     weightScale.HEIGHT_SCALE = classHeight;
-                    model.dispose();
-                    otherFamily.dispose();
                 }
             }
         } finally {
@@ -213,13 +193,13 @@ class UnitFamilyScaleTest {
     }
 
     private static GpuUnitModel model(UnitFamilyScale family, boolean modular) {
-        return new GpuUnitModel(new Model(), null, modular, List.of(), new Vector3(100, 100, 54), List.of(), family);
+        return new GpuUnitModel(new UnitPose(), null, modular, List.of(), new Vector3(100, 100, 54), List.of(), family);
     }
 
     private static Vector3 place(GpuUnitModel model, BoardScene.Unit unit) {
         model.place(model.restPose(), Camera.orthographic().up,
               BoardGeometry.center(unit.location().coords(), 2), 0, unit);
-        return model.instance.transform.getScale(new Vector3());
+        return model.restPose().transform.getScale(new Vector3());
     }
 
     private static void assertScale(Vector3 expected, Vector3 actual) {

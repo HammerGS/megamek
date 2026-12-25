@@ -14,13 +14,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 class GpuGeysersTest {
     @Test
@@ -64,7 +63,6 @@ class GpuGeysersTest {
 
     @Test
     void onlyMoltenDescentsAndVentsThrowSpatter() {
-        GdxNativesLoader.load();
         var scene = BoardScenes.magmaBasin(false);
         List<GpuGeysers.Emitter> impacts = new ArrayList<>();
         for (int x : new int[] { 2, 6 }) {
@@ -144,7 +142,6 @@ class GpuGeysersTest {
 
     @Test
     void splashRootsFollowTheArrivingSurgeAcrossThePool() {
-        GdxNativesLoader.load();
         // An even, thin strip with two seconds of travel. The passing surge wets the left end
         // first, crosses the middle, then leaves only the right end feeding the spray.
         var edge = new GpuWaterfall.Landing[] {
@@ -182,7 +179,6 @@ class GpuGeysersTest {
 
     @Test
     void moltenClotsSettleOnTheRockAndCoolOnTheMagmaClock() {
-        GdxNativesLoader.load();
         var strip = new GpuWaterfall.Landing[] {
               new GpuWaterfall.Landing(new Vector3(-1, 0, 0), 0, 1, 1.8f),
               new GpuWaterfall.Landing(new Vector3(1, 0, 0), 1, 1, 1.8f)
@@ -263,7 +259,6 @@ class GpuGeysersTest {
 
     @Test
     void boilingContactUsesWindHistoryAndDisappearsInVacuum() {
-        GdxNativesLoader.load();
         var camera = Camera.orthographic(200, 200);
         camera.position.set(0, 0, 50);
         camera.update();
@@ -287,12 +282,10 @@ class GpuGeysersTest {
         float dx = 0;
         for (int i = 0; i < batch.size() * 32; i += 32) { dx += before[i] - batch.vertices()[i]; }
         assertTrue(dx > BoardRelief.metres(2), "Steam moves with the prevailing wind");
-        geysers.dispose();
     }
 
     @Test
     void changingWindDoesNotMoveExistingSteamJetOrSprayAtTheInstantOfTheTurn() {
-        GdxNativesLoader.load();
         var camera = Camera.orthographic(200, 200);
         camera.position.set(0, 0, 50);
         camera.update();

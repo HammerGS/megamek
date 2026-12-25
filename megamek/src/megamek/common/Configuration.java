@@ -607,12 +607,10 @@ public final class Configuration {
     }
 
     /**
-     * Return the configured fonts data directory, if set, otherwise return the default path, relative to the configured
-     * data directory.
+     * The faces used by the Vulkan loading screen and HUD follow the game's configured data directory.
      *
-     * @return {@link File} containing the path to the force generator directory.
+     * @return the fonts directory, including any explicit override
      */
-    @Deprecated(since = "0.51.0", forRemoval = true)
     public static File fontsDir() {
         lock.readLock().lock();
         try {
@@ -623,9 +621,9 @@ public final class Configuration {
     }
 
     /**
-     * Set the force generator directory to an arbitrary location (<b>not</b> relative to the data directory).
+     * Override the fonts directory independently of the data directory.
      *
-     * @param fontsDir The path to the force generator directory.
+     * @param fontsDir the fonts directory, or {@code null} to follow the data directory
      */
     @Deprecated(since = "0.51.0", forRemoval = true)
     public static void setFontsDir(final File fontsDir) {

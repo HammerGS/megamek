@@ -5,25 +5,25 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import megamek.client.ui.clientGUI.boardview.RulerModel;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiNumber;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiNumber;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /** One native ruler card for every native camera and map preview, tethered to the measurement's midpoint. */
 final class GpuLosPanel implements GpuHud.Component {

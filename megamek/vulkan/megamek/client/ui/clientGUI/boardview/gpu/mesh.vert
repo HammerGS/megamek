@@ -16,9 +16,7 @@ layout(location=10) flat out vec4 crystalFrame;
 layout(location=8) out vec4 bankProfile;
 layout(location=10) out vec4 lowerCover;
 #endif
-#if !defined(SHADOW_PASS) || defined(VK_BOARD)
 layout(location=12) in vec4 recordData;
-#endif
 #ifdef CAMERA_DEPTH
 layout(location=7) flat out float v_levelDissolve;
 #elif !defined(SHADOW_PASS)
@@ -28,19 +26,17 @@ layout(location=1) out vec3 direction;
 layout(location=5) flat out uint objectID;
 layout(location=6) out vec3 lightPosition;
 layout(location=7) flat out float v_levelDissolve;
-#ifdef VK_BOARD
 layout(location=9) flat out int surfaceOwner;
 #if !defined(SOIL_PASS) && !defined(CRYSTAL_PASS)
 layout(location=8) out float portalDepth;
 layout(location=10) flat out vec2 stoneTurn;
 #endif
 #endif
-#endif
-#if defined(VK_BOARD) && !defined(SOIL_PASS) && !defined(LIQUID_PASS)
+#if !defined(SOIL_PASS) && !defined(LIQUID_PASS)
 #define CROWN_WIND
 layout(location=13) in vec4 crownWavesData;
 #endif
-#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
+#if !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
 layout(location=12) flat out vec2 structure;
 #endif
 INSTANCE_PLACE
@@ -72,7 +68,7 @@ void main() {
     if (tipped) { p.xyz = place.xyz + rotation * (p.xyz - place.xyz); }
 #endif
 #ifdef WATER_PASS
-    p.z += waveLift(p, material, color, uv);
+    p.z += waveLift(p, material, color, uv, normal);
 #elif defined(LIQUID_PASS)
     p.z += waveLift(p, material, color);
 #endif
@@ -133,7 +129,7 @@ void main() {
 #else
     surface = material;
 #endif
-#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
+#if !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
     // Classic liquid atlas. Keep continuous UVs across the frame boundary for the fragment derivatives.
     if (material.y == -11.0 && material.w >= 0.0 && material.z == 0.0) {
         float frame = floor(fract(u_fallTime * color.z) * floor(material.x));
@@ -176,7 +172,7 @@ void main() {
 #else
     direction = placeTurn(turn, normal / placeScale(place, turn));
 #endif
-#if defined(VK_BOARD) && !defined(LIQUID_PASS)
+#if !defined(LIQUID_PASS)
     structure = vec2(structureInk(recordData), 0.0);
 #ifdef CROWN_WIND
     // Static walls borrow the wind lane. Tumbling walls need it for their matrix and have no LOD group.
@@ -184,7 +180,6 @@ void main() {
 #endif
 #endif
     objectID = uint(recordData.y);
-#ifdef VK_BOARD
 #if !defined(SOIL_PASS) && !defined(CRYSTAL_PASS)
     // Decode the sub-tag fraction before interpolation (VulkanRoads.portalOffset).
     stoneTurn = turn.xy;
@@ -204,16 +199,13 @@ void main() {
         surfaceOwner = int(crownWavesData.z);
     }
 #endif
-#endif
     lightPosition = light;
     v_levelDissolve = turn.w;
     precise vec4 clip = u_view * p;
 #endif
-#ifdef VK_BOARD
     clip.y = -clip.y;
 #if defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
     clip.z = (clip.z + clip.w) * 0.5;
-#endif
 #endif
     gl_Position = clip;
 }

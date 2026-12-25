@@ -1,28 +1,27 @@
 # Grass and shared vegetation wind
 
-`GpuGroundCover` draws the blades that stand on finished terrain: a meadow's
-grass, earth tundra's sward and tussocks, and a field's wheat and maize. None of
-them is planted or stored. Every blade places itself in the vertex stage, on a
-map of the ground that the GPU draws from the installed terrain
-(`GpuGroundMap`). `GpuBiomeVegetation` draws the wetland reeds, the one kind
-terrain workers still plant with each chunk ([fields and marsh](gpu-fields-marsh.md));
-trees belong to `GpuTreeInstances`.
+`GroundCoverPlan` selects the visible tiles of grass, tundra sward, tussocks,
+wheat and maize. `VulkanCover` draws the blades using a top-down map of the
+installed ground. The vertex shader places each plant as it draws, so there is
+no per-blade state to save. Wetland reeds use the plants placed with each chunk
+([fields and marsh](gpu-fields-marsh.md)). Trees belong to `GpuTreeInstances`.
 
 ## Where to change what
 
 | Owner | Responsibility |
 | --- | --- |
-| `GpuGroundMap`, `ground-map.vert`, `ground-map.frag`, `ground-map-cover.frag` | The ground under the view, drawn top-down: its height and how much of each kind grows on it. |
-| `GpuGroundCover` | The tiles each kind draws for the view, where on the board each kind can grow at all, projected density and blade templates. |
+| `GpuGroundMap`, `map.vert`, `map.frag`, `ground-map.frag` | The ground under the view, drawn top-down: its height and how much of each kind grows on it. |
+| `GroundCoverPlan` | The tiles each kind draws for the view, where on the board each kind can grow at all, projected density and blade templates. |
 | `terrain-grass.glsl` | A blade's placement on the map (`groundCover`), blade shape, bending, a lip blade's hang, a tussock's tuft. |
 | `terrain-crops.glsl` | The crops' colours and sizes, and a field's parcels (`fieldParcel`), shared by the ground and the plants. |
-| `terrain-meadow.glsl` | Growth variation shared by ground color and grass shape. |
+| `terrain-meadow.glsl`, `board-fields.glsl` | Age, density, clump placement, turf pigment, fine normal detail and contact shadows. |
+| `terrain-hexes.glsl` | `meadowShift` adjusts both grass cover and planting where dry earth breaks through. |
 | `terrain-tundra-sward.glsl` | Earth tundra's sward: its stands' colours for blades and ground. |
 | `terrain-vegetation-wind.glsl` | World-space gust used by grass, crops and marsh plants. |
-| `terrain-vegetation.frag` | Plant surface lighting, root darkening and wetness. |
+| `cover.frag` | Plant surface lighting, elevation and wetness. |
 | `GpuBiomeSurface` | The board's hex table, whose blue channel also marks hexes that grow no cover. |
 | `BoardPlants`, `BoardPlanting` | The reeds a chunk plants, and a game's record of what was planted. |
-| `GpuTerrain` | Wind phase, pass ordering, the map's draws (`gatherGroundMap`) and its redraw triggers. |
+| `VulkanBoardRenderer`, `VulkanCover` | Wind phase, draw order, ground map updates and instanced draws. |
 
 The **Grass blades** control under Tuning → Display hides the grass and the
 tussocks; the crops' plants stand either way. The choice is saved across
@@ -33,11 +32,9 @@ multiplies the height of every blade but a field's plants (`u_grassHeight`).
 
 ## The ground map
 
-One 1024 x 1024 target for the whole view, 6 MB whatever the board's size:
-RGBA8 for the shares and 16-bit depth for the height. It is drawn straight down
-from the chunks' installed meshes, at whatever detail they have, by two small
-programs of its own, compiled with the terrain (so the program cache and the
-shader warm-up hold them) and first used in a board's first frame.
+The ground pass draws one 1024 × 1024 map straight down over the visible area.
+It stores plant coverage, height and the owning object ID. `VulkanCover.prepare`
+uses the same installed meshes as the scene.
 
 - The sculpted ground writes its height and four shares by what it is drawn
   as. Red, the meadow: the grass in its family or in a blended triangle's
@@ -58,27 +55,19 @@ shader warm-up hold them) and first used in a board's first frame.
   deck or a wire leaves its ground alone. A kit building's pieces are not
   drawn: its hex grows none by the hex table.
 
-Texels are world-aligned and a power of two of 12.5 cm, chosen so that the map
-is 1.5 to 3.2 times as wide as the seen ground: a blade reads the same texels
-wherever the view moves at one size. The whole map is drawn again when the view
-leaves it, when it grew too coarse for the view, and when the board's tiles
-change. An installed chunk or paint (`GpuGroundCover.installed`, called where
-`GpuTerrain` installs them) redraws its own rectangle alone, under a scissor.
-A scorch or a scar needs no redraw: the vertex stage reads the damage directory
-per blade. Moving lifts are not in the map.
+Texels align to the world at 12.5 cm or a power-of-two multiple of that size.
+`GpuGroundMap.Window.fit` reuses the map while it still covers the visible ground
+at the required detail. It recentres the map when the view leaves it, zooming in
+requires smaller texels or a new survey resets the window. Each blade reads
+damage in the vertex stage, so adding a scorch does not require a redraw.
 
 ## Blades
 
-Each kind is one instanced draw of a blade template with no instance data
-(`GpuInstancedMesh.drawRuns`). Tiles are squares of 8 m fixed in the world; a
-frame lists runs of tiles along each tile row the camera sees, and an
-instance's index says which tile of its run and which of the tile's candidates
-it is. A run draws the instances its nearest tile needs; the vertex stage
-thins the farther ones, so a perspective view splits a row into runs where the
-need changes by a quarter. Per board, a bit a tile and kind says where the kind
-can grow at all (`survey`; for a field, the crops of the parcels that reach the
-tile, `BoardFields.parcels`), so no instance is drawn over ground that grows
-none of it. Nothing else is kept per tile or hex, and nothing per blade.
+`GroundCoverPlan` groups visible 8 m squares into runs by row and projected
+density. `VulkanCover` draws a tile per instance, taking a prefix of the
+candidate ribbons by rank. In perspective the nearest part of the run sets the
+count, then the vertex shader thins the more distant plants. The plan skips
+tiles that cannot grow the requested kind of plant.
 
 A blade shows in the first frame at its size: there is no worker, no chunk
 detail to wait for and no grow-in. A zoom draws a longer prefix of the same
@@ -86,17 +75,22 @@ candidates and a pan other tiles, so neither moves a blade.
 
 | Kind | Candidates a tile | Grows where |
 | --- | --- | --- |
-| Grass (part 0) | 448, 7 a square metre, a low-discrepancy sequence from the tile's own start | The map's red exceeds the blade's chance: a meadow's blade. Else its green exceeds the far end of the chance: a sward's blade. |
+| Grass (part 0) | 448 tall blades and up to 3,584 shorter meadow leaves | Red controls the meadow. Green controls the tundra sward, which uses only the first 448 candidates. |
 | Tussock (part 10) | 2 tufts of 112 blades, a blade of each in turn | A tuft stands anywhere in its half of the tile, carried up to 5 m by a slow drift (`coverNoise`) that gathers tufts into loose clusters, where the map's blue is over one half. |
-| Wheat (part 1) | 448, as grass | The map's alpha is .6 or more, in a wheat parcel, clear of its headland. |
+| Wheat (part 1) | 448 stalks | The map's alpha is .6 or more, in a wheat parcel, clear of its headland. |
 | Maize (parts 2 to 8) | 50: two a cell of 1.6 m, the cells in an order of the tile's own | The two plants of its parcel's planted rows nearest the cell's centre, each if it lies in the cell. |
 
-Every blade stands at the map's height, and none on a step between two texels
-(a cliff's face, an object's side). Density rises with the projected hex size:
-grass from 120 to 500 px, tussocks from 100 px (fewer and wider below 400), wheat
-and maize all the way out to 24 to 40 px, fewer and wider as they shrink
-(`GpuBiomeVegetation.cropDensity`, `terrain-crops.glsl`). The two templates of a
-kind switch at 280 px.
+The ground map supplies the root height and rejects steep steps. Tall grass
+appears between 120 and 500 pixels per hex. Each square metre gets a clump
+whose inner shoots can carry seed heads. As a hex grows from 500 to 2,390 pixels,
+shorter leaves fill the half-metre cells between clumps. The order varies by cell.
+Only the fine template needs these leaves. Both templates of all four kinds
+must fit together in the same unsigned 16-bit index range.
+
+The fine template takes over at 280 pixels per hex. Its extra knots unfold
+through 360 pixels. Tussocks appear from 100 pixels, with fewer, wider leaves
+below 400 pixels. Wheat and maize thin out over 24 to 40 pixels per hex
+(`GpuBiomeVegetation.cropDensity`, `terrain-crops.glsl`).
 
 A meadow blade on a lip, where the ground a metre and a half on falls away by
 more than the slope under it, leans out that way and hangs as far as the ground
@@ -109,19 +103,22 @@ stand at their centre and lean out towards their rim.
 
 ## Lighting
 
-Meadow, sward and tussock blades are lit by a normal the vertex stage gives
-them: their ground's slope, from the map's height, tilted a quarter each blade's
-own way, or a tussock's mound. The fragment stage keeps that normal on the
-viewer's side (`terrain-vegetation.frag`). Crops keep their own faces. Grass
-receives shadows and casts none.
+The same world-space fields place straw-coloured stands and vary the density
+of the lower leaves. These fields control pigment and growth. Shading their
+gradient like a surface normal makes level ground look corrugated in low sun.
+Only the short contact shadows follow the light across individual clumps.
 
-Blades draw in their own batch (`GpuTerrain.renderCover`) after the depth
-pre-pass and before the terrain's colour flush: the ground they hide fails the
-depth test instead of being shaded.
+At close range the turf resolves the finer flattened stems using the grass
+photograph and its matching finish and normals. Upright blades follow the
+ground slope with a small tilt per leaf. The meadow's elevation grade uses the
+root height so a tall tip cannot change level. Subpixel leaves share their colour
+with the underlying turf in proportion to their width to prevent sparkling.
+Tussocks shade as mounds and
+crops use their own faces. Blades receive shadows and cast none into the shadow map.
 
 ## Wind
 
-`GpuTerrain` integrates a wrapped gust phase; changing strength changes its
+`VulkanBoardRenderer` integrates a wrapped gust phase. Changing strength changes its
 speed without jumping its position. Zero strength leaves the plants still.
 Grass blends angular poses around its root; crop plants keep their leaves on
 their swaying stalks; marsh plants form a deeper arch. A blast's wind flattens

@@ -10,11 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** The board-space marks of an existing plan. A camera move only changes their projection. */
 record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destination, Ghost ghost,
@@ -47,11 +47,34 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
         }
     }
 
-    /** Prefer a plotted route. The preview is half strength and disappears over a unit. */
+    /** Ordinary previews fade over units; an attack goes to the target itself, without a ghost on top of it. */
     static GpuMoveRoute build(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
           BoardScene.Unit moving, int hoveredUnit) {
+        return build(scene, surfaces, move, moving, hoveredUnit, null);
+    }
+
+    static GpuMoveRoute build(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
+          BoardScene.Unit moving, int hoveredUnit, GpuFacingRing.Preview preview) {
         boolean plotted = !move.route().isEmpty();
-        List<GpuMovePlan.Step> steps = plotted ? move.route() : hoveredUnit == Entity.NONE ? move.hover() : List.of();
+        boolean attacking = move.attacks().shown() != null;
+        if (!plotted && !attacking && move.traits().flight() == null && preview != null && preview.aiming()) {
+            return null;
+        }
+        List<GpuMovePlan.Step> steps = plotted ? move.route()
+              : attacking || hoveredUnit == Entity.NONE ? move.hover() : List.of();
+        GpuFlight flight = move.traits().flight();
+        boolean vector = flight != null && flight.vector();
+        if (vector) {
+            // Vector steps turn or thrust at the origin. The actual travel is expanded only at submission.
+            var end = flight.space().end();
+            if (flight.space().offBoard() || scene.tile(end) == null
+                  || end.equals(moving.location().coords()) && move.facing() == moving.location().facing()) {
+                return null;
+            }
+            plotted = true;
+            steps = List.of(new GpuMovePlan.Step(end, scene.boardId(), moving.location().elevation(),
+                  move.facing(), GpuMovePlan.Band.WALK, true));
+        }
         if (steps.isEmpty() || scene.tile(moving.location().coords()) == null) { return null; }
         List<BoardScene.Waypoint> points = new ArrayList<>(List.of(moving.location()));
         List<GpuMovePlan.Band> bands = new ArrayList<>();
@@ -72,8 +95,13 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
         }
         var end = steps.getLast();
         int facing = plotted && move.facing() >= 0 ? move.facing() : end.facing();
+        boolean ring = preview != null && preview.actor() == moving.id() && preview.at().equals(end.coords());
+        if (ring) {
+            facing = preview.facing();
+        }
         var destination = points.getLast();
-        var ghost = plotted && end.boardId() == scene.boardId() && scene.tile(end.coords()) != null
+        var ghost = plotted && !attacking && end.boardId() == scene.boardId() && scene.tile(end.coords()) != null
+              && !(ring && end.coords().equals(moving.location().coords()) && end.level() == moving.location().elevation())
               ? new Ghost(moving, new BoardScene.Waypoint(end.coords(), end.level(), facing)) : null;
         float radius = BoardGeometry.width() / 2;
         List<Leg> legs = new ArrayList<>(bands.size());
@@ -93,7 +121,8 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
                 var band = bands.get(i - 1);
                 float length = previous.dst(at) / radius;
                 boolean draped = ground && onGround(scene, before);
-                var strokes = strokes(scene, surfaces, previous, at, band, draped, travelled, length);
+                List<Stroke> strokes = vector ? List.of()
+                      : strokes(scene, surfaces, previous, at, band, draped, travelled, length);
                 legs.add(new Leg(previous, at, band, draped, travelled, length, strokes));
                 travelled += length;
             }
@@ -108,8 +137,8 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
             }
         }
         Vector3 center = markerCenter(scene, destination);
-        return new GpuMoveRoute(legs, pins, destination, ghost, center, heading(center, facing, radius),
-              bands.isEmpty() ? end.band() : bands.getLast(), hexes, plotted ? 1 : .5f);
+        return new GpuMoveRoute(legs, pins, destination, ghost, center, ring ? null : heading(center, facing, radius, vector),
+              bands.isEmpty() ? end.band() : bands.getLast(), hexes, plotted || attacking ? 1 : .5f);
     }
 
     private static List<Stroke> strokes(BoardScene scene, BoardSurface.Cache surfaces, Vector3 a, Vector3 b,
@@ -131,11 +160,17 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
         return result;
     }
 
-    private static Arrow heading(Vector3 anchor, int facing, float radius) {
+    private static Arrow heading(Vector3 anchor, int facing, float radius, boolean vector) {
         var center = new Vector3(anchor).add(0, 0, .09f * radius);
         float angle = facing * 60 * MathUtils.degreesToRadians;
         Vector3 ahead = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
         Vector3 across = new Vector3(ahead.y, -ahead.x, 0);
+        if (vector) {
+            return new Arrow(center.cpy().mulAdd(ahead, 1.08f),
+                  center.cpy().mulAdd(ahead, .75f).mulAdd(across, .32f),
+                  center.cpy().mulAdd(ahead, .86f),
+                  center.cpy().mulAdd(ahead, .75f).mulAdd(across, -.32f));
+        }
         return new Arrow(new Vector3(center).mulAdd(ahead, .9f),
               new Vector3(center).mulAdd(ahead, .55f).mulAdd(across, .24f),
               new Vector3(center).mulAdd(ahead, .65f),
@@ -183,17 +218,36 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
     void draw(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
           Map<GpuMovePlan.Band, Integer> colors, BoardOrderGeometry orders, GpuRoutePulse pulse,
           GpuBoardMarks.Triangle sink, GpuBoardMarks.Triangle markers) {
-        if (ghost != null) {
+        GpuFlight flight = move.traits().flight();
+        boolean space = flight != null && flight.space() != null;
+        boolean vector = space && flight.vector();
+        if (ghost != null && !vector) {
             // The pulse runs to the ghost and keeps its rhythm while the plan stays the same.
-            pulse.arrive(List.of(ghost.mover().id(), ghost.mover().location().coords(), move.route()), hexes,
-                  center, rgb(colors.get(band)));
+            pulse.arrive(List.of(ghost.mover().id(), ghost.mover().location().coords(), move.route(), destination), hexes,
+                  center, space ? GpuBoardMarks.MINT : rgb(colors.get(band)));
         }
+        GpuMoveAttack attack = move.attacks().shown();
+        Color attackColor = space ? GpuBoardMarks.MINT : attack == null ? null
+              : new Color(attack.accent().r, attack.accent().g, attack.accent().b, 1);
         if (!legs.isEmpty()) {
-            var lit = ghost != null ? pulse : null;
+            var lit = ghost != null && !vector ? pulse : null;
             for (var leg : legs) {
-                Color color = alpha(rgb(colors.get(leg.band())), strength);
+                Color color = attackColor == null ? alpha(rgb(colors.get(leg.band())), strength) : attackColor;
                 if (lit != null) {
                     orders.trace(lit, leg.from(), leg.to(), leg.jump(), leg.draped(), leg.travelled(), leg.length(), color);
+                }
+                if (space) {
+                    BoardActionGeometry.segment(sink, leg.from(), leg.to(), DASH_WIDTH, color);
+                    if (vector && leg.length() > 2) {
+                        Vector3 tick = leg.from().cpy().lerp(leg.to(), .55f);
+                        Vector3 forward = leg.to().cpy().sub(leg.from()).nor().scl(BoardGeometry.width() / 2);
+                        Vector3 side = new Vector3(-forward.y, forward.x, 0);
+                        for (float width : new float[] { -.15f, .15f }) {
+                            BoardActionGeometry.segment(sink, tick.cpy().mulAdd(forward, -.21f).mulAdd(side, width),
+                                  tick, DASH_WIDTH, color);
+                        }
+                    }
+                    continue;
                 }
                 for (var mark : leg.strokes()) {
                     if (leg.jump()) {
@@ -210,14 +264,17 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
                 }
             }
             for (var leg : legs) {
-                disc(sink, leg.to(), STEP_DOT, 16, alpha(rgb(colors.get(leg.band())), strength));
+                disc(sink, leg.to(), STEP_DOT, 16,
+                      attackColor == null ? alpha(rgb(colors.get(leg.band())), strength) : attackColor);
             }
             ring(scene, surfaces, markers, scene.tile(destination.coords()), .05f, .02f, .02f,
-                  alpha(rgb(colors.get(band)), strength), center.z);
+                  attackColor == null ? alpha(rgb(colors.get(band)), strength) : attackColor, center.z);
         }
-        Color white = alpha(Color.WHITE, legs.isEmpty() ? 1 : strength);
-        markers.triangle(arrow.tip(), arrow.left(), arrow.notch(), white, white.a);
-        markers.triangle(arrow.tip(), arrow.notch(), arrow.right(), white, white.a);
+        if (attack == null && arrow != null) {
+            Color white = alpha(Color.WHITE, legs.isEmpty() ? 1 : strength);
+            markers.triangle(arrow.tip(), arrow.left(), arrow.notch(), white, white.a);
+            markers.triangle(arrow.tip(), arrow.notch(), arrow.right(), white, white.a);
+        }
         if (legs.isEmpty()) { return; }
         for (var pin : pins) {
             ring(scene, surfaces, markers, pin.tile(), .06f, .2f, .02f, alpha(Color.WHITE, .95f), pin.center().z);

@@ -6,11 +6,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Presentation geometry only: attack legality and the range edges arrive from the Swing board. */
 final class BoardFiringGeometry {
@@ -28,6 +29,15 @@ final class BoardFiringGeometry {
     private static final float TARGET_ARROW_SIZE = 1f;
 
     private BoardFiringGeometry() { }
+
+    /** Keep the lowest corner of a camera-facing letter a third of a level above the surface, including over water. */
+    static void rangeLabelCenter(Vector3 out, Camera camera, BoardScene.Tile tile) {
+        float[] view = camera.view.val;
+        float halfHeight = (BoardGeometry.width() * Math.abs(view[Matrix4.M02])
+              + BoardGeometry.height() * Math.abs(view[Matrix4.M12])) / 2;
+        out.set(BoardGeometry.centerX(tile.coords()), BoardGeometry.centerY(tile.coords()),
+              (tile.elevation() + 1f / 3) * BoardGeometry.level() + halfHeight);
+    }
 
     record RangeEdge(Vector3 bottomA, Vector3 bottomB, Vector3 topA, Vector3 topB) { }
 
@@ -98,10 +108,9 @@ final class BoardFiringGeometry {
             }
             GpuBattleStatus.UnitStatus attacker = GpuHudState.unit(status, line.attackerId());
             int rgb = attacker == null ? line.rgb()
-                  : Color.rgb888(GpuColor.gdx(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL
-                        : UiTheme.MINT));
+                  : Color.rgb888(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL : UiTheme.MINT);
             shown.add(rgb == line.rgb() ? line : new BoardScene.FiringLine(line.source(), line.target(), rgb,
-                  line.indirect(), line.attackerId(), line.targetKey()));
+                  line.indirect(), line.attackerId(), line.targetKey(), line.draft()));
         }
         return shown;
     }

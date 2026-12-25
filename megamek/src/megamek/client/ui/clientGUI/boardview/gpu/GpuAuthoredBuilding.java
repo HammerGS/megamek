@@ -13,23 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.shapebuilders.BoxShapeBuilder;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Configuration;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BuildingInteriors;
@@ -37,41 +22,19 @@ import megamek.common.board.BuildingVolumes;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import megamek.common.board.TilesetScenery;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** One authored placement, assembled in full then cut into hex-owned meshes. Collapsed neighbours do not change the cut. */
 final class GpuAuthoredBuilding {
     record Layout(Coords cell, Coords anchor, BoardDecoration object, double base, int ground, int height,
           BuildingInteriors interiors, List<Coords> members, int boardWidth, int boardHeight) { }
-    /** One hex's share: its mesh per level, its roof, and its floors and struts ({@link #interior}). */
-    static final class Slice {
-        private final List<Model> levels;
-        private final List<Vector3> roof;
-        /** Builds the interior; null without one, and once it is built. */
-        private Supplier<Model> source;
-        private Model interior;
 
-        private Slice(List<Model> levels, Supplier<Model> source, List<Vector3> roof) {
-            this.levels = levels; this.source = source; this.roof = roof;
-        }
-
-        List<Model> levels() { return levels; }
-        List<Vector3> roof() { return roof; }
-        boolean hasInterior() { return source != null || interior != null; }
-
-        /** Build the floors and supports once, when first shown. */
-        Model interior() {
-            if (source != null) { interior = source.get(); source = null; }
-            return interior;
-        }
-
-        void dispose() { levels.stream().distinct().forEach(Model::dispose); if (interior != null) { interior.dispose(); } }
-    }
-    /**
-     * CPU geometry prepared with the terrain snapshot; only upload and small interior meshes touch GL. {@code floors}:
-     * each level's walking surface; {@code bodies}: where its slab has depth below it.
-     */
+    /** Geometry for this hex. Each walking surface includes a separate outline for the solid slab below. */
     record Prepared(Layout layout, List<ModelData> levels, List<List<Vector3>> floors, List<List<Vector3>> bodies,
-          List<Vector3> columns, List<Vector3> roof, BoundingBox localBounds) { }
+          List<Vector3> roof, BoundingBox localBounds) { }
     private record Assembly(String asset, List<BuildingVolumes.Module> modules) { }
     private record Placement(Coords anchor, BoardDecoration object, double base, int width, int height) { }
     private record Geometry(ModelData source, GeneratedMesh mesh) { }
@@ -252,7 +215,7 @@ final class GpuAuthoredBuilding {
         var result = new GeneratedMesh();
         for (var module : definition.modules(levels, seed)) {
             Matrix4 placed = new Matrix4(frame).translate(0, 0, (float) module.lift());
-            for (int i = 0; i < source.nodes.size; i++) {
+            for (int i = 0; i < source.nodes.size(); i++) {
                 var node = source.nodes.get(i);
                 if (definition.modular()) { module(result, source, node, placed, module.role()); }
                 else { result.placed(source, node, placed); }
@@ -266,27 +229,6 @@ final class GpuAuthoredBuilding {
         Matrix4 parent = new Matrix4(frame).mul(new Matrix4(node.translation == null ? Vector3.Zero : node.translation,
               node.rotation == null ? new Quaternion() : node.rotation, node.scale == null ? new Vector3(1, 1, 1) : node.scale));
         if (node.children != null) { for (var child : node.children) { module(target, source, child, parent, role); } }
-    }
-
-    static Slice build(Layout layout, List<ModelData> source, Function<ModelData, Model> upload) {
-        return build(prepare(layout, source), upload);
-    }
-
-    static Slice build(Prepared prepared, Function<ModelData, Model> upload) {
-        List<Model> levels = new ArrayList<>();
-        try {
-            for (ModelData lod : prepared.levels()) { levels.add(upload.apply(lod)); }
-        } catch (RuntimeException | Error failure) {
-            levels.forEach(Model::dispose);
-            throw failure;
-        }
-        // The interior keeps what it is built from only, not the share's geometry.
-        Layout layout = prepared.layout();
-        var floors = prepared.floors();
-        var bodies = prepared.bodies();
-        var columns = prepared.columns();
-        return new Slice(List.copyOf(levels), floors.isEmpty() && columns.isEmpty() ? null
-              : () -> interior(layout, floors, bodies, columns), prepared.roof());
     }
 
     /**
@@ -334,7 +276,7 @@ final class GpuAuthoredBuilding {
         List<Geometry> levels = new ArrayList<>();
         for (ModelData lod : assembled) {
             GeneratedMesh whole = new GeneratedMesh();
-            for (int i = 0; i < lod.nodes.size; i++) { whole.placed(lod, lod.nodes.get(i), frame); }
+            for (int i = 0; i < lod.nodes.size(); i++) { whole.placed(lod, lod.nodes.get(i), frame); }
             var clipped = AuthoredBoardClip.clip(whole, lod, layout.boardWidth(), layout.boardHeight(), solids);
             var mesh = new GeneratedMesh();
             for (var node : clipped.nodes) { mesh.placed(clipped, node, new Matrix4()); }
@@ -407,7 +349,7 @@ final class GpuAuthoredBuilding {
             }
             levels.add(share.data("authored-" + object.id() + "-" + layout.cell(), lod.source()));
         }
-        if (layout.height() == 0) { return new Prepared(layout, List.copyOf(levels), List.of(), List.of(), List.of(), List.of(), localBounds); }
+        if (layout.height() == 0) { return new Prepared(layout, List.copyOf(levels), List.of(), List.of(), List.of(), localBounds); }
         Area cell = BuildingVolumes.hex(layout.cell());
         Area interiorCell = new Area(cell);
         // Floor slab edges must sit behind the neutral map cap, not flicker through its coincident plane.
@@ -420,7 +362,6 @@ final class GpuAuthoredBuilding {
             interiorCell.subtract(new Area(new BasicStroke(.08f, BasicStroke.CAP_SQUARE, BasicStroke.JOIN_MITER).createStrokedShape(boundary)));
         }
         List<List<Vector3>> floors = new ArrayList<>(), bodies = new ArrayList<>();
-        List<Vector3> columns = new ArrayList<>();
         if (layout.interiors() != BuildingInteriors.NO && !BuildingVolumes.tilted(object)) {
             for (int level = 0; level < layout.height(); level++) {
                 float z = (layout.ground() + level) * HexTile.LEVEL_HEIGHT;
@@ -443,13 +384,6 @@ final class GpuAuthoredBuilding {
                     floors.add(GpuBuildingInterior.triangles(floor));
                     bodies.add(body == floor ? floors.getLast() : GpuBuildingInterior.triangles(body));
                 }
-                Area middle = new Area(placed.sections().computeIfAbsent(z + HexTile.LEVEL_HEIGHT * .5, height -> BuildingVolumes.section(placed.solids(), height))); middle.intersect(interiorCell);
-                var bounds = middle.getBounds2D();
-                for (double px = Math.ceil(bounds.getMinX() / 22) * 22; px < bounds.getMaxX(); px += 22) {
-                    for (double py = Math.ceil(bounds.getMinY() / 22) * 22; py < bounds.getMaxY(); py += 22) {
-                        if (middle.contains(px - .8, py - .8, 1.6, 1.6)) { columns.add(new Vector3((float) px - cx, (float) py - cy, z + 9)); }
-                    }
-                }
             }
         }
         Area roof = new Area();
@@ -469,30 +403,8 @@ final class GpuAuthoredBuilding {
             standing.add(new Vector3(triangle.b()).set(triangle.b().x, triangle.b().y, roofZ));
             standing.add(new Vector3(triangle.c()).set(triangle.c().x, triangle.c().y, roofZ));
         }
-        return new Prepared(layout, List.copyOf(levels), List.copyOf(floors), List.copyOf(bodies), List.copyOf(columns),
+        return new Prepared(layout, List.copyOf(levels), List.copyOf(floors), List.copyOf(bodies),
               List.copyOf(standing), localBounds);
-    }
-
-    private static Model interior(Layout layout, List<List<Vector3>> floors, List<List<Vector3>> bodies, List<Vector3> columns) {
-        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
-        ModelBuilder builder = new ModelBuilder(); builder.begin();
-        builder.node().id = "struts";
-        if (!columns.isEmpty()) {
-            MeshPartBuilder struts = builder.part("struts", GL20.GL_TRIANGLES, attributes,
-                  new Material("struts", ColorAttribute.createDiffuse(.29f, .31f, .33f, 1)));
-            for (var column : columns) {
-                BoxShapeBuilder.build(struts, column.x, column.y, column.z, 1.6f, 1.6f, 18);
-            }
-        }
-        builder.node().id = "floors";
-        var material = new Material("floors", ColorAttribute.createDiffuse(.58f, .56f, .52f, 1));
-        for (int level = 0; level < floors.size(); level++) {
-            var triangles = floors.get(level);
-            if (triangles.isEmpty()) { continue; }
-            var floor = builder.part("floor-" + level, GL20.GL_TRIANGLES, attributes, material);
-            GpuBuildingInterior.floor(new GpuMeshWriter(floor), triangles, bodies.get(level), floorHeight(layout, level));
-        }
-        return builder.end();
     }
 
     static float floorHeight(Layout layout, int level) {

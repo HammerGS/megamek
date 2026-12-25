@@ -43,7 +43,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 
-/** The native modal bridge: the EDT waits in a nested loop, the test thread plays the GL thread. No GL is used. */
+/** The native modal bridge: the EDT waits in a nested loop, the test thread plays the render thread. */
 @ExtendWith(GpuTestSupport.StagedData.class)
 @Timeout(120)
 class GpuModalBridgeTest {

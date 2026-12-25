@@ -4,14 +4,47 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
+import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import megamek.common.game.GameTurn;
+import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class GpuSelectionPlaybackTest {
+    @Test
+    void aShutDownMekKeepsItsRingThroughTerrainUntilItActs() throws Exception {
+        try (var fixture = GpuBoardFixture.create()) {
+            var marks = new GpuBoardMarks();
+            var state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.entity.setProne(true);
+                fixture.entity.setShutDown(true);
+                fixture.game.setTurnVector(List.of(new GameTurn(fixture.player.getId())));
+                fixture.game.setTurnIndex(0, fixture.player.getId());
+            });
+            for (boolean done : List.of(false, true)) {
+                SwingUtilities.invokeAndWait(() -> {
+                    fixture.entity.setDone(done);
+                    fixture.source.refresh();
+                });
+                var frame = fixture.source.takeFrame();
+                state.update(frame.status(), GpuUnitRecord.Snapshot.EMPTY, false);
+                marks.update(frame, state, false, Entity.NONE);
+                assertEquals(Entity.NONE, marks.acting());
+                List<Float> hidden = new ArrayList<>();
+                marks.draw(true, unit -> new UnitFootprint.Pose(unit, new Vector3(), 0),
+                      (a, b, c, color, opacity) -> hidden.add(opacity));
+                assertEquals(done, hidden.isEmpty());
+                assertTrue(hidden.stream().allMatch(opacity -> opacity > 0));
+            }
+        }
+    }
+
     @Test
     void selectionRingTravelsWithTheModelInsteadOfAppearingAtItsDestination() {
         var start = UnitPlaybackFixture.unit(1, 0);

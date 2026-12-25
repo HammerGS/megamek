@@ -10,26 +10,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Check the generated triangles against playable road footprints, including every turn and junction. */
 class BoardBridgeTest {
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
-
     static IntStream masks() { return IntStream.range(0, 64); }
 
     @ParameterizedTest(name = "Bridge exits {0}: connected deck and outside rails")
@@ -45,6 +40,7 @@ class BoardBridgeTest {
         assertEquals(exits, features.getFirst().connections());
 
         var top = BoardBridge.shape(BoardScene.Surface.CONCRETE, 0, facets(exits));
+        var afar = BoardBridge.shape(BoardScene.Surface.CONCRETE, 0, facets(exits, TerrainLod.COARSE));
         var road = BoardRoad.clearance(at, exits);
         var carriageway = road.footprint(-.4f);
         var rails = road.footprint(BoardBridge.SHOULDER - .3f);
@@ -62,7 +58,10 @@ class BoardBridgeTest {
                         float z = height(top, x, y);
                         assertTrue(z > 0 && z < 2.5f, "Missing rounded island edge at " + x + "," + y);
                     } else {
-                        assertEquals(2.5f, height(top, x, y), .001f, "Missing outside rail at " + x + "," + y);
+                        float z = height(top, x, y);
+                        assertTrue(z > BoardBridgeMesh.KERB - .001f && z < BoardBridgeMesh.PARAPET + 1,
+                              "Missing kerb, rail or post at " + x + "," + y);
+                        assertEquals(BoardBridgeMesh.PARAPET, height(afar, x, y), .001f, "Missing solid rail from afar at " + x + "," + y);
                     }
                     railSamples++;
                 }
@@ -103,10 +102,12 @@ class BoardBridgeTest {
     }
 
     /** Local generated geometry of a level, plain bridge with these exits and no rail marker. */
-    static List<BoardBridge.Facet> facets(int exits) {
+    static List<BoardBridge.Facet> facets(int exits) { return facets(exits, TerrainLod.FULL); }
+
+    private static List<BoardBridge.Facet> facets(int exits, TerrainLod lod) {
         var tile = BridgeScenes.bridge(new Coords(0, 0), 0, 2, exits);
         var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
-        return BoardBridgeMesh.build(tile, BoardBridge.deck(scene, tile));
+        return BoardBridgeMesh.build(tile, BoardBridge.deck(scene, tile), lod);
     }
 
     @Test
@@ -156,7 +157,7 @@ class BoardBridgeTest {
                   "A rail-bearing road hub must not grow a roundabout island");
             assertEquals(rail, deck.slab(AT).footprint(0).contains(0, 0),
                   "The structural bridge deck must carry the independent track across its hub");
-            var shape = BoardBridge.shape(BoardScene.Surface.CONCRETE, 0, BoardBridgeMesh.build(tile, deck));
+            var shape = BoardBridge.shape(BoardScene.Surface.CONCRETE, 0, BoardBridgeMesh.build(tile, deck, TerrainLod.FULL));
             assertEquals(rail ? 0 : 2.5f, height(shape, 0, 0), .001f);
             assertEquals(rail ? 5 : 0, deck.road(AT).stopApproaches(31).size());
         }
@@ -267,9 +268,9 @@ class BoardBridgeTest {
               .filter(face -> face.part() == BoardBridge.Part.STEEL).toList();
         assertFalse(steel.isEmpty());
         for (var face : steel) {
-            var corners = TerrainPanels.steelPanel(face);
+            var corners = TerrainPanels.bridgePanel(face);
             for (var corner : corners) {
-                assertEquals(face.colour(), corner.color);
+                assertEquals(face.finish().colour(), corner.color);
                 assertTrue(corner.normal.epsilonEquals(face.normal(), .0001f));
             }
         }
@@ -288,7 +289,7 @@ class BoardBridgeTest {
         var deck = new BoardBridge.Deck(BoardRoad.Kind.PAVED, 9, 9, false,
               Collections.nCopies(6, BoardRoad.Kind.PAVED), BoardScene.Surface.CONCRETE,
               Collections.nCopies(6, 0f), false, truss ? BoardDecoration.Colours.of("#732417") : null, 9, corridor);
-        return BoardBridge.shape(deck.surface(), 0, BoardBridgeMesh.build(tile, deck));
+        return BoardBridge.shape(deck.surface(), 0, BoardBridgeMesh.build(tile, deck, TerrainLod.FULL));
     }
 
     private static float height(BoardBridge.Shape shape, float x, float y) {

@@ -57,6 +57,7 @@ import megamek.common.actions.AttackAction;
 import megamek.common.actions.ChargeAttackAction;
 import megamek.common.actions.ClearMinefieldAction;
 import megamek.common.actions.DfaAttackAction;
+import megamek.common.actions.MovementAttack;
 import megamek.common.actions.RamAttackAction;
 import megamek.common.actions.UnjamAction;
 import megamek.common.battleArmor.BattleArmor;
@@ -159,10 +160,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
     private final List<Integer> passedThroughFacing = new ArrayList<>();
     private final List<Entity> hiddenEnemies = new ArrayList<>();
     private final Vector<UnitLocation> movePath = new Vector<>();
-    /**
-     * Units loaded or unloaded on the way, published after the carrier's route
-     * (TWGameManager#loadUnitDuringMovement, TWGameManager#unloadUnitDuringMovement).
-     */
+    /** Units boarding, unloading or launching during the carrier's movement. */
     private final List<Integer> carriedOnTheWay = new ArrayList<>();
 
     private Report report;
@@ -346,6 +344,10 @@ class MovePathHandler extends AbstractTWRuleHandler {
     }
 
     void processMovement() {
+        gameManager.withMovementChecks(this::resolveMovement);
+    }
+
+    private void resolveMovement() {
         // Do the deployment first, avoids future issues
         // Since the step DEPLOY is only used by WoD, just process if it has it.
         if (md.contains(MoveStepType.DEPLOY)) {
@@ -1263,6 +1265,12 @@ class MovePathHandler extends AbstractTWRuleHandler {
 
         processSteps();
 
+        // A cliff or climbing check can end the loop before its usual fall handling. Keep the
+        // direction the fall resolved to when the movement fields are written back below.
+        if (!wasProne && entity.getProneCause() == ProneCause.FORCED) {
+            curFacing = entity.getFacing();
+        }
+
         // If a unit started & ended its turn in magma, let's damage it again (TO:AR 35) TODO: build report for end of move
         if (tookMagmaDamageAtStart && prevHex.terrainLevel(Terrains.MAGMA) == 2 && !(entity.getElevation() > 0
                                                                                      || entity.getMovementMode() == EntityMovementMode.HOVER)) {
@@ -1407,6 +1415,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
             gameManager.doSkillCheckInPlace(entity, entity.getBasePilotingRoll(EntityMovementType.MOVE_SPRINT));
         }
 
+        boolean checkDescent = false;
         if (entity.isAirborne() && entity.isAero()) {
 
             IAero a = (IAero) entity;
@@ -1469,13 +1478,6 @@ class MovePathHandler extends AbstractTWRuleHandler {
                                                                   "Velocity greater than 2x safe thrust"));
                 }
 
-                rollTarget = a.checkDown(md.getFinalNDown(), overallMoveType);
-                if (rollTarget.getValue() != TargetRoll.CHECK_FALSE) {
-                    getGame().addControlRoll(new PilotingRollData(entity.getId(),
-                                                                  md.getFinalNDown(),
-                                                                  "descended more than two altitudes"));
-                }
-
                 // check for hovering
                 rollTarget = a.checkHover(md);
                 if (rollTarget.getValue() != TargetRoll.CHECK_FALSE) {
@@ -1522,6 +1524,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     report.add(getGame().getPlanetaryConditions().getDropRate());
                     addReport(report);
                 }
+                checkDescent = true;
             }
         }
 
@@ -1670,7 +1673,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     if (diceRoll.getIntValue() >= 4) {
                         // oops!
                         entity.setPosition(curPos);
-                        addReport(gameManager.resolveIceBroken(curPos));
+                        addReport(gameManager.resolveIceBroken(curPos, curBoardId));
                         curPos = entity.getPosition();
                     } else {
                         // TacOps: immediate PSR with +4 for terrain. If you
@@ -1689,7 +1692,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
 
                             if (diceRoll2.getIntValue() == 6) {
                                 entity.setPosition(curPos);
-                                addReport(gameManager.resolveIceBroken(curPos));
+                                addReport(gameManager.resolveIceBroken(curPos, curBoardId));
                                 curPos = entity.getPosition();
                             }
                         }
@@ -2112,6 +2115,22 @@ class MovePathHandler extends AbstractTWRuleHandler {
             entity.setDone(false);
         }
 
+        // Only a completed move can commit an attack. Include any altitude spent declaring it in the one descent roll.
+        int beforeAttack = entity.getAltitude();
+        if (md.getMovementAttack() != null) {
+            commitMovementAttack(md.getMovementAttack());
+        }
+        if (checkDescent && entity instanceof IAero aero) {
+            if (md.hasDecidedMovementAttack() && entity.isAirborneAeroOnGroundMap()) {
+                entity.setPassedGroundAttack(getGame().getMovementAttack(entity.getId()) == null);
+            }
+            int descent = md.getFinalNDown() + beforeAttack - entity.getAltitude();
+            if (aero.checkDown(descent, overallMoveType).getValue() != TargetRoll.CHECK_FALSE) {
+                getGame().addControlRoll(new PilotingRollData(entity.getId(), descent,
+                      "descended more than two altitudes"));
+            }
+        }
+
         // If the entity is being swarmed, update the attacker's position.
         if (Entity.NONE != swarmerId) {
             final Entity swarmer = getGame().getEntity(swarmerId);
@@ -2137,6 +2156,9 @@ class MovePathHandler extends AbstractTWRuleHandler {
         // Update the entity's position,
         // unless it is off the game map.
         if (!getGame().isOutOfGame(entity)) {
+            // Terrain checks can interrupt a step before it is recorded. Landing checks can
+            // instead knock the Mek down after the last step. Publish the actual result once.
+            recordFall();
             gameManager.entityUpdate(entity.getId(), movePath, true, losCache);
             if (entity.isDoomed()) {
                 gameManager.send(gameManager.createRemoveEntityPacket(entity.getId(), entity.getRemovalCondition()));
@@ -2397,13 +2419,22 @@ class MovePathHandler extends AbstractTWRuleHandler {
         return false;
     }
 
-    /**
-     * Iterate through the steps of the movement path and handle each step.
-     */
-    /**
-     * Sends the units loaded or unloaded on the way, after their carrier's route, so clients show them as it picks
-     * them up or drops them off.
-     */
+    private void commitMovementAttack(MovementAttack attack) {
+        if (!entity.isDone() || entity.isDoomed() || entity.isDestroyed() || getGame().isOutOfGame(entity)
+              || fellDuringMovement || crashedDuringMovement || entity.getPosition() == null
+              || entity.getBoardId() != md.getFinalBoardId() || !entity.getPosition().equals(md.getFinalCoords())
+              || !attack.canCommit(entity, md) || !getGame().addMovementAttack(entity.getId(), attack)) {
+            addReport(new Report(9618).with(entity));
+            return;
+        }
+        List<Report> reports = attack.commit(entity);
+        reports.forEach(this::addReport);
+        if (!reports.isEmpty()) {
+            gameManager.sendSpecialReport(new Vector<>(List.of(reports.getFirst())));
+        }
+    }
+
+    /** Publish passengers after the carrier's movement so playback releases them at arrival. */
     private void publishCarried() {
         carriedOnTheWay.forEach(gameManager::entityUpdate);
         carriedOnTheWay.clear();
@@ -2817,12 +2848,10 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     }
 
                     // check for pilot damage
-                    int hits = entity.getCrew().getHits();
-                    int health = 6 - hits;
-
-                    if ((thrustUsed > (2 * health)) && !getGame().useVectorMove() && !(entity instanceof TeleMissile)) {
-                        int targetRoll = 2 + (thrustUsed - (2 * health)) + (2 * hits);
-                        gameManager.resistGForce(entity, targetRoll);
+                    PilotingRollData pilot = a.checkGForce(thrustUsed);
+                    if (pilot.getValue() != TargetRoll.CHECK_FALSE && !getGame().useVectorMove()
+                          && !(entity instanceof TeleMissile)) {
+                        gameManager.resistGForce(entity, pilot);
                     }
 
                     thrustUsed = 0;
@@ -2852,23 +2881,9 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     // Announce the maneuver itself, separately from the control roll: the roll line is
                     // skipped entirely on an automatic success, and a fighter that suddenly reverses
                     // facing with no explanation reads as a bug to the opposing player.
-                    Report maneuverReport = new Report(9604);
-                    maneuverReport.subject = entity.getId();
-                    maneuverReport.addDesc(entity);
-                    maneuverReport.add(ManeuverType.getTypeName(step.getManeuverType()));
-                    addReport(maneuverReport);
-                    // The roll reports land in the phase report as usual; capture them so announcement
-                    // and result can also be pushed at the moment they happen as a kill-feed toast (the
-                    // climbing-collapse / EMP-mine pattern), instead of surfacing only in the
-                    // end-of-phase round report.
-                    int reportsBefore = gameManager.getMainPhaseReport().size();
-                    boolean maneuverFailed = !gameManager.doSkillCheckManeuver(entity, rollTarget);
-                    Vector<Report> maneuverSpecial = new Vector<>();
-                    maneuverSpecial.add(maneuverReport);
-                    maneuverSpecial.addAll(gameManager.getMainPhaseReport()
-                                                      .subList(reportsBefore, gameManager.getMainPhaseReport().size()));
-                    gameManager.sendSpecialReport(maneuverSpecial);
-                    if (maneuverFailed) {
+                    Report maneuverReport = new Report(9604).with(entity)
+                          .add(ManeuverType.getTypeName(step.getManeuverType()));
+                    if (!gameManager.doSkillCheckManeuver(entity, rollTarget, maneuverReport)) {
                         a.setFailedManeuver(true);
                         int forward = Math.max(step.getVelocityLeft() / 2, 1);
                         if (forward < step.getVelocityLeft()) {
@@ -3026,58 +3041,20 @@ class MovePathHandler extends AbstractTWRuleHandler {
                         currentBay = entity.getFighterBays().elementAt(bayId);
                         Vector<Integer> launches = launched.get(bayId);
                         int nLaunched = launches.size();
-                        // need to make some decisions about how to handle the
-                        // distribution
-                        // of fighters to doors beyond the launch rate. The most
-                        // sensible thing
-                        // is probably to distribute them evenly.
                         int doors = currentBay.getCurrentDoors();
-                        int[] distribution = new int[doors];
-                        for (int l = 0; l < nLaunched; l++) {
-                            distribution[l % doors] = distribution[l % doors] + 1;
-                        }
-                        // ok, now lets launch them
+                        var slots = Bay.launchSlots(nLaunched, doors);
                         report = new Report(9380);
                         report.add(entity.getDisplayName());
                         report.subject = entity.getId();
                         report.add(nLaunched);
                         report.add("bay " + currentBay.getBayNumber() + " (" + doors + " doors)");
                         addReport(report);
-                        int currentDoor = 0;
-                        int fighterCount = 0;
-                        boolean doorDamage = false;
-                        for (int fighterId : launches) {
-                            // check to see if we are in the same door
-                            fighterCount++;
-
-                            // check for door damage
-                            Report doorReport = null;
-                            if (!doorDamage && (distribution[currentDoor] > 2) && (fighterCount > 2)) {
-                                doorReport = new Report(9378);
-                                doorReport.subject = entity.getId();
-                                doorReport.indent(2);
-                                Roll diceRoll = Compute.rollD6(2);
-                                doorReport.add(diceRoll);
-
-                                if (diceRoll.getIntValue() == 2) {
-                                    doorDamage = true;
-                                    doorReport.choose(true);
-                                    currentBay.destroyDoorNext();
-                                } else {
-                                    doorReport.choose(false);
-                                }
-                                doorReport.newlines++;
-                            }
-
-                            if (fighterCount > distribution[currentDoor]) {
-                                // move to a new door
-                                currentDoor++;
-                                fighterCount = 0;
-                                doorDamage = false;
-                            }
-                            int bonus = Math.max(0, distribution[currentDoor] - 2);
-
-                            Entity fighter = getGame().getEntity(fighterId);
+                        Set<Integer> damagedDoors = new HashSet<>();
+                        for (int craft = 0; craft < nLaunched; craft++) {
+                            var slot = slots.get(craft);
+                            Roll doorRoll = slot.risksDoor() && !damagedDoors.contains(slot.door())
+                                  ? Compute.rollD6(2) : null;
+                            Entity fighter = getGame().getEntity(launches.get(craft));
                             if (!gameManager.launchUnit(entity,
                                                         fighter,
                                                         curPos,
@@ -3085,18 +3062,23 @@ class MovePathHandler extends AbstractTWRuleHandler {
                                                         step.getVelocity(),
                                                         step.getAltitude(),
                                                         step.getVectors(),
-                                                        bonus)) {
+                                                        slot.modifier(),
+                                                        carriedOnTheWay::add)) {
                                 logger.error("Server was told to unload {} from {} into {}",
                                              fighter.getDisplayName(),
                                              entity.getDisplayName(),
                                              curPos.getBoardNum());
                             }
-                            if (doorReport != null) {
-                                addReport(doorReport);
+                            if (doorRoll != null && !gameManager.checkLaunchDoor(entity, currentBay.getBayNumber(),
+                                  slot.door(), doorRoll)) {
+                                damagedDoors.add(slot.door());
                             }
                         }
+                        // All declared craft use the original doors. resetBayDoors only snapshots the current count.
+                        for (int lost = 0; lost < damagedDoors.size(); lost++) {
+                            currentBay.destroyDoor();
+                        }
                     }
-                    // now apply any damage to bay doors
                     entity.resetBayDoors();
                 }
 
@@ -3124,7 +3106,8 @@ class MovePathHandler extends AbstractTWRuleHandler {
                                                         step.getVelocity(),
                                                         step.getAltitude(),
                                                         step.getVectors(),
-                                                        0)) {
+                                                        0,
+                                                        carriedOnTheWay::add)) {
                                 logger.error("Error! Server was told to unload {} from {} into {}",
                                              ds.getDisplayName(),
                                              entity.getDisplayName(),
@@ -3193,7 +3176,13 @@ class MovePathHandler extends AbstractTWRuleHandler {
                 // entity.setHullDown(false);
                 wasProne = false;
                 getGame().resetPSRs(entity);
+                var rise = stepLocation(curPos, curFacing, step.getElevation());
                 entityFellWhileAttemptingToStand = !gameManager.doSkillCheckInPlace(entity, rollTarget);
+                // A failed stand can land on exactly the same side and facing. Keep the attempt
+                // in the replay path before recordFall() publishes the actual landing.
+                if (entityFellWhileAttemptingToStand && entity.getProneCause() == ProneCause.FORCED) {
+                    movePath.add(rise);
+                }
             }
             // did the entity just fall?
             if (entityFellWhileAttemptingToStand) {
@@ -3663,6 +3652,11 @@ class MovePathHandler extends AbstractTWRuleHandler {
             curPos = step.getPosition();
             if (!(step.isUsingMekJumpBooster() && step.isJumping())) {
                 curFacing = step.getFacing();
+                // A fall uses the facing at the time of the check (TW p. 68, Core p. 115).
+                // Keep completed turns, but never overwrite a fall already resolved this step.
+                if (entity.canFall() && (entity.getFacing() != curFacing)) {
+                    entity.setFacing(curFacing);
+                }
             }
             // check if a building PSR will be needed later, before setting the
             // new elevation
@@ -3864,6 +3858,8 @@ class MovePathHandler extends AbstractTWRuleHandler {
                         skidDirection = (skidDirection + 3) % 6;
                     }
 
+                    // Hit the ground where traction was lost, then slide while prone.
+                    recordFall();
                     if (gameManager.processSkid(entity,
                                                 curPos,
                                                 prevStep.getElevation(),
@@ -4135,6 +4131,8 @@ class MovePathHandler extends AbstractTWRuleHandler {
                             // Update the violating entity's position on the client.
                             gameManager.entityUpdate(violation.getId());
                         }
+                        // Bogging stops the move in the entered hex, usually still upright.
+                        movePath.add(stepLocation(curPos, curFacing, step.getElevation()));
                         break;
                     }
                 }
@@ -4324,7 +4322,6 @@ class MovePathHandler extends AbstractTWRuleHandler {
                 }
 
                 // Now do the skill check.
-                entity.setFacing(curFacing);
                 gameManager.doSkillCheckWhileMoving(entity, lastElevation, lastPos, curPos, rollTarget, true);
 
                 // Swarming infantry platoons may drown.
@@ -4375,7 +4372,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                 report = new Report(2410);
                 report.addDesc(entity);
                 addReport(report);
-                addReport(gameManager.resolveIceBroken(lastPos));
+                addReport(gameManager.resolveIceBroken(lastPos, curBoardId));
                 // ok now set back
                 entity.setPosition(lastPos);
             }
@@ -4394,7 +4391,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
 
                     if (diceRoll.getIntValue() == 6) {
                         entity.setPosition(curPos);
-                        addReport(gameManager.resolveIceBroken(curPos));
+                        addReport(gameManager.resolveIceBroken(curPos, curBoardId));
                         curPos = entity.getPosition();
                     }
                 }
@@ -4403,7 +4400,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                     report = new Report(2410);
                     report.addDesc(entity);
                     addReport(report);
-                    addReport(gameManager.resolveIceBroken(curPos));
+                    addReport(gameManager.resolveIceBroken(curPos, curBoardId));
                 }
             }
 
@@ -4978,6 +4975,11 @@ class MovePathHandler extends AbstractTWRuleHandler {
                             Terrains.BRIDGE_ELEV) && curElevation > curHex.terrainLevel(Terrains.BRIDGE_ELEV)));
                     boolean collapse = gameManager.checkBuildingCollapseWhileMoving(bldg, entity, curPos);
                     gameManager.addAffectedBldg(bldg, collapse);
+                    if (collapse && !wasProne && entity.isProne() && curElevation > entity.getElevation()) {
+                        // Keep the step onto the roof or span ahead of the fall through it.
+                        movePath.add(new UnitLocation(entity.getId(), curPos, curFacing, curElevation, curBoardId,
+                              ProneCause.NONE, UnitLocation.Form.capture(entity), null, step.isHullDown()));
+                    }
                     // If the building collapses under a WiGE flying over it, the collapse drops the WiGE to one
                     // level above the rubble (TW p.55). This could invalidate the remainder of the movement path,
                     // so we will send it back to the client.
@@ -5390,10 +5392,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
             }
 
             // Track this step's location.
-            movePath.addElement(new UnitLocation(entity.getId(), curPos,
-                  curFacing, step.getElevation(), entity.getBoardLocation().boardId(),
-                  entity instanceof Mek ? entity.getProneCause() : ProneCause.NONE, UnitLocation.Form.capture(entity),
-                  entity instanceof Mek ? entity.getFallSide() : null, entity.isHullDown()));
+            movePath.add(stepLocation(curPos, curFacing, step.getElevation()));
 
             // if the lastpos is not the same as the current position
             // then add the current position to the list of places passed
@@ -5421,6 +5420,23 @@ class MovePathHandler extends AbstractTWRuleHandler {
             }
         }
 
+    }
+
+    private void recordFall() {
+        if (wasProne || !(entity instanceof Mek) || entity.getProneCause() != ProneCause.FORCED
+              || entity.getPosition() == null) {
+            return;
+        }
+        var landing = stepLocation(entity.getPosition(), entity.getFacing(), entity.getElevation());
+        if (movePath.isEmpty() || !movePath.getLast().equals(landing)) {
+            movePath.add(landing);
+        }
+    }
+
+    private UnitLocation stepLocation(Coords position, int facing, int elevation) {
+        return new UnitLocation(entity.getId(), position, facing, elevation, entity.getBoardId(),
+              entity instanceof Mek ? entity.getProneCause() : ProneCause.NONE, UnitLocation.Form.capture(entity),
+              entity instanceof Mek ? entity.getFallSide() : null, entity.isHullDown());
     }
 
     /**

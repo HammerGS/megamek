@@ -12,6 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.locks.LockSupport;
 
+import megamek.client.ui.toolkit.UiScene;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Texture;
 import org.lwjgl.glfw.Callbacks;
@@ -20,6 +21,7 @@ import org.megamek.render.vulkan.*;
 /** The start screen, lobby and gallery share one window, colour attachment and sprite atlas. */
 final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     private final VulkanHudBatch batch;
+    private final VulkanHudScene scene;
     private final VulkanSprites sprites;
     private final VulkanTarget target;
     private VulkanSprites.Background battle, command;
@@ -40,7 +42,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     private File shot;
     private Runnable afterShot;
 
-    private VulkanDesktop(VulkanSprites sprites, VulkanSwapchain chain, VulkanPipelineCache cache,
+    private VulkanDesktop(VulkanDevice gpu, VulkanSprites sprites, VulkanSwapchain chain, VulkanPipelineCache cache,
           VulkanTarget target) {
         this.chain = chain;
         this.cache = cache;
@@ -48,6 +50,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
         this.target = target;
         batch = new VulkanHudBatch(sprites);
         textures = new VulkanHudTextures(sprites);
+        scene = new VulkanHudScene(gpu, cache.handle(), target, sprites, textures, batch);
     }
 
     private VulkanSprites.Background effect(String shader, int pages, int bytes, boolean composite) {
@@ -103,7 +106,9 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     }
 
     @Override public void close() {
-        batch.dispose();
+        UiScene.renderer(null);
+        scene.close();
+        batch.close();
         if (chart != null) { chart.close(); }
         if (command != null) { command.close(); }
         if (battle != null) { battle.close(); }
@@ -130,6 +135,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
         return Math.round(values[offset] * 65535) | Math.round(values[offset + 1] * 65535) << 16;
     }
 
+    @Override public long gpuNanos() { return chain.gpuNanos(); }
     @Override public Batch batch() { return batch; }
     @Override public void clear(float r, float g, float b) { red = r; green = g; blue = b; }
     @Override public void capture(File destination, Runnable then) {
@@ -158,7 +164,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                     VulkanTarget.Mode.COLOR);
               var sprites = new VulkanSprites(gpu, cache.handle(), target);
               var chain = new VulkanSwapchain(gpu)) {
-            var desktop = new VulkanDesktop(sprites, chain, cache, target);
+            var desktop = new VulkanDesktop(gpu, sprites, chain, cache, target);
             // Retire submissions before disposing the listener. Cleanup failures stay suppressed on
             // the original submit, allocation or presentation failure, including after device loss.
             try (desktop; var services = new VulkanHudServices(window, target, desktop.textures);
@@ -166,6 +172,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                   Closeable retire = chain::await;
                   Closeable callbacks = () -> Callbacks.glfwFreeCallbacks(window.handle())) {
                 GpuHost.desktop = desktop;
+                UiScene.renderer(desktop.scene);
                 services.desktopInput();
                 chain.vsync(GpuBoardWindow.DEFAULT_VSYNC);
                 root.create();
@@ -206,7 +213,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 glfwSetWindowShouldClose(window.handle(), false);
             }
             GpuHost.standaloneEvents();
-            var size = window.metrics();
+            var size = services.metrics();
             boolean drawable = window.updateTarget(target, chain);
             services.begin(Math.min(.1f, (now - previous) * 1e-9f));
             previous = now;
@@ -216,8 +223,10 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 continue;
             }
             batch.resize(target.width(), target.height());
-            if (size != window.metrics()) { root.resize(target.width(), target.height()); }
+            if (size != services.metrics()) { root.resize(target.width(), target.height()); }
             sprites.clear();
+            scene.begin();
+            textures.beginFrame();
             batch.tooltips.begin();
             root.render();
             if (services.exiting) { break; }
@@ -226,12 +235,13 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 if (active != null) { active.render(cmd, sprites); }
                 image.begin(cmd, red, green, blue);
                 image.end(cmd);
-                sprites.draw(cmd, image);
+                scene.render(cmd, image);
                 batch.tooltips.draw(cmd, gpu, cache.handle(), image);
             });
+            textures.endFrame();
             if (presented) {
                 services.frameRate.presented(System.nanoTime());
-                if (!visible) {
+                if (!visible && !root.hidden()) {
                     window.show();
                     // Quit can exit the JVM directly from Swing without closing this long-lived desktop.
                     if (!GpuHost.everOpened() && !cache.loaded()) { cache.save(); }
@@ -258,7 +268,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
             commands.submit();
             commands.await();
-            GpuHost.savePixels(shot, target.width(), target.height(), buffer.mapped(), false);
+            GpuHost.savePixels(shot, target.width(), target.height(), buffer.mapped());
         }
     }
 }

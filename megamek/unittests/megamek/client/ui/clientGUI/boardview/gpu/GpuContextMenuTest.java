@@ -26,11 +26,11 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.MapMenu;
 import megamek.client.ui.clientGUI.MapMenu.UnitActionType;
 import megamek.client.ui.clientGUI.tooltip.HexTooltip;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.panels.phaseDisplay.FiringDisplay.FiringCommand;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
@@ -39,7 +39,6 @@ import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardLocation;
@@ -48,6 +47,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 /**
  * The context menus. The hex menu's subtitle (M5) reads MegaMek's own terrain line of the hex tooltip; those cases run

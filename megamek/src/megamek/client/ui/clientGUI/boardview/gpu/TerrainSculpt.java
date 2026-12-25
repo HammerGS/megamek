@@ -2,35 +2,31 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
-/** Sculpted terrain faces and their material boundaries, prepared before either renderer packs the vertices. */
+/** Sculpted terrain faces and their material boundaries, prepared on terrain workers before vertex packing. */
 final class TerrainSculpt {
     private TerrainSculpt() { }
 
     /**
      * Sculpted tops, cliffs and rock formations share a material per surface family; {@code ground} are the volcanic
      * tops, which keep their magma material. Shared vertices carry the canonical normal, occlusion and material masks
-     * across mesh boundaries. {@code supports} are each blended face's final triangles, after water clipping and
-     * material subdivision, as vertex triples.
+     * across mesh boundaries.
      */
     record Plan(List<BoardSurface.Face> walls, List<BoardSurface.Face> ground,
           List<BoardSurface.Face> formed, List<BoardSurface.Face> bed,
           Map<Vector3, Vector3> bedNormals,
-          Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> blended,
-          Map<BoardSurface.Face, List<TerrainVertex>> supports) { }
+          Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> blended) { }
 
     static Plan prepare(BoardScene scene, BoardScene.Tile tile, BoardSurface surface, float floor,
-          TerrainLod lod, Map<Coords, BoardSurface> surfaces, boolean curvedCoats) {
+          TerrainLod lod, Map<Coords, BoardSurface> surfaces) {
         List<BoardSurface.Face> walls = surface.walls(scene, floor);
         boolean liquid = tile.liquid().present();
         List<BoardSurface.Face> ground = new ArrayList<>();
@@ -48,14 +44,13 @@ final class TerrainSculpt {
         // Keep canonical lighting across LoDs and material splits, including exposed bars at bank junctions.
         Map<Vector3, Vector3> bedNormals = BoardSurface.vertexNormals(bed);
         bed = surface.renderBed(bed);
-        Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups = new LinkedHashMap<>();
-        // Only curved road coats need the subdivided triangles indexed by original face.
-        Map<BoardSurface.Face, List<TerrainVertex>> supports = curvedCoats ? new HashMap<>() : null;
+        var materials = new TerrainBlend();
         float spacing = TerrainBlend.spacing(lod);
-        // Open-water banks belong to their adjacent land. Process them with the shared water field below,
-        // before a water hex's authored mixture can consume these faces and repaint the shore with its nominal theme.
-        boolean water = TerrainShore.openWater(tile) != null;
+        // Ice covers the pool but leaves its bank exposed. Continue the adjacent land blend all the way to
+        // the waterline before the water hex's own theme can paint individual sectors of the shore.
+        boolean water = BoardSurfaceBlend.aqueous(tile);
         if (!water && BoardSurfaceBlend.cliffBoundary(scene, tile)) {
+            surface.relief.pavedSeams(materials::lock);
             if (tile.liquid().volcanic()) {
                 formed.addAll(ground);
                 ground.clear();
@@ -76,9 +71,9 @@ final class TerrainSculpt {
             var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
             for (var face : blended) {
                 boolean cliff = surface.relief.shade(face.a()).kind() != BoardRelief.Kind.GROUND;
-                blendFace(groups, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face, waters,
-                      polygon -> TerrainBlend.appendPolygon(pieces, BoardSurfaceBlend.family(tile), polygon,
-                            p -> cliff ? sampler.sampleCliff(p.x, p.y, p.z) : sampler.sample(p.x, p.y, p.z), spacing)));
+                GpuWaterCover.coveredPolygons(surface, face, waters,
+                      polygon -> materials.appendPolygon(BoardSurfaceBlend.family(tile), polygon,
+                            cliff ? sampler::sampleCliff : sampler::sample, spacing));
             }
         } else if (water) {
             // Every natural bank and bed triangle queries one shared field. Processing only the sectors facing
@@ -87,12 +82,16 @@ final class TerrainSculpt {
             formed.removeIf(face -> {
                 var land = face.landEdge() < 0 ? null
                       : scene.neighbor(tile, BoardGeometry.edgeDirection(face.landEdge()));
-                if (land != null && !land.liquid().present() && !BoardSurfaceBlend.natural(land)) { return false; }
+                // The raised pool can own the hillside down to a lower hex, even on the side
+                // away from the outlet. Carry the land cover over the whole exposed bank.
+                boolean bank = land != null && !land.liquid().present();
+                if (bank && !BoardSurfaceBlend.natural(land)) { return false; }
                 var a = surface.relief.shade(face.a());
                 var b = surface.relief.shade(face.b());
                 var c = surface.relief.shade(face.c());
                 boolean cover = a != null && b != null && c != null
-                      && (a.kind() == BoardRelief.Kind.GROUND || a.kind() == BoardRelief.Kind.SUBMERGED_CLIFF)
+                      && (a.kind() == BoardRelief.Kind.GROUND || a.kind() == BoardRelief.Kind.SUBMERGED_CLIFF
+                            || bank && a.kind().cliff())
                       && b.kind() == a.kind() && c.kind() == a.kind();
                 if (cover) { blended.add(face); }
                 return cover;
@@ -100,17 +99,19 @@ final class TerrainSculpt {
             var sampler = new BoardSurfaceBlend.Sampler(scene, tile);
             var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
             for (var face : blended) {
-                blendFace(groups, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face,
-                      waters, polygon -> TerrainBlend.appendPolygon(pieces, surface.family(face), polygon,
-                            p -> sampler.sample(p.x, p.y, p.z), spacing)));
+                GpuWaterCover.coveredPolygons(surface, face,
+                      waters, polygon -> materials.appendPolygon(surface.family(face), polygon, sampler::sample, spacing));
             }
+            // The ice pass needs the original bed beneath its broken edges. Only the exposed bank blends.
+            if (tile.frozen()) { return new Plan(walls, ground, formed, bed, bedNormals, materials.finish()); }
             float shore = surface.bedUnderLevelWater() ? WaterField.palette(tile.liquid()) : Float.NaN;
+            boolean fringe = tile.waterDepth() == 0 || surface.steppedWater();
             Function<Vector3, TerrainVertex> vertices = p -> bedVertex(p, surface, bedNormals, shore);
             for (var face : bed) {
                 Consumer<List<TerrainVertex>> blend = polygon -> {
-                    if (tile.waterDepth() == 0) {
-                        // An exposed bar still belongs to this shallow pool. Keep its water reference across the
-                        // clipping boundary so sediment fades into dry cover instead of stopping at a triangle edge.
+                    if (fringe) {
+                        // A bar or the edge of a rapid can rise above the drawn water between samples.
+                        // Maintain the local damp margin on both sides of the clipping boundary.
                         for (var vertex : polygon) {
                             if (vertex.color.a < .25f) { continue; }
                             var p = vertex.position;
@@ -119,8 +120,7 @@ final class TerrainSculpt {
                             vertex.uv.set(vertex.uv.y, TerrainShore.shoreRim(vertex.uv.x, tile));
                         }
                     }
-                    TerrainBlend.appendPolygon(groups, surface.family(face), polygon,
-                          p -> sampler.sample(p.x, p.y, p.z), spacing);
+                    materials.appendPolygon(surface.family(face), polygon, sampler::sample, spacing);
                 };
                 // The entire bed shares one water plane. Its surface's internal diagonals add no information
                 // here; clipping against them would turn a six-triangle floor into hundreds of slivers. So does a
@@ -131,33 +131,11 @@ final class TerrainSculpt {
                       && corners.stream().allMatch(v -> v.color.b < .125f && v.color.a >= .25f)
                       && waters.oneLevel(face, corners, surface)) {
                     blend.accept(corners);
-                } else { GpuWaterCover.coveredPolygons(surface, face, waters, Integer.MAX_VALUE, vertices, blend); }
+                } else { GpuWaterCover.coveredPolygons(surface, face, waters, Integer.MAX_VALUE, corners, blend); }
             }
             bed.clear();
         }
-        return new Plan(walls, ground, formed, bed, bedNormals, groups, supports == null ? Map.of() : supports);
-    }
-
-    /** Keep a per-face index of the final triangles only when a curved road coat will use it. */
-    private static void blendFace(Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups,
-          Map<BoardSurface.Face, List<TerrainVertex>> supports, BoardSurface.Face face,
-          Consumer<Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>>> append) {
-        if (supports == null) {
-            append.accept(groups);
-            return;
-        }
-        Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> pieces = new LinkedHashMap<>();
-        append.accept(pieces);
-        List<TerrainVertex> triangles = new ArrayList<>();
-        pieces.forEach((palette, part) -> {
-            groups.computeIfAbsent(palette, key -> new ArrayList<>()).addAll(part);
-            for (var t : part) {
-                triangles.add(t.a().vertex());
-                triangles.add(t.b().vertex());
-                triangles.add(t.c().vertex());
-            }
-        });
-        supports.put(face, triangles);
+        return new Plan(walls, ground, formed, bed, bedNormals, materials.finish());
     }
 
     /** Only the far level keeps the original fan triangles. Closer levels share full spacing. */
@@ -223,8 +201,7 @@ final class TerrainSculpt {
     }
 
     /**
-     * A dry vertex's packed data as {@link #sculptVertex} writes it: occlusion; a cliff's rockiness or else the integer
-     * game level; the kind; the tint, or a cliff's fixed texture azimuth where it has one.
+     * The dry vertex stores occlusion, the level or wall profile, the kind, and the tint or fixed wall azimuth.
      */
     static Color shadeColor(BoardRelief.Kind shadeKind, float occlusion, float shadeLevel, float tint, float projection) {
         float kind = switch (shadeKind) {
@@ -237,7 +214,7 @@ final class TerrainSculpt {
             case PIT -> .75f;
             case ROCK -> 1;
         };
-        // A cliff carries its rockiness here; everything else its integer game level.
+        // Walls use a unit interval for rock coverage or position along cast concrete.
         float level = shadeKind.cliff() ? Math.clamp(shadeLevel, 0, 1) : Math.clamp((Math.round(shadeLevel) + 64) / 255f, 0, 1);
         Color data = new Color(occlusion, level, kind, tint);
         if (shadeKind == BoardRelief.Kind.CLIFF && Float.isFinite(projection)) {

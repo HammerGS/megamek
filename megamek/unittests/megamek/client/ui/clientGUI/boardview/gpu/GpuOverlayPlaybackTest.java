@@ -97,6 +97,7 @@ class GpuOverlayPlaybackTest {
         playback.clear();
         playback.accept(List.of(move(1)), latest, ignored -> false);
         var moving = playback.present(latest);
+        assertTrue(moving.firingLines().isEmpty(), "No previous or future attack lines on a fresh board");
         assertEquals(List.of(latest.markers().get(3)), moving.markers(), "No previous-board markers or future markers may leak in");
         assertEquals(List.of(latest.tactical().fills().get(2)), moving.tactical().fills());
         assertEquals(List.of(latest.tactical().labels().get(2)), moving.tactical().labels());
@@ -107,7 +108,7 @@ class GpuOverlayPlaybackTest {
     private static void assertDeferred(BoardScene moving, BoardScene latest, BoardScene settled) {
         assertTrue(moving.rangeBorders().isEmpty());
         assertTrue(moving.rangeLabels().isEmpty());
-        assertTrue(moving.firingLines().isEmpty());
+        assertEquals(settled.firingLines(), moving.firingLines(), "Arrows stay at their last displayed endpoints");
         assertTrue(moving.plannedPath().isEmpty());
         assertSame(BoardFieldOfView.EMPTY, moving.fieldOfView());
         assertEquals(List.of(settled.markers().get(1), settled.markers().get(2), settled.markers().get(4),
@@ -158,7 +159,7 @@ class GpuOverlayPlaybackTest {
               marker(BoardMarker.Kind.OBJECTIVE, version), marker(BoardMarker.Kind.PLAYER_NOTE, version),
               marker(version.equals("old") ? BoardMarker.Kind.MINEFIELD : BoardMarker.Kind.BRIDGE_BUILD, version));
         return new BoardScene(0, 1, 1, scene.tiles(), scene.units(), move(1).path(), 1, "MOVEMENT", List.of(), null,
-              List.of(new BoardScene.FiringLine(UnitPlaybackFixture.unit(1, 0).location(),
+              List.of(new BoardScene.FiringLine(UnitPlaybackFixture.unit(1, version.equals("old") ? 0 : 2).location(),
                     UnitPlaybackFixture.unit(2, 4).location(), 0, false, 1, TargetKey.unit(2))),
               List.of(new BoardScene.RangeBorder(coords, 63, 0, "S")), markers, tactical,
               List.of(new BoardScene.RangeLabel(coords, 0, "S")),

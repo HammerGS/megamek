@@ -7,7 +7,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuUnitPanelFixture.CONT
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuUnitPanelFixture.TANK;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuUnitPanelFixture.TRIPOD;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuUnitPanelFixture.WRECK;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.text;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,19 +31,16 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuCriticalTable.Strike;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiTestStage;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiTestStage;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.EventListener;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
@@ -53,7 +50,6 @@ import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.NinePatchDrawable;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -67,6 +63,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The unit panel in the real HUD (unit panel design 14 U3) over records the board source
@@ -86,7 +85,6 @@ class GpuUnitPanelTest {
 
     @BeforeAll
     static void captureUnits() throws Exception {
-        GdxNativesLoader.load();
         fixture = GpuUnitPanelFixture.create();
     }
 
@@ -421,6 +419,18 @@ class GpuUnitPanelTest {
         clickRegion(tank, location);
         update(TANK, GamePhase.FIRING);
         assertEquals(SheetTab.SYSTEMS, hud.state.sheetTab);
+    }
+
+    @Test
+    void saveDefaultUsesTheInspectedWeaponsSheet() throws Exception {
+        hud.state.inspected = ATLAS;
+        hud.state.recordOpen = true;
+        hud.state.sheetTab = SheetTab.WEAPONS;
+        var save = new BoardScene.Command(ClientGUI.FIRE_SAVE_WEAPON_ORDER + ":Save", true,
+              () -> { throw new AssertionError("Do not save the hidden display's entity"); });
+        update(GpuHudFixtures.with(fixture.frame(ATLAS), Map.of("globalCommands", List.of(save))), GamePhase.FIRING);
+        click(find(ClientGUI.FIRE_SAVE_WEAPON_ORDER));
+        verify(records).saveWeaponOrder(ATLAS);
     }
 
     @Test
@@ -881,8 +891,10 @@ class GpuUnitPanelTest {
 
     /** The View menu's field of fire switch, shown or not, counting its runs. */
     static List<BoardScene.Command> fieldOfFire(boolean shown, AtomicInteger runs) {
-        return List.of(new BoardScene.Command("view/" + ClientGUI.VIEW_TOGGLE_FIELD_OF_FIRE + ":Field of Fire",
-              "Field of Fire", "", true, false, false, List.of(), runs::incrementAndGet, "R", shown));
+        String view = "View:View";
+        var item = new BoardScene.Command(view + "/" + ClientGUI.VIEW_TOGGLE_FIELD_OF_FIRE + ":Field of Fire",
+              "Field of Fire", "", true, false, false, List.of(), runs::incrementAndGet, "R", shown);
+        return List.of(new BoardScene.Command(view, "View", "", true, false, List.of(item), () -> { }));
     }
 
     /**

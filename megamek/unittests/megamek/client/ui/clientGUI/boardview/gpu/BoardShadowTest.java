@@ -1,21 +1,19 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.GdxNativesLoader;
-import org.junit.jupiter.api.BeforeAll;
+import java.awt.Rectangle;
+
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Vector3;
 
 class BoardShadowTest {
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
+    private static final int SIZE = 2048;
 
     @Test
     void nearShadowGridIsStableAcrossSmallZoomChanges() {
@@ -31,82 +29,40 @@ class BoardShadowTest {
     }
 
     @Test
-    void closeupDetailIsIndependentOfMapSizeAndIncludesOffscreenCasters() {
-        BoardCamera view = new BoardCamera();
-        view.resize(1000, 700);
-        view.zoom(0.3f);
-        Vector3 direction = new Vector3(2, 1, -1).nor();
-        BoundingBox small = new BoundingBox(new Vector3(-1000, -1000, -30), new Vector3(1000, 1000, 120));
-        BoundingBox large = new BoundingBox(new Vector3(-20000, -20000, -30), new Vector3(20000, 20000, 120));
-        GpuShadowLight.SlabCamera target = new GpuShadowLight.SlabCamera();
-        for (boolean isometric : new boolean[] { false, true }) {
-            view.setIsometric(isometric);
-            GpuTerrainShadows.fitShadowCamera(view.camera, target, small, direction);
-            float width = target.viewportWidth;
-            float height = target.viewportHeight;
-            GpuTerrainShadows.fitShadowCamera(view.camera, target, large, direction);
-            assertEquals(width, target.viewportWidth, 0.01f);
-            assertEquals(height, target.viewportHeight, 0.01f);
-            assertTrue(Math.max(width, height) / GpuTerrainShadows.MIN_RESOLUTION < 0.5f,
-                  "Closeups must retain sub-world-unit shadow texels even on a huge board");
-            Vector3 right = new Vector3(view.camera.direction).crs(view.camera.up).nor();
-            for (float x : new float[] { -0.49f, 0, 0.49f }) {
-                for (float y : new float[] { -0.49f, 0, 0.49f }) {
-                    Vector3 origin = new Vector3(view.camera.position)
-                          .mulAdd(right, x * view.camera.viewportWidth * view.camera.zoom)
-                          .mulAdd(view.camera.up, y * view.camera.viewportHeight * view.camera.zoom);
-                    Vector3 receiver = new Vector3(origin).mulAdd(view.camera.direction, -origin.z / view.camera.direction.z);
-                    assertInside(target, receiver);
-                    // This upstream caster can be outside the player's viewport, but shadows the visible receiver.
-                    Vector3 caster = new Vector3(receiver).mulAdd(direction, -100 / Math.abs(direction.z));
-                    assertInside(target, caster);
-                }
-            }
-        }
-    }
-
-    @Test
-    void followsPanningAndRemainsValidAtTheBoardEdgeAndWithOverheadSun() {
-        BoardCamera view = new BoardCamera();
-        view.resize(1000, 700);
-        view.zoom(0.2f);
-        BoundingBox bounds = new BoundingBox(new Vector3(0, -15000, -30), new Vector3(13000, 0, 100));
-        GpuShadowLight.SlabCamera target = new GpuShadowLight.SlabCamera();
-        for (Vector3 direction : new Vector3[] { new Vector3(0, 0, -1), new Vector3(2, 1, -1).nor() }) {
-            for (Vector3 focus : new Vector3[] { new Vector3(5000, -5000, 0), new Vector3(13000, -15000, 0) }) {
-                view.center(focus);
-                GpuTerrainShadows.fitShadowCamera(view.camera, target, bounds, direction);
-                assertInside(target, focus);
-                assertTrue(target.viewportWidth < 1000 && target.viewportHeight < 1000);
-                assertEquals(1, target.up.len(), 0.0001f);
-                assertEquals(0, target.up.dot(target.direction), 0.0001f);
-            }
-        }
-    }
-
-    @Test
-    void perspectiveFrustumFitsReceiversAtBothHeightsAndRetainsOffscreenCasters() {
-        Camera view = Camera.perspective(45, 1000, 700);
-        view.position.set(0, 0, 700);
-        view.direction.set(0, 0, -1);
-        view.up.set(0, 1, 0);
-        view.near = 1;
-        view.far = 10000;
-        view.update();
-        Vector3 direction = new Vector3(2, 1, -1).nor();
-        BoundingBox bounds = new BoundingBox(new Vector3(-20000, -20000, 0), new Vector3(20000, 20000, 120));
-        GpuShadowLight.SlabCamera target = new GpuShadowLight.SlabCamera();
-        GpuTerrainShadows.fitShadowCamera(view, target, bounds, direction);
-        assertTrue(target.viewportWidth < 1500 && target.viewportHeight < 1500,
-              "A perspective closeup must not spread shadow texels over the whole board");
-        for (float height : new float[] { 0, 120 }) {
-            float halfHeight = (700 - height) * (float) Math.tan(Math.toRadians(45 / 2f));
-            for (float x : new float[] { -.98f, 0, .98f }) {
-                for (float y : new float[] { -.98f, 0, .98f }) {
-                    Vector3 receiver = new Vector3(x * halfHeight * 1000 / 700, y * halfHeight, height);
-                    assertInside(target, receiver);
-                    if (height == 0) {
-                        assertInside(target, new Vector3(receiver).mulAdd(direction, -100 / Math.abs(direction.z)));
+    void closeupsRetainDetailAndOffscreenCastersOnLargeBoards() {
+        var board = new BoardCamera();
+        board.resize(1000, 700);
+        board.zoom(.2f);
+        var focus = new Vector3(900, -800, 0);
+        board.center(focus);
+        for (boolean perspective : new boolean[] { false, true }) {
+            board.setPerspective(perspective);
+            for (var sun : new Vector3[] { Vector3.Z, new Vector3(2, 1, .1f).nor() }) {
+                var wide = new VulkanCamera();
+                var near = new VulkanCamera();
+                float texel = 0;
+                for (float span : new float[] { 4096, 60000 }) {
+                    wide.light(Vector3.Zero, span, sun);
+                    float[] crop = new float[8];
+                    assertTrue(near.fitShadow(board, wide, SIZE, false, crop));
+                    assertEquals(1, crop[3]);
+                    if (texel > 0) { assertEquals(texel, near.lightSpan() / SIZE, .0001f); }
+                    texel = near.lightSpan() / SIZE;
+                    assertTrue(texel < .5f);
+                    for (float height : new float[] { -30, 0, 120 }) {
+                        var receiver = focus.cpy().add(60, 70, height);
+                        var caster = receiver.cpy().mulAdd(sun, 600);
+                        Vector3 a = projected(near, receiver);
+                        Vector3 b = projected(near, caster);
+                        assertInside(near, receiver);
+                        assertInside(near, caster);
+                        assertEquals(a.x, b.x, .0001f);
+                        assertEquals(a.y, b.y, .0001f);
+                        assertTrue(b.z < a.z);
+                        Vector3 full = projected(wide, receiver);
+                        assertEquals(full.x * crop[2] + crop[0], a.x, .0001f);
+                        assertEquals(full.y * crop[2] + crop[1], a.y, .0001f);
+                        assertEquals(full.z, a.z, .0001f, "The crop must retain the full caster depth range");
                     }
                 }
             }
@@ -114,158 +70,113 @@ class BoardShadowTest {
     }
 
     @Test
-    void perspectiveHorizonUsesConservativeBoardBounds() {
-        Camera view = Camera.perspective(80, 1000, 700);
-        view.position.set(0, -400, 400);
-        view.direction.set(0, 1, -.1f).nor();
-        view.up.set(0, 0, 1);
-        view.normalizeUp();
-        view.near = 1;
-        view.far = 10000;
-        view.update();
-        BoundingBox bounds = new BoundingBox(new Vector3(-1000, -1000, 0), new Vector3(1000, 1000, 120));
-        Vector3 direction = new Vector3(2, 1, -1).nor();
-        GpuShadowLight.SlabCamera target = new GpuShadowLight.SlabCamera();
-        GpuShadowLight.SlabCamera wholeBoard = new GpuShadowLight.SlabCamera();
-        GpuTerrainShadows.fitShadowCamera(null, wholeBoard, bounds, direction);
-        GpuTerrainShadows.fitShadowCamera(view, target, bounds, direction);
-        assertEquals(wholeBoard.viewportWidth, target.viewportWidth, .001f);
-        assertEquals(wholeBoard.viewportHeight, target.viewportHeight, .001f);
-        for (int corner = 0; corner < 8; corner++) {
-            assertInside(target, new Vector3((corner & 1) == 0 ? bounds.min.x : bounds.max.x,
-                  (corner & 2) == 0 ? bounds.min.y : bounds.max.y, (corner & 4) == 0 ? bounds.min.z : bounds.max.z));
-        }
+    void smallPansAndZoomsRetainTheMapWhileTheBlendFollowsTheFocus() {
+        var board = new BoardCamera();
+        board.resize(1200, 800);
+        board.center(Vector3.Zero);
+        var wide = new VulkanCamera();
+        wide.light(Vector3.Zero, 60000, Vector3.Z);
+        var near = new VulkanCamera();
+        float[] crop = new float[8];
+        assertTrue(near.fitShadow(board, wide, SIZE, false, crop));
+        float side = near.lightSpan();
+        float[] original = near.camera.clone();
+        board.zoom(.95f);
+        board.center(new Vector3(side * .05f, 0, 0));
+        assertFalse(near.fitShadow(board, wide, SIZE, false, crop));
+        assertArrayEquals(original, near.camera);
+        assertEquals(.1f, crop[4], .0001f);
+        assertEquals(0, crop[0]);
+        board.center(new Vector3(side * .3f, 0, 0));
+        assertTrue(near.fitShadow(board, wide, SIZE, false, crop));
+        assertInside(near, board.focus);
+        assertEquals(0, crop[4] + crop[0], 1f / SIZE);
+        assertEquals(Math.rint(crop[0] * SIZE / 2), crop[0] * SIZE / 2);
+        board.zoom(.5f);
+        assertTrue(near.fitShadow(board, wide, SIZE, false, crop));
+        assertTrue(near.lightSpan() < .55f * side);
+        assertTrue(near.fitShadow(board, wide, SIZE, true, crop));
+        assertTrue(near.lightSpan() < .28f * side);
     }
 
     @Test
-    void reuseRequiresCoverageAndRecoversDetailWhenZoomingIn() {
-        BoardCamera view = new BoardCamera();
-        view.resize(1000, 700);
-        view.zoom(.4f);
-        BoundingBox bounds = new BoundingBox(new Vector3(-20000, -20000, -30), new Vector3(20000, 20000, 120));
-        Vector3 sun = new Vector3(2, 1, -1).nor();
-        GpuShadowLight.SlabCamera cached = new GpuShadowLight.SlabCamera(), required = new GpuShadowLight.SlabCamera();
-        GpuTerrainShadows.fitShadowCamera(view.camera, cached, bounds, sun);
-        cached.viewportWidth *= 1.1f;
-        cached.viewportHeight *= 1.1f;
-        cached.update();
-        view.pan(2, 1);
-        GpuTerrainShadows.fitShadowCamera(view.camera, required, bounds, sun);
-        assertTrue(GpuTerrainShadows.canReuseShadowCamera(cached, required), "A small pan stays within the existing coverage");
-
-        view.zoom(.5f);
-        GpuTerrainShadows.fitShadowCamera(view.camera, required, bounds, sun);
-        assertFalse(GpuTerrainShadows.canReuseShadowCamera(cached, required), "Zooming in must recover shadow detail");
-        view.pan(2000, 1000);
-        GpuTerrainShadows.fitShadowCamera(view.camera, required, bounds, sun);
-        assertFalse(GpuTerrainShadows.canReuseShadowCamera(cached, required), "New receivers cannot borrow stale coverage");
+    void nearMapFadesOutWhenTheWideMapAlreadyHasEnoughDetail() {
+        var board = new BoardCamera();
+        board.resize(1000, 700);
+        var wide = new VulkanCamera();
+        float required = SIZE * ShadowGrid.NEAR_PIXELS * board.camera.zoom;
+        wide.light(Vector3.Zero, required * 1.5f, new Vector3(1, 1, 1));
+        var near = new VulkanCamera();
+        float[] crop = new float[8];
+        assertTrue(near.fitShadow(board, wide, SIZE, false, crop));
+        assertEquals(.5f, crop[3], .0001f);
+        board.zoom(2);
+        assertFalse(near.fitShadow(board, wide, SIZE, false, crop));
+        assertEquals(0, crop[3]);
+        assertEquals(0, crop[2]);
+        board.zoom(.25f);
+        assertTrue(near.fitShadow(board, wide, SIZE, false, crop));
+        assertEquals(1, crop[3]);
     }
 
     @Test
-    void reuseRejectsNewCasterDepthAndChangedLightDirection() {
-        BoardCamera view = new BoardCamera();
-        view.resize(1000, 700);
-        BoundingBox bounds = new BoundingBox(new Vector3(-1000, -1000, -30), new Vector3(1000, 1000, 120));
-        GpuShadowLight.SlabCamera cached = new GpuShadowLight.SlabCamera(), required = new GpuShadowLight.SlabCamera();
-        Vector3 sun = new Vector3(0, 0, -1);
-        GpuTerrainShadows.fitShadowCamera(view.camera, cached, bounds, sun);
-        cached.viewportWidth *= 1.1f;
-        cached.viewportHeight *= 1.1f;
-        cached.update();
-        GpuTerrainShadows.fitShadowCamera(view.camera, required, bounds, sun);
-        assertTrue(GpuTerrainShadows.canReuseShadowCamera(cached, required));
-        bounds.ext(0, 0, 300);
-        GpuTerrainShadows.fitShadowCamera(view.camera, required, bounds, sun);
-        assertFalse(GpuTerrainShadows.canReuseShadowCamera(cached, required), "A new high caster needs a fresh depth range");
-        GpuTerrainShadows.fitShadowCamera(view.camera, required, bounds, new Vector3(1, 1, -1));
-        assertFalse(GpuTerrainShadows.canReuseShadowCamera(cached, required), "Light direction is part of the cached projection");
+    void flightCropFollowsTheEyeInsteadOfTheSavedOrbitPivot() {
+        var board = new BoardCamera();
+        board.resize(1200, 800);
+        board.setFirstPerson(true);
+        board.camera.position.set(5000, -8000, 200);
+        board.camera.direction.set(1, 0, 0);
+        board.camera.up.set(Vector3.Z);
+        board.camera.update();
+        var wide = new VulkanCamera();
+        wide.light(Vector3.Zero, 60000, Vector3.Z);
+        var near = new VulkanCamera();
+        assertTrue(near.fitShadow(board, wide, SIZE, false, new float[8]));
+        var front = board.camera.position.cpy().mulAdd(board.camera.direction, 3 * BoardGeometry.width());
+        assertInside(near, front);
+        assertTrue(Math.abs(projected(near, board.focus).x) > 1);
     }
 
     @Test
-    void topAndPerspectivePansKeepAllReceiverAndCasterCornersCovered() {
-        BoardCamera view = new BoardCamera();
-        view.resize(1000, 700);
-        view.zoom(.4f);
-        BoundingBox bounds = new BoundingBox(new Vector3(-20000, -20000, -30), new Vector3(20000, 20000, 120));
-        Vector3 sun = new Vector3(2, 1, -1).nor();
-        for (boolean perspective : new boolean[] { false, true }) {
-            view.setIsometric(false);
-            view.setPerspective(perspective);
-            GpuShadowLight.SlabCamera cached = new GpuShadowLight.SlabCamera(), required = new GpuShadowLight.SlabCamera();
-            GpuTerrainShadows.fitShadowCamera(view.camera, cached, bounds, sun);
-            cached.viewportWidth *= 1.1f;
-            cached.viewportHeight *= 1.1f;
-            cached.update();
-            for (int pan = 0; pan < 5; pan++) {
-                view.pan(1, 1);
-                GpuTerrainShadows.fitShadowCamera(view.camera, required, bounds, sun);
-                assertTrue(GpuTerrainShadows.canReuseShadowCamera(cached, required));
-                for (Vector3 corner : required.frustum.planePoints) { assertInside(cached, corner); }
-            }
-        }
-    }
-
-    @Test
-    void slabDepthRunsDownTheCastersAlongEveryRayOfLight() {
-        BoundingBox bounds = new BoundingBox(new Vector3(-2000, -2000, -30), new Vector3(2000, 2000, 120));
-        for (Vector3 direction : new Vector3[] { new Vector3(2, 1, -1).nor(), new Vector3(1, 0, -.25f).nor() }) {
-            GpuShadowLight.SlabCamera slab = new GpuShadowLight.SlabCamera();
-            GpuTerrainShadows.fitShadowCamera(null, slab, bounds, direction);
-            Camera plain = Camera.orthographic();
-            plain.position.set(slab.position);
-            plain.direction.set(slab.direction);
-            plain.up.set(slab.up);
-            plain.viewportWidth = slab.viewportWidth;
-            plain.viewportHeight = slab.viewportHeight;
-            plain.near = -10000;
-            plain.far = 10000;
-            plain.update();
-            Vector3 point = new Vector3(300, -200, 40);
-            Vector3 inSlab = point.cpy().prj(slab.combined), inPlain = point.cpy().prj(plain.combined);
-            assertEquals(inPlain.x, inSlab.x, 1e-5f, "Across the map the slab is the light's own projection");
-            assertEquals(inPlain.y, inSlab.y, 1e-5f);
-            // Depth: 0 at the slab's top, 1 at its bottom, a world unit beyond the casters' heights.
-            assertEquals(-1, new Vector3(0, 0, bounds.max.z + 1).prj(slab.combined).z, 1e-5f);
-            assertEquals(1, new Vector3(0, 0, bounds.min.z - 1).prj(slab.combined).z, 1e-5f);
-            // Farther from the sun along a ray: the same texel, deeper.
-            Vector3 farther = point.cpy().mulAdd(direction, 25).prj(slab.combined);
-            assertEquals(inSlab.x, farther.x, 1e-5f);
-            assertEquals(inSlab.y, farther.y, 1e-5f);
-            assertTrue(farther.z > inSlab.z);
-            for (int corner = 0; corner < 8; corner++) {
-                assertInside(slab, new Vector3((corner & 1) == 0 ? bounds.min.x : bounds.max.x,
-                      (corner & 2) == 0 ? bounds.min.y : bounds.max.y, (corner & 4) == 0 ? bounds.min.z : bounds.max.z));
-            }
-        }
-    }
-
-    @Test
-    void onlyLightsBelowTheWorldSunMeasureDepthAlongTheLight() {
-        // Every world-fixed sun and moon takes the slab, its lowest included.
+    void dirtyShadowAreaCoversProjectedCornersAtEveryLightAngle() {
+        var wide = new VulkanCamera();
+        var box = new BoundingBox(new Vector3(-330, -200, -50), new Vector3(240, 306, 200));
+        var area = new Rectangle();
         for (float hour = 0; hour < 24; hour += .25f) {
-            Vector3 world = BoardAtmosphere.lighting(new BoardAtmosphere.Settings(hour, 0, 0,
-                  BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT, 0, 0)).direction();
-            assertTrue(GpuShadowLight.slab(new Vector3(world).nor()), "World light at " + hour + " h: " + world);
+            var light = BoardAtmosphere.lighting(new BoardAtmosphere.Settings(hour, 0, 0,
+                  BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT, 0, 0));
+            wide.light(Vector3.Zero, 8192, light.direction().cpy().scl(-1));
+            wide.shadowArea(box, SIZE, area);
+            assertTrue(area.width < SIZE / 4 && area.height < SIZE / 4);
+            for (int i = 0; i < 8; i++) {
+                var point = new Vector3((i & 1) == 0 ? box.min.x : box.max.x, (i & 2) == 0 ? box.min.y : box.max.y,
+                      (i & 4) == 0 ? box.min.z : box.max.z);
+                assertInside(wide, point);
+                var clip = projected(wide, point);
+                assertTrue(area.contains((1 + clip.x) * SIZE / 2, (1 - clip.y) * SIZE / 2));
+            }
         }
-        // The camera-relative light's floor (Lighting.relativeTo) keeps depth along the light: none across the map.
-        BoundingBox bounds = new BoundingBox(new Vector3(-2000, -2000, -30), new Vector3(2000, 2000, 120));
-        Vector3 direction = new Vector3(1, 0, -.05f).nor();
-        GpuShadowLight.SlabCamera camera = new GpuShadowLight.SlabCamera();
-        GpuTerrainShadows.fitShadowCamera(null, camera, bounds, direction);
-        Vector3 point = new Vector3(300, -200, 40);
-        float depth = point.cpy().prj(camera.combined).z;
-        assertEquals(depth, point.cpy().mulAdd(camera.up, 50).prj(camera.combined).z, 1e-5f);
-        assertTrue(point.cpy().mulAdd(direction, 25).prj(camera.combined).z > depth);
-        for (int corner = 0; corner < 8; corner++) {
-            assertInside(camera, new Vector3((corner & 1) == 0 ? bounds.min.x : bounds.max.x,
-                  (corner & 2) == 0 ? bounds.min.y : bounds.max.y, (corner & 4) == 0 ? bounds.min.z : bounds.max.z));
-        }
+        wide.light(Vector3.Zero, 8192, Vector3.Z);
+        box.min.x += 20000;
+        box.max.x += 20000;
+        wide.shadowArea(box, SIZE, area);
+        assertTrue(area.isEmpty());
     }
 
-    private void assertInside(Camera camera, Vector3 point) {
-        Vector3 projected = new Vector3(point).prj(camera.combined);
-        assertTrue(Math.abs(projected.x) <= 1.001f && Math.abs(projected.y) <= 1.001f
-                    && Math.abs(projected.z) <= 1.001f,
-              () -> point + " falls outside the shadow camera: " + projected);
+    /** The push block stores the light projection as three rows following the view, eye and LOD clock. */
+    private static Vector3 projected(VulkanCamera light, Vector3 p) {
+        var m = light.camera;
+        return new Vector3(p.dot(m[20], m[21], m[22]) + m[23],
+              p.dot(m[24], m[25], m[26]) + m[27], p.dot(m[28], m[29], m[30]) + m[31]);
+    }
+
+    private static void assertInside(VulkanCamera light, Vector3 p) {
+        Vector3 clip = projected(light, p);
+        assertTrue(Math.abs(clip.x) <= 1 && Math.abs(clip.y) <= 1 && Math.abs(clip.z) <= 1);
+        var planes = light.lightPlanes;
+        for (int i = 0; i < 16; i += 4) {
+            assertTrue(p.dot(planes[i], planes[i + 1], planes[i + 2]) + planes[i + 3] >= 0,
+                  "CPU and instance culling must agree on visible casters");
+        }
     }
 }

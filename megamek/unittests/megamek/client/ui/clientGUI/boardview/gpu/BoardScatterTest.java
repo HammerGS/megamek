@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,19 +13,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardScatterTest {
     @Test
@@ -70,13 +68,13 @@ class BoardScatterTest {
                 for (float hexScale : new float[] { .5f, 1, 2 }) {
                     BoardGeometry.tune(new BoardGeometry.Tuning(hexScale, 1, 1, level, .8f));
                     for (var surface : List.of(BoardScene.Surface.GRASS, BoardScene.Surface.SAND, BoardScene.Surface.ROCK)) {
-                        for (var shape : List.of(BoardScatter.bush(surface, 0), BoardScatter.plant(surface))) {
+                        for (var shape : List.of(BoardScatter.bush(surface, 0), BoardScatter.plant(surface).shape())) {
                             for (float variation : new float[] { .7f, 1, 1.2f }) {
                                 float scale = BoardScatter.bushScale(shape, variation);
                                 float height = shape.height() * scale;
                                 assertTrue(height <= BoardGeometry.level() * .45001f);
                                 if (level >= BoardGeometry.MODEL_LEVEL_HEIGHT) {
-                                    float grass = BoardGeometry.width() * GpuGroundCover.MAX_HEIGHT_FRACTION;
+                                    float grass = BoardGeometry.width() * GroundCoverPlan.MAX_HEIGHT_FRACTION;
                                     assertTrue(height - .02f * scale > grass * 1.1f,
                                           "Even the smallest rooted bush stands above the tallest grass");
                                     assertTrue(height <= grass * 1.301f, "Keep bushes only slightly taller than grass");
@@ -210,52 +208,43 @@ class BoardScatterTest {
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.NONE, 0, 0, BoardScene.Surface.DIRT));
         var tile = scene.tile(new Coords(4, 2));
         var surface = new BoardSurface(scene, tile);
-        for (String asset : List.of("scatter-dry-grass", "scatter-rock", "scatter-slab")) {
-            var materials = new HashSet<String>();
-            var feature = new BoardScene.Feature(asset, 17, 0, 40, 1, .19f, 0, BoardScene.FeatureKind.SCATTER);
-            GpuScatter.emit((index, a, b, c) -> materials.add(GpuScatter.material(index)), tile, surface, feature);
-            assertEquals(Set.of(asset.equals("scatter-dry-grass") ? "vegetation/dry-grass" : "terrain/surfaces/scatter-stone"),
-                  materials, asset);
+        var vertices = new ArrayList<TerrainVertex>();
+        var grass = new BoardScene.Feature("scatter-dry-grass", 17, 0, 40, 1, .19f, 0, BoardScene.FeatureKind.SCATTER);
+        GpuScatter.grass((material, a, b, c) -> {
+            assertEquals("vegetation/dry-grass", material);
+            vertices.addAll(List.of(a, b, c));
+        }, tile, surface, grass);
+        assertFalse(vertices.isEmpty());
+        for (var vertex : vertices) {
+            assertTrue(vertex.uv.x >= 0 && vertex.uv.x <= 1 && vertex.uv.y >= 0 && vertex.uv.y <= 1);
         }
+        assertEquals("terrain/surfaces/scatter-stone", GpuScatter.stoneMaterial(tile.surface()));
     }
 
     @Test
-    void stoneAtlasPigmentSurvivesEveryThemeAndRotation() {
+    void looseStoneUsesTheLocalRockAndPreservesItsPose() {
         for (var family : List.of(BoardScene.Surface.GRASS, BoardScene.Surface.DIRT, BoardScene.Surface.SAND,
-              BoardScene.Surface.DESERT, BoardScene.Surface.ROCK, BoardScene.Surface.LUNAR,
+              BoardScene.Surface.DESERT, BoardScene.Surface.ROCK, BoardScene.Surface.LUNAR, BoardScene.Surface.FUNGUS,
               BoardScene.Surface.MARS, BoardScene.Surface.SNOW, BoardScene.Surface.TROPICAL,
               BoardScene.Surface.VOLCANO)) {
             var tile = BoardScenes.newTile(new Coords(0, 0), 0, -1, false, 0, family, List.of(), List.of());
             var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
             var surface = new BoardSurface(scene, tile);
+            String material = switch (family) {
+                case SAND, DESERT -> "arid-stone";
+                case LUNAR, FUNGUS, MARS, VOLCANO -> family.wallMaterial();
+                default -> "scatter-stone";
+            };
+            assertEquals("terrain/surfaces/" + material, GpuScatter.stoneMaterial(family));
             for (int rotation : new int[] { 0, 137, 359 }) {
                 for (String asset : List.of("scatter-rock", "scatter-slab")) {
-                    var mesh = new MeshBuilder();
-                    mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
-                          | VertexAttributes.Usage.ColorUnpacked | VertexAttributes.Usage.TextureCoordinates, GL20.GL_TRIANGLES);
-                    GpuScatter.build(mesh, tile, surface, new BoardScene.Feature(asset, 0, 0, rotation, 1, .15f, 0,
-                          BoardScene.FeatureKind.SCATTER));
-                    assertEquals(24, mesh.getNumIndices(), "The material fix keeps the tiny eight-triangle stones");
-                    int stride = mesh.getAttributes().vertexSize / Float.BYTES;
-                    int uv = mesh.getAttributes().findByUsage(VertexAttributes.Usage.TextureCoordinates).offset / Float.BYTES;
-                    int color = mesh.getAttributes().findByUsage(VertexAttributes.Usage.ColorUnpacked).offset / Float.BYTES;
-                    float[] vertices = new float[mesh.getNumVertices() * stride];
-                    mesh.getVertices(vertices, 0);
-                    for (int i = 0; i < vertices.length; i += stride) {
-                        for (int channel = 0; channel < 4; channel++) {
-                            assertEquals(1, vertices[i + color + channel], 0,
-                                  "Final stone pigment/opacity must not depend on theme or rotation: "
-                                        + family + ", " + rotation + ", " + asset);
-                        }
-                        float u = vertices[i + uv], v = vertices[i + uv + 1];
-                        if (family == BoardScene.Surface.MARS) {
-                            assertTrue(u > .5f && u < 1 && v > .5f && v < .75f,
-                                  "Mars bedrock occupies the sixth swatch of the four-row atlas");
-                        } else if (family == BoardScene.Surface.SAND || family == BoardScene.Surface.DESERT) {
-                            assertTrue(u > 0 && u < .5f && v > .25f && v < .5f,
-                                  "Sandstone keeps the third swatch of the four-row atlas");
-                        }
-                    }
+                    var feature = new BoardScene.Feature(asset, 0, 0, rotation, 1, .15f, 0, BoardScene.FeatureKind.SCATTER);
+                    var stone = GpuScatter.stone(surface, surface.foundation(), feature);
+                    assertNotNull(stone, family + " " + asset);
+                    assertEquals(Math.toRadians(rotation), stone.turn(), 1e-5);
+                    assertEquals(rotation, stone.variant());
+                    assertEquals(asset.equals("scatter-slab"), stone.slab());
+                    assertEquals(3.25f * BoardGeometry.hexScale(), stone.radius());
                 }
             }
         }
@@ -320,14 +309,12 @@ class BoardScatterTest {
 
     @Test
     void capturedBushesStandInTheScatterStandTurnedAndSizedAsCaptured() {
-        // A captured bush is a plant of the scatter stand (GpuTerrain#scatterPlant), not part of the baked scatter: its
-        // placement keeps the captured turn, which the stand shades it by (.88 to 1.12, tree-instances.glsl), and the
-        // captured bush's own size, standing on the hex's ground.
+        // The shader uses the captured turn for shading. Scale and root clearance follow the source mesh.
         for (var family : List.of(BoardScene.Surface.GRASS, BoardScene.Surface.DESERT)) {
             var tile = BoardScenes.newTile(new Coords(0, 0), 0, -1, false, 0, family, List.of(), List.of());
             var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
             var surface = new BoardSurface(scene, tile);
-            float scale = BoardScatter.bushScale(BoardScatter.plant(family), 1);
+            float scale = BoardScatter.bushScale(BoardScatter.plant(family).shape(), 1);
             for (int rotation : new int[] { 0, 137, 359 }) {
                 var bush = new BoardScene.Feature("scatter-plant", 0, 0, rotation, 1, .15f, 0,
                       BoardScene.FeatureKind.SCATTER);
@@ -338,6 +325,18 @@ class BoardScatterTest {
                 float turn = (MathUtils.atan2(placed.val[Matrix4.M10], placed.val[Matrix4.M00])
                       * MathUtils.radiansToDegrees + 360) % 360;
                 assertEquals(rotation, turn, 1e-3f, "Its captured turn, which shades it");
+                var plant = BoardScatter.plant(family);
+                float radius = 0, low = Float.POSITIVE_INFINITY;
+                for (var polygon : plant.shape().polygons()) {
+                    for (var p : polygon.points()) {
+                        var moved = p.cpy().mul(placed);
+                        radius = Math.max(radius, (float) Math.hypot(moved.x - placed.val[Matrix4.M03],
+                              moved.y - placed.val[Matrix4.M13]));
+                        low = Math.min(low, moved.z);
+                    }
+                }
+                assertEquals(radius, plant.radius() * scale, 1e-4f);
+                assertEquals(low, placed.val[Matrix4.M23] + plant.bottom() * scale, 1e-4f);
                 Vector3 foot = placed.getTranslation(new Vector3());
                 assertEquals(surface.height(foot.x, foot.y) - .02f * scale, foot.z, 1e-4f, "On the hex's ground");
             }

@@ -1466,7 +1466,8 @@ public class Client extends AbstractClient {
                     }
                     break;
                 case SENDING_REPORTS_SPECIAL:
-                    game.processGameEvent(new GameReportEvent(this, receiveReport(packet.getReportList(0))));
+                    List<Report> special = packet.getReportList(0);
+                    game.processGameEvent(new GameReportEvent(this, receiveReport(special), special));
                     break;
                 case SENDING_REPORTS_ALL:
                     var allReports = packet.getReportListOfList(0);

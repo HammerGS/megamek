@@ -502,7 +502,7 @@ class BoardFileTest {
         // A truss stores its colours like a placed object, in .board2 and on the clipboard; only a truss stores them.
         Board truss = Board.createEmptyBoard(1, 1);
         Hex steel = new Hex(0, "bridge:1:9;bridge_cf:40;bridge_elev:1", "");
-        var green = HexAppearance.built(true, true, BoardDecoration.Colours.of("#2E5233"));
+        var green = HexAppearance.withColours(HexAppearance.TRUSS_PILLARS, BoardDecoration.Colours.of("#2E5233"));
         steel.setAppearance(Map.of("bridge", green));
         truss.setHex(0, 0, steel);
         String text = encode(truss);
@@ -550,6 +550,36 @@ class BoardFileTest {
         assertThrows(IllegalArgumentException.class, () -> new HexAppearance(null, null, "asphalt", null,
               BoardDecoration.Colours.NONE, 60).validateOwner("road"),
               "A rotation turns a design");
+    }
+
+    @Test
+    void automaticRoadsKeepTheBoardsPavementRuleAcrossNativeReloads() throws Exception {
+        for (boolean connect : List.of(false, true)) {
+            var board = new Board();
+            board.load("""
+                  size 1 3
+                  option exit_roads_to_pavement %s
+                  hex 0101 0 "road:2" ""
+                  hex 0102 0 "pavement:1;road:2" ""
+                  hex 0103 0 "pavement:1" ""
+                  end
+                  """.formatted(connect), null);
+            String text = encode(board);
+            assertEquals(!connect, text.contains("\"exitRoadsToPavement\""));
+            var restored = BoardFile.readNative(text);
+            assertEquals(text, encode(restored));
+            var preview = BoardFile.readTerrain(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+            for (Board loaded : List.of(board, restored, preview)) {
+                assertEquals(connect, loaded.getRoadsAutoExit());
+                var road = loaded.getHex(0, 1).getTerrain(Terrains.ROAD);
+                assertFalse(road.hasExitsSpecified());
+                assertEquals(connect ? 9 : 1, road.getExits());
+            }
+            // The road still joins a new neighbour to its south, even where pavement alone would not connect.
+            restored.setHex(new Coords(0, 2), new Hex(0, "road:2", ""));
+            restored.initializeHex(0, 1);
+            assertEquals(9, restored.getHex(0, 1).getTerrain(Terrains.ROAD).getExits());
+        }
     }
 
     @Test void importKeepsLegacySelectorsAndNeverOverwritesTheOldFile() throws Exception {

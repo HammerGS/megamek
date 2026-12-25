@@ -6,14 +6,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardGroundFootprintTest {
     @Test void visibleExtensionsOnlyClearGrassWithinItsReachAndRetainGaps() {
@@ -47,7 +46,6 @@ class BoardGroundFootprintTest {
     }
 
     @Test void authoredMembersUseThePlacedSlicesAndDoNotRegrowTheCollapsedWingAsAnObstacle() {
-        GdxNativesLoader.load();
         var editor = new BoardEditorSession(); editor.open(Board.createEmptyBoard(9, 9), null);
         var at = new Coords(4, 4); var high = at.translated(1);
         editor.command(new Command(Action.ASSET, "buildings/debug/debug-authored"), null);

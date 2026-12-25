@@ -2,12 +2,13 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Map;
+import java.util.stream.IntStream;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
-/** Terrain and structure heights with the sampling pattern used by both sky visibility backends. */
+/** Terrain and structure heights with the sampling pattern used by the sky visibility volume. */
 final class BoardSkyVisibility {
     /**
      * How strongly the board's relief and buildings hide the sky, 0 to 1: 1 their full darkening, .5 half of it. 0 leaves
@@ -140,7 +141,7 @@ final class BoardSkyVisibility {
         }
         // From a level under the lowest surface to two above the highest, where the whole sky shows.
         float bottom = low - BoardGeometry.level(), top = high + 2 * BoardGeometry.level();
-        int layers = MathUtils.clamp((int) Math.ceil((top - bottom) / (BoardGeometry.level() / 2)) + 1, 2, MAX_LAYERS);
+        int layers = Math.clamp((int) Math.ceil((top - bottom) / (BoardGeometry.level() / 2)) + 1, 2, MAX_LAYERS);
         return new Field(width, height, layers, minX + cell / 2, minY + cell / 2, bottom, cell,
               (top - bottom) / (layers - 1), heights, floors);
     }
@@ -175,5 +176,62 @@ final class BoardSkyVisibility {
             }
         }
         return new Roof(bottom * width + left, stride, body.high(), coverage);
+    }
+
+    /**
+     * Each cell's sky visibility towards each quarter of the compass (RGBA: north-east, north-west, south-west,
+     * south-east), for the shader to weigh by the quarters a surface faces: a wall must not count the sky that it hides
+     * itself. Over its azimuths, a quarter keeps the mean cos² of the horizon's elevation
+     * (1 / (1 + tan²)), the share of a uniform sky's light that reaches a level receiver past the relief. A cell inside
+     * the ground or a structure searches from the lowest floor around it, its own or a neighbour's: inside a plateau, a
+     * plain or a roof (away from its edge) it holds the surface's values, so filtering towards the surface never reads
+     * rock; behind a wall's foot it holds the foot's shade rather than the open sky on top; and in an alley the tops'
+     * reach fills, its floor's shade rather than the roofs' open sky. CPU reference for testing the compute pass.
+     */
+    static byte[] reference(Field field) {
+        int width = field.width(), height = field.height(), layers = field.layers();
+        float[] heights = field.heights(), floors = field.floors();
+        float[] lowest = new float[width * height];
+        for (int j = 0; j < height; j++) {
+            for (int i = 0; i < width; i++) {
+                float low = floors[j * width + i];
+                for (int y = Math.max(0, j - 1); y <= Math.min(height - 1, j + 1); y++) {
+                    for (int x = Math.max(0, i - 1); x <= Math.min(width - 1, i + 1); x++) {
+                        // NaN, off the board, never wins a comparison.
+                        if (floors[y * width + x] < low) { low = floors[y * width + x]; }
+                    }
+                }
+                lowest[j * width + i] = low;
+            }
+        }
+        byte[] values = new byte[width * height * layers * 4];
+        float[] rays = field.rays();
+        int stride = rays.length / DIRECTIONS;
+        int perQuarter = DIRECTIONS / 4;
+        IntStream.range(0, height * layers).parallel().forEach(row -> {
+            int j = row % height, k = row / height;
+            for (int i = 0; i < width; i++) {
+                float ground = lowest[j * width + i];
+                float z = field.z() + k * field.layer();
+                if (!Float.isNaN(ground)) { z = Math.max(z, ground); }
+                int at = ((k * height + j) * width + i) * 4;
+                for (int quarter = 0; quarter < 4; quarter++) {
+                    float sum = 0;
+                    for (int d = quarter * perQuarter; d < (quarter + 1) * perQuarter; d++) {
+                        float steepest = 0;
+                        int start = d * stride;
+                        for (int sample = start; sample < start + stride; sample += 3) {
+                            int x = Math.round(i + rays[sample]), y = Math.round(j + rays[sample + 1]);
+                            if (x < 0 || y < 0 || x >= width || y >= height) { break; }
+                            float rise = heights[y * width + x] - z;
+                            if (rise > 0) { steepest = Math.max(steepest, rise / rays[sample + 2]); }
+                        }
+                        sum += 1 / (1 + steepest * steepest);
+                    }
+                    values[at + quarter] = (byte) Math.round(sum / perQuarter * 255);
+                }
+            }
+        });
+        return values;
     }
 }

@@ -10,15 +10,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.design.HudFonts;
-import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.GlyphAtlas;
+import org.megamek.render.math.Color;
 import org.megamek.render.vulkan.*;
 
 /** The window keeps its text cache and pipeline across scene changes and swaps of the framebuffer. */
@@ -34,7 +33,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private VulkanSprites sprites;
     private boolean pulseReady;
     private VulkanHudRenderer renderer;
-    private final HudFonts fonts = new HudFonts(Configuration.fontsDir());
+    private final HudFonts fonts = GpuBoardSkin.loadFonts();
     private VulkanLoadingPanel loading;
     private long lastLoadingFrame;
     private final BoardCamera camera;
@@ -163,7 +162,7 @@ final class VulkanBoardUi implements AutoCloseable {
 
     private VulkanHudRenderer renderer() {
         if (renderer == null) {
-            renderer = new VulkanHudRenderer(sprites(), target, window);
+            renderer = new VulkanHudRenderer(sprites(), target, window, fonts);
             if (loading != null) { renderer.loading(0, loading.scale, null); }
         }
         return renderer;
@@ -317,10 +316,9 @@ final class VulkanBoardUi implements AutoCloseable {
         }
     }
 
-    GpuMoveRoute.Ghost route(BoardSource.Frame frame, GpuEditorPreview.Data engineering,
-          Map<GpuMovePlan.Band, Integer> colors) throws IOException {
+    GpuMoveRoute.Ghost route(BoardSource.Frame frame, Map<GpuMovePlan.Band, Integer> colors) throws IOException {
         annotations(frame.scene());
-        work = engineering;
+        work = frame.scene().workGhosts();
         if (work != GpuEditorPreview.Data.NONE) { prepareGhosts(); }
         return active.route(colors);
     }

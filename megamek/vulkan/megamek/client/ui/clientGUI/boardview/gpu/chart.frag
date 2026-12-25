@@ -16,7 +16,26 @@ layout(location=4) in float v_near;
 layout(location=0) out vec4 color;
 
 // LIGHT_MODEL
-// STAR_LIGHT
+vec4 starLight() {
+    float since = u_build - v_when;
+    if (since < 0.0) {
+        discard;
+    }
+    float fresh = 1.0 - smoothstep(0.0, 0.06, since);
+    vec2 d = v_uv * 2.0 - 1.0;
+    float r2 = dot(d, d);
+    float a;
+    if (v_kind > 1.5) {
+        a = exp(-r2 * 4.0) * 0.07 * smoothstep(0.0, 0.15, since);
+        fresh = 0.0;
+    } else if (v_kind > 0.5) {
+        a = (exp(-r2 * 9.0) + 0.35 * exp(-r2 * 2.5)) * (0.8 + 1.5 * fresh);
+    } else {
+        float across = 1.0 - abs(v_uv.y * 2.0 - 1.0);
+        a = across * across * 0.35 * (1.0 + 3.0 * fresh);
+    }
+    return vec4(v_tone + fresh * 0.4, clamp(a * v_near * u_fade, 0.0, 1.0));
+}
 void main() {
     vec4 light = starLight();
     color = vec4(toLinear(light.rgb) * light.a, 0.0);

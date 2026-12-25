@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -18,17 +19,16 @@ import megamek.MegaMek;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiKit.Tone;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiKit.Tone;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.InputEvent;
@@ -43,6 +43,7 @@ import megamek.common.Facing;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /**
  * The battle HUD's own widgets that two or more HUD components share (rebuild plan C.3): unit sprites and rows with the
@@ -322,39 +323,49 @@ final class GpuHudKit {
      */
     static void stack(List<? extends Actor> labels, Actor hovered, Actor shown) {
         int index = 0;
-        for (Actor label : labels) {
-            if (label != hovered && label != shown) {
+        boolean hasHover = false;
+        boolean hasCard = false;
+        for (int i = 0; i < labels.size(); i++) {
+            Actor label = labels.get(i);
+            if (label == shown) {
+                hasCard = true;
+            } else if (label == hovered) {
+                hasHover = true;
+            } else {
                 label.setZIndex(index++);
             }
         }
-        if (hovered != null && labels.contains(hovered)) {
-            hovered.toFront();
-        }
-        if (shown != null && labels.contains(shown)) {
+        // Leave the top pair in place on a steady frame. Other actors (such as ECM chips)
+        // can share this layer, so the front is determined by the parent.
+        if (hasCard) {
             shown.toFront();
+        }
+        if (hasHover) {
+            var parent = hovered.getParent();
+            if (hasCard && parent != null && parent == shown.getParent()) {
+                hovered.setZIndex(parent.getChildren().size() - 2);
+            } else {
+                hovered.toFront();
+            }
         }
     }
 
-    /**
-     * Keeps one mipmapped atlas of the sprite masks that the owner's current snapshots reference, as GpuBattleView
-     * keeps its unit textures. The owner calls it once per frame, before drawing. A mask lives while it is
-     * referenced, whether or not a widget draws it in that frame.
-     */
+    /** Retain the masks used by the current snapshots, including widgets that are temporarily hidden. */
     void update(Set<BoardScene.Pixels> referenced) {
+        if (whiteCopies.keySet().equals(referenced)) { return; }
         whiteCopies.keySet().retainAll(referenced);
         referenced.forEach(pixels -> whiteCopies.computeIfAbsent(pixels, GpuHudKit::whiteCopy));
         masks.update(whiteCopies);
     }
 
-    /** A sprite's coverage in white, so that the batch color fills it (the SpriteBatch shader multiplies RGB). */
+    /** A sprite's coverage in white, so that the batch color fills it (the HUD shader multiplies RGB). */
     private static BoardScene.Pixels whiteCopy(BoardScene.Pixels pixels) {
-        int[] argb = new int[pixels.width() * pixels.height()];
+        var image = new BufferedImage(pixels.width(), pixels.height(), BufferedImage.TYPE_INT_ARGB);
+        int[] argb = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
         for (int index = 0; index < argb.length; index++) {
             // rgba() holds the alpha in its low byte.
             argb[index] = pixels.rgba(index) << 24 | 0xFFFFFF;
         }
-        BufferedImage image = new BufferedImage(pixels.width(), pixels.height(), BufferedImage.TYPE_INT_ARGB);
-        image.setRGB(0, 0, pixels.width(), pixels.height(), argb, 0, pixels.width());
         return new BoardScene.Pixels(image);
     }
 
@@ -365,7 +376,7 @@ final class GpuHudKit {
         return masks.sprite(pixels);
     }
 
-        public void dispose() {
+    public void dispose() {
         masks.dispose();
         whiteCopies.clear();
     }

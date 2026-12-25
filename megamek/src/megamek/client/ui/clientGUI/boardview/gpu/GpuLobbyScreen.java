@@ -44,18 +44,18 @@ import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.DesignTokens.Presentation;
-import megamek.client.ui.gdx.DisplayScale;
-import megamek.client.ui.gdx.UiCollapsible;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiRangeInput;
-import megamek.client.ui.gdx.UiVirtualList;
 import megamek.client.ui.settings.ClientSettingsForm;
+import megamek.client.ui.toolkit.DisplayScale;
+import megamek.client.ui.toolkit.UiCollapsible;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiRangeInput;
+import megamek.client.ui.toolkit.UiVirtualList;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.HorizontalGroup;
@@ -68,7 +68,6 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.alphaStrike.cardDrawer.ASCard;
 import megamek.common.icons.Camouflage;
 import megamek.common.icons.Portrait;
@@ -76,6 +75,8 @@ import megamek.common.loaders.MekSummary;
 import megamek.common.options.OptionsConstants;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The native lobby's screen ({@link GpuLobbyWindow}), the briefing room in the game presentation on the plain
@@ -113,8 +114,6 @@ final class GpuLobbyScreen implements GpuHost.Screen {
     private UiKit kit;
     private Stage stage;
     private float scale = 1;
-    private int bw;
-    private int bh;
 
     private LobbyTopBar topBar;
     private LobbyGameMasterSeat gameMasterSeat;
@@ -192,10 +191,10 @@ final class GpuLobbyScreen implements GpuHost.Screen {
     private final Map<String, Texture> camoTextures = new HashMap<>();
     private final Map<String, Drawable> camoDrawables = new HashMap<>();
     private LobbyNativeDialogs nativeDialogs;
-    /** The developer switch's steps through a libGDX dialog, from 0; -1 when there are none. */
+    /** The developer switch's steps through a native dialog, from 0; -1 when there are none. */
     private int nativeStep = -1;
     private long nativeAt;
-    /** The file the next frame is saved to, after it is drawn, for the developer switch's libGDX dialogs. */
+    /** The file the next frame is saved to, after it is drawn, for the developer switch's native dialogs. */
     private java.io.File nativeShot;
     /** Whether the probe logs the lobby and quits once {@link #nativeShot} is saved. */
     private boolean nativeDone;
@@ -856,7 +855,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
         if (stage == null) {
             return;
         }
-        Texture texture = GpuStartScreen.texture(image, true);
+        Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
         String key = LobbyRequisition.spriteKey(unit, camouflage);
         TextureRegionDrawable old = requisitionSprites.put(key, new TextureRegionDrawable(texture));
         if (old != null) {
@@ -923,7 +922,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
             battlefield.map(null, LobbyBattlefieldPanel.MAP_ASPECT, drawing);
             return;
         }
-        mapTexture = GpuStartScreen.texture(image, true);
+        mapTexture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
         float aspect = Math.clamp((float) image.getHeight() / image.getWidth(), .4f, 1f);
         battlefield.map(new TextureRegionDrawable(mapTexture), aspect, false);
     }
@@ -946,7 +945,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
         }
         images.forEach((key, image) -> {
             // Mipmapped and linear, as the cards draw the sprites smaller than the tiles
-            Texture texture = GpuStartScreen.texture(image, true);
+            Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
             Texture old = spriteTextures.put(key, texture);
             if (old != null) {
                 old.dispose();
@@ -972,7 +971,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
             return;
         }
         images.forEach((key, image) -> {
-            Texture texture = GpuStartScreen.texture(image, true);
+            Texture texture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
             Texture old = camoTextures.put(key, texture);
             if (old != null) {
                 old.dispose();
@@ -1079,7 +1078,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
         }
     }
 
-    /** GPU thread: closes the lobby's open menus, then has {@code open} open one of the lobby's libGDX dialogs. */
+    /** GPU thread: closes the lobby's open menus, then has {@code open} open one of the lobby's native dialogs. */
     void nativeDialog(Consumer<LobbyNativeDialogs> open) {
         if (stage != null) {
             closeMenus();
@@ -1094,7 +1093,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
         }
     }
 
-    /** The lobby's libGDX dialogs; null before the screen is made. */
+    /** The lobby's native dialogs; null before the screen is made. */
     @Nullable LobbyNativeDialogs nativeDialogs() {
         return nativeDialogs;
     }
@@ -1287,8 +1286,6 @@ final class GpuLobbyScreen implements GpuHost.Screen {
         scale = DisplayScale.read(stage.host(), preferences.getGUIScale());
         boardSkin.uiTheme().wantScale(scale);
         stage.resize(width, height, 1 / scale);
-        bw = stage.host().pixelWidth();
-        bh = stage.host().pixelHeight();
         applyFold();
     }
 
@@ -1298,7 +1295,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
     public void render() {
         // The HUD's glyphs follow a display scale that has held (UiTheme#settle): the stage lays its text out again.
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
-        GpuHost.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
+        GpuHost.desktop.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
         if (railPending && folded) {
             railPending = false;
             rail.setChecked(true);
@@ -1323,7 +1320,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
         if (nativeShot != null) {
             boolean done = nativeDone;
             nativeDone = false;
-            GpuHost.capture(nativeShot, bw, bh, () -> {
+            GpuHost.desktop.capture(nativeShot, () -> {
                 if (done) {
                     GpuLobbyProbe probe = window.probe();
                     SwingUtilities.invokeLater(() -> {
@@ -1340,7 +1337,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
     }
 
     /**
-     * The developer switch's clicks through a libGDX dialog ({@code lobby+dialog=camo} or {@code playersettings}), a
+     * The developer switch's clicks through a native dialog ({@code lobby+dialog=camo} or {@code playersettings}), a
      * step every second or so once it shows: it picks a colour camo, or the SE start and an offset of 2; saves the
      * frame; presses OK; and saves the frame again with the lobby changed, then logs the snapshot.
      */
@@ -1895,7 +1892,7 @@ final class GpuLobbyScreen implements GpuHost.Screen {
             return;
         }
         GpuLobbyProbe.reportWindows();
-        GpuHost.capture(probe.shot(), bw, bh, () -> {
+        GpuHost.desktop.capture(probe.shot(), () -> {
             if (probe.quit()) {
                 boolean save = probe.options().contains("saveprefs");
                 // After the window report, which waits its turn on the same thread

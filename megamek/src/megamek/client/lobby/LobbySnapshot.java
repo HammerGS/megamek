@@ -29,7 +29,7 @@ import megamek.common.units.FighterSquadron;
 
 /**
  * What the lobby screen shows at one moment, read from the live game on the Swing thread and handed to a view that
- * must not read the game itself, such as the libGDX lobby on its own thread.
+ * must not read the game itself, such as the Vulkan lobby on its own thread.
  *
  * @param localPlayerId       the local player's id, or {@link Player#PLAYER_NONE} before the server assigned one
  * @param localGameMaster     whether the local player is the Game Master

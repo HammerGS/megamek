@@ -49,6 +49,7 @@ import megamek.common.HexTarget;
 import megamek.common.Player;
 import megamek.common.Team;
 import megamek.common.actions.ChargeAttackAction;
+import megamek.common.actions.DfaAttackAction;
 import megamek.common.actions.RamAttackAction;
 import megamek.common.actions.SearchlightAttackAction;
 import megamek.common.actions.TorsoTwistAction;
@@ -154,6 +155,46 @@ class GpuBattleStatusTest {
      * every hex within reach, kept while nothing they depend on changes, and gone with the pointer; an own spotter links
      * to its target; the own unit carries its twist, its movement colour and whether its modifier shows.
      */
+    @Test
+    void aDeclaredDfaStaysPendingOnlyThroughThePhysicalPhase() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            SwingUtilities.invokeAndWait(() -> {
+                Entity target = add(fixture, enemy(fixture.game), 42, new Coords(5, 6));
+                fixture.entity.moved = EntityMovementType.MOVE_JUMP;
+                fixture.entity.setDone(true);
+                fixture.game.addDisplacementAttack(new DfaAttackAction(fixture.entity.getId(), target.getId(),
+                      target.getPosition()));
+                fixture.source.refresh();
+            });
+            assertTrue(unit(fixture.source.takeFrame().status(), 1).dfaPending());
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.setPhase(GamePhase.PHYSICAL_REPORT);
+                fixture.source.refresh();
+            });
+            assertFalse(unit(fixture.source.takeFrame().status(), 1).dfaPending());
+        }
+    }
+
+    @Test
+    void aircraftAltitudeFollowsMovementPlaybackAndClearsOnLanding() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            SwingUtilities.invokeAndWait(() -> {
+                Entity fighter = add(fixture, enemy(fixture.game), "Chippewa CHP-W7.blk", 62, new Coords(11, 7));
+                fighter.setAltitude(5);
+                fixture.source.refresh();
+            });
+            var flying = unit(fixture.source.takeFrame().status(), 62);
+            assertEquals(5, flying.altitude());
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.getEntity(62).setAltitude(0);
+                fixture.source.refresh();
+            });
+            var landed = unit(fixture.source.takeFrame().status(), 62);
+            assertEquals(0, flying.withMove(landed).altitude());
+            assertEquals(5, landed.withMove(flying).altitude());
+        }
+    }
+
     @Test
     void theHoveredEnemysArcsAreItsSideTableAndSpottersLinkToTheirTargets() throws Exception {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {

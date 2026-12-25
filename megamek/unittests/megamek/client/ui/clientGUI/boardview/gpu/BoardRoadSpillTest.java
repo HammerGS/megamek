@@ -12,10 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.FloatArray;
 
 class BoardRoadSpillTest {
     private static final Coords AT = new Coords(4, 4);

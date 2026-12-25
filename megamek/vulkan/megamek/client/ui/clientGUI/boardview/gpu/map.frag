@@ -4,6 +4,7 @@ layout(location=1) in vec3 direction;
 layout(location=2) in vec4 weights;
 layout(location=3) flat in vec2 maskRegion;
 layout(location=4) flat in uint owner;
+layout(location=5) in float drySoil;
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=6) uniform sampler2DArray u_mask;
 layout(binding=15) uniform sampler meshFilter;
@@ -36,6 +37,10 @@ void main() {
     if (owner == 0u) {
         growth = vec4(0.0);
     } else {
-        growth = groundGrowth(world / u_metre, direction, weights.xyz / max(weights.w, .00001));
+        vec3 shares = weights.xyz;
+        if (min(shares.x, drySoil) > .0001) {
+            shares.x += meadowShift(world.xy / u_metre, shares.x, drySoil);
+        }
+        growth = groundGrowth(world / u_metre, direction, shares / max(weights.w, .00001));
     }
 }

@@ -12,11 +12,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanMeshPass;
 
@@ -33,7 +33,7 @@ final class VulkanTrees {
 
     private static final class Chunk {
         final VulkanLod.Group group;
-        final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand(INSTANCE_FLOATS);
+        final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand();
         float scale = Float.NaN, settles;
         int tilted;
 
@@ -162,7 +162,7 @@ final class VulkanTrees {
                     pose.val[Matrix4.M01] = -y * scale;
                     pose.val[Matrix4.M11] = x * scale;
                     pose.val[Matrix4.M22] = data[i + 6];
-                    VulkanModel.transformBounds(box.set(local), pose);
+                    box.set(local).mul(pose);
                     if (box.intersects(reach)) { output.add(new BoundingBox(box)); }
                 }
             }
@@ -186,7 +186,7 @@ final class VulkanTrees {
     }
 
     private void crown(Crowns group, Matrix4 transform) {
-        var box = VulkanModel.transformBounds(crown.set(group.local), transform);
+        var box = crown.set(group.local).mul(transform);
         float height = Math.max(0, box.max.z - transform.val[Matrix4.M23]);
         group.span = Math.max(group.span, height);
         float reach = MAX_LEAN * height;

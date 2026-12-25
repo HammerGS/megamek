@@ -13,7 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
 
-import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 
 /** The editor's picture files as HUD textures: read off the GPU thread, uploaded within a frame's budget. */

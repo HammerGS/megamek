@@ -8,11 +8,13 @@ import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanWireframe;
 
 /** Emits an Enhanced chunk's opaque terrain from the same CPU preparation as drawing and picking. */
@@ -28,7 +30,7 @@ final class VulkanGround {
             var family = i < FAMILIES.size() ? FAMILIES.get(i) : BoardScene.Surface.VOLCANO;
             GROUND[i] = new Layer("terrain/surfaces/" + family.groundMaterial(), i, false);
             WALL[i] = new Layer("terrain/surfaces/" + family.wallMaterial(), i, false);
-            STONE[i] = new Layer(VulkanStone.material(family), i, true);
+            STONE[i] = new Layer(GpuScatter.stoneMaterial(family), i, true);
         }
     }
     static final Layer CONCRETE_WALL = WALL[BoardScene.Surface.CONCRETE.ordinal()];
@@ -36,6 +38,77 @@ final class VulkanGround {
           BoardScene.Surface.CONCRETE.ordinal(), false);
 
     private VulkanGround() { }
+
+    /** A chunk stays local until packing. For retained chunks, each vertex carries one bit per word
+     * that differs from its predecessor. Store those original words, including packed material bits.
+     * The final draw and fingerprint see the same dense bytes as a fresh, uncached load. */
+    record Mesh(float[] vertices, int[] indices, short[] changes, short[] local) {
+        private static final int STRIDE = 16;
+
+        long bytes() {
+            return 4L * vertices.length + (changes == null ? 0 : 2L * changes.length)
+                  + (indices == null ? 2L * local.length : 4L * indices.length);
+        }
+
+        int floats() { return changes == null ? vertices.length : changes.length * STRIDE; }
+        int count() { return local == null ? indices.length : local.length; }
+
+        static Mesh copy(FloatArray data, IntArray order, boolean keep) {
+            if (!keep || data.size < 2 * STRIDE) { return new Mesh(data.toArray(), order.toArray(), null, null); }
+            var changes = new short[data.size / STRIDE];
+            int words = STRIDE;
+            float[] raw = data.items;
+            for (int at = STRIDE; at < data.size; at += STRIDE) {
+                int mask = 0;
+                for (int i = 0; i < STRIDE; i++) {
+                    if (Float.floatToRawIntBits(raw[at + i]) != Float.floatToRawIntBits(raw[at + i - STRIDE])) {
+                        mask |= 1 << i;
+                    }
+                }
+                changes[at / STRIDE] = (short) mask;
+                words += Integer.bitCount(mask);
+            }
+            if (words * 4L + changes.length * 2L >= data.size * 4L) {
+                return new Mesh(data.toArray(), order.toArray(), null, null);
+            }
+            var values = new float[words];
+            System.arraycopy(raw, 0, values, 0, STRIDE);
+            int out = STRIDE;
+            for (int v = 1; v < changes.length; v++) {
+                for (int m = Short.toUnsignedInt(changes[v]); m != 0; m &= m - 1) {
+                    values[out++] = raw[v * STRIDE + Integer.numberOfTrailingZeros(m)];
+                }
+            }
+            // Large, detailed chunks can address more than 65,536 vertices.
+            if (changes.length > 65_536) { return new Mesh(values, order.toArray(), changes, null); }
+            var local = new short[order.size];
+            for (int i = 0; i < order.size; i++) { local[i] = (short) order.items[i]; }
+            return new Mesh(values, null, changes, local);
+        }
+
+        /** The board builder has already reserved the exact final counts. */
+        void append(FloatArray data, IntArray order) {
+            int base = data.size / STRIDE;
+            if (changes == null) { data.addAll(vertices); }
+            else {
+                System.arraycopy(vertices, 0, data.items, data.size, STRIDE);
+                data.size += STRIDE;
+                int read = STRIDE;
+                for (int v = 1; v < changes.length; v++) {
+                    System.arraycopy(data.items, data.size - STRIDE, data.items, data.size, STRIDE);
+                    for (int m = Short.toUnsignedInt(changes[v]); m != 0; m &= m - 1) {
+                        data.items[data.size + Integer.numberOfTrailingZeros(m)] = vertices[read++];
+                    }
+                    data.size += STRIDE;
+                }
+            }
+            if (local != null) {
+                for (short index : local) { order.items[order.size++] = base + Short.toUnsignedInt(index); }
+            } else {
+                for (int index : indices) { order.items[order.size++] = base + index; }
+            }
+        }
+    }
 
     /** Consume borrowed coordinates immediately. Null normals request a flat face normal. */
     interface Sink {
@@ -46,6 +119,10 @@ final class VulkanGround {
 
         void ground(Coords owner, Layer material, TerrainVertex a, TerrainVertex b, TerrainVertex c,
               BoardSurface shore);
+
+        /** {@code crest}: the height a ramping top climbs to, which shades as the ground's own inclines do. */
+        void arch(Coords owner, int family, BoardBridge.Facet face, Map<Vector3, Vector3> normals, Set<Vector3> top,
+              float crest);
 
         void muddyDeck(Coords owner, Layer material, BoardBridge.Facet face, Map<Vector3, Vector3> normals,
               Map<Vector3, Float> drop);
@@ -121,7 +198,7 @@ final class VulkanGround {
         for (Coords owner : owners) {
             var tile = scene.tile(owner);
             var surface = prepared.surfaces().get(owner);
-            if (prepared.reused().contains(owner) || surface == null) { continue; }
+            if (surface == null) { continue; }
             if (tile.backdrop().present() || tile.ultraSublevel()) {
                 sink.plane(tile, surface);
             } else if (BoardFeatures.shaft(tile)) {
@@ -165,14 +242,14 @@ final class VulkanGround {
                     if (feature.kind() != BoardScene.FeatureKind.SCATTER) { continue; }
                     if (BoardScatter.stone(feature.asset())) {
                         if (terrain == null) { terrain = surface.foundation(); }
-                        var stone = VulkanStone.scatter(surface, terrain, feature);
+                        var stone = GpuScatter.stone(surface, terrain, feature);
                         if (stone != null) { sink.stone(owner, FAMILIES.get(surface.relief.family()), stone); }
                         continue;
                     }
                     if (!feature.asset().equals("scatter-dry-grass")) { continue; }
                     if (largest == 0) { sink.endHex(0); }
                     largest = Math.max(largest, GpuScatter.diameter(feature));
-                    GpuScatter.emit((material, a, b, c) -> sink.textured(owner, GpuScatter.material(material), a, b, c),
+                    GpuScatter.grass((material, a, b, c) -> sink.textured(owner, material, a, b, c),
                           tile, surface, feature);
                 }
                 if (largest > 0) { sink.endHex(largest); }
@@ -278,6 +355,10 @@ final class VulkanGround {
         var owner = tile.coords();
         boolean guideway = BoardBridge.guideway(tile);
         boolean mud = deck.natural() && tile.deckMud();
+        var top = deck.natural() && !mud && !tileCap && shape.surface() != BoardScene.Surface.CONCRETE
+              ? BoardBridge.deckVertices(shape) : Set.<Vector3>of();
+        float crest = (float) top.stream().mapToDouble(p -> p.z).max().orElse(0);
+        boolean ramps = !top.isEmpty() && crest > BoardNaturalBridge.deck(tile) * BoardGeometry.level() + BoardRelief.metres(1);
         var drop = mud ? BoardBridge.naturalMudDepth(shape) : Map.<Vector3, Float>of();
         int family = deck.natural() ? shape.surface().ordinal() : BoardScene.Surface.CONCRETE.ordinal();
         var normals = deck.natural() ? BoardSurface.vertexNormals(shape.facets().stream()
@@ -286,17 +367,23 @@ final class VulkanGround {
             if (tileCap && f.part() == BoardBridge.Part.TOP) { continue; }
             // The route mesh includes its own elevated guideway. Only the supports are concrete.
             if (guideway && f.part() != BoardBridge.Part.PIER) { continue; }
-            if (f.part() == BoardBridge.Part.STEEL) {
-                var corners = TerrainPanels.steelPanel(f);
-                sink.textured(owner, TerrainPanels.BRIDGE_STEEL, corners[0], corners[1], corners[2]);
+            if (f.finish() != null) {
+                var corners = TerrainPanels.bridgePanel(f);
+                sink.textured(owner, f.finish().material(), corners[0], corners[1], corners[2]);
                 continue;
             }
-            // Use the cast finish on the whole parapet, including its cap. The deck's directional paving
-            // grooves otherwise catch the sun on a different face as the time of day changes.
+            if (!deck.natural() && (f.part() == BoardBridge.Part.SIDE || f.part() == BoardBridge.Part.PIER)) {
+                TerrainPanels.bridgeSupport(tile, f, t -> sink.ground(owner, CONCRETE_WALL, t.get(0), t.get(1), t.get(2), null));
+                continue;
+            }
             var layer = material(family, f.part() != BoardBridge.Part.TOP);
             if (mud && (f.part() == BoardBridge.Part.TOP || f.part() == BoardBridge.Part.RIM
                   || f.part() == BoardBridge.Part.SIDE)) {
                 sink.muddyDeck(owner, layer, f, normals, drop);
+                continue;
+            }
+            if (f.part() == BoardBridge.Part.TOP ? ramps : !top.isEmpty()) {
+                sink.arch(owner, family, f, normals, top, crest);
                 continue;
             }
             sink.triangle(owner, layer, f.a(), f.b(), f.c(),

@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.onChange;
 
 import java.util.HashMap;
 import java.util.List;
@@ -12,15 +12,14 @@ import java.util.StringJoiner;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.EventListener;
@@ -33,7 +32,8 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * Top-right utilities, the Tactical View chip and the Tactical View's north mark (C.1 G4). One dark plate holds the
@@ -330,6 +330,7 @@ final class GpuUtilityBar implements GpuHud.Component {
         dialogAtOpen = state.dialog;
         if (menu != null) {
             menu.setVisible(true);
+            if (menu == overlaysMenu.actor() && inputs != null) { overlaysMenu.update(inputs); }
             if (menu instanceof Table table) {
                 table.pack();
             }
@@ -456,7 +457,6 @@ final class GpuUtilityBar implements GpuHud.Component {
             layoutViewMenu(tacticalView);
         }
         viewMode.select(tacticalView ? 1 : 0);
-        wireframe.setDisabled(!tuning.supportsWireframe());
         wireframeMark.setVisible(tuning.wireframe());
         // A dialog opened over the row closes the popover; one already open when it opened (Tuning) keeps it.
         if (openMenu != null && state.dialog != dialogAtOpen) {

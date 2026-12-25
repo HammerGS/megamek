@@ -3,10 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** Short-lived, sampled from posture playback. No particle state to advance, rewind or retire. */
 final class VulkanSplashes {
@@ -42,7 +42,7 @@ final class VulkanSplashes {
 
     void add(BoardScene scene, BoardScene.Unit unit, UnitMotion motion, GpuUnitModel model) {
         if (rate <= 0 || count == MAX) { return; }
-        var hit = motion.waterImpact(scene, SECONDS / rate);
+        var hit = motion.waterImpact(scene, MeepleAnimator.standingHeight(unit), SECONDS / rate);
         if (hit == null) { return; }
         for (int i = 0; i < count; i++) {
             if (ids[i] == unit.id()) { return; }

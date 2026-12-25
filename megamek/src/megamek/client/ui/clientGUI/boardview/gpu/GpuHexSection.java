@@ -2,44 +2,36 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.DoubleSupplier;
 import java.util.function.Function;
-import java.util.function.Supplier;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.DirectionalLightsAttribute;
-import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Level;
-import megamek.client.ui.gdx.GdxTexture;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiNumber;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiNumber;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * The side view of the inspected hex: an orthographic side camera over its installed geometry, looking along the main
@@ -47,10 +39,10 @@ import megamek.common.board.Coords;
  * the right-hand column for each of the session's {@link Level}s (pills at one level stack; the column stays inside the
  * widget, see {@link #stack}). Dragging a pill, or the geometry, moves its levels by the session's HEIGHT command, one
  * undo step per drag: whole levels, Ctrl quarter levels for objects. With a prop or decal card armed, a click on a guide places it on that support, in air at a fixed level.
- * Only its render targets and display pass are owned here; the image is rendered again when the document, the hex,
- * the direction, the size or the installed geometry changes, and while the terrain is building.
+ * The installed Vulkan scene owns the side camera render targets. The widget projects a new ground cut only
+ * when the document, direction, layout or installed geometry changes.
  */
-final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Disposable {
+final class GpuHexSection extends Widget {
     /** The message keys of the six directions the view can look along, clockwise from north. */
     private static final String[] LOOKING = { "BoardEditor.looking.n", "BoardEditor.looking.ne", "BoardEditor.looking.se",
           "BoardEditor.looking.s", "BoardEditor.looking.sw", "BoardEditor.looking.nw" };
@@ -63,7 +55,6 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     /** The tint of a see-through liquid's cut. */
     private static final Color WATER = new Color(.33f, .62f, .78f, 1);
     private final BoardSource source;
-    private final Supplier<GpuTerrain> terrain;
     private final UiKit ui;
     private final DoubleSupplier azimuth;
     private final Function<BoardDecoration, String> objectLabel;
@@ -78,8 +69,8 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private long generation;
     private List<BoardEditorGeometry.ObjectShape> objects = List.of();
     interface SideView {
-        BoardEditorGeometry.SectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate);
-        com.badlogic.gdx.math.collision.BoundingBox roof(Coords at);
+        BoardEditorGeometry.SectionHit hit(Coords at, org.megamek.render.math.Ray ray, String isolate);
+        org.megamek.render.math.BoundingBox roof(Coords at);
         void draw(Batch batch, Camera camera, Coords at, String isolate, boolean changed,
               float left, float bottom, float width, float height);
         boolean bed(Batch batch, List<Vector2> cut, float left, float bottom, float margin, float pixelsPerLevel, float alpha);
@@ -101,16 +92,9 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     List<BoardEditorGeometry.ObjectShape> placed(Coords at) {
         return installed == null || at == null ? List.of() : installed.objects().apply(at);
     }
-    private FrameBuffer buffer, sceneBuffer;
-    private GpuSceneDisplay display;
-    // View-owned scalar copies: the cached image belongs to the last successful lighting draw.
-    private final FloatArray lighting = new FloatArray(24), renderedLighting = new FloatArray(24);
-    private TextureRegion image;
     /** The ground cut in widget coordinates, projected when the image was rendered; {@code solid}: under a liquid, its bed. */
     private List<Vector2> profile = List.of(), solid = List.of();
-    private boolean reveal, stale = true, render, wasBusy;
-    /** Images rendered so far; an idle side view renders none. */
-    int renders;
+    private boolean reveal, stale = true;
     private int direction, laidWidth, laidHeight, laidDirection = -1;
     /** The ruler's range, pixels per level, the hex centre's x and the offset along the view's right axis shown there. */
     private float lo, hi = 6, ppl = 1, cx, centreOffset;
@@ -165,9 +149,9 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     /** Where a click would put the armed item: on a support ({@code receiver}) or at a fixed level (receiver ""). */
     private record Spot(String receiver, double level, String text) { }
 
-    GpuHexSection(BoardSource source, Supplier<GpuTerrain> terrain, UiKit ui, DoubleSupplier azimuth,
+    GpuHexSection(BoardSource source, UiKit ui, DoubleSupplier azimuth,
           Function<BoardDecoration, String> objectLabel) {
-        this.source = source; this.terrain = terrain; this.ui = ui; this.azimuth = azimuth; this.objectLabel = objectLabel;
+        this.source = source; this.ui = ui; this.azimuth = azimuth; this.objectLabel = objectLabel;
         setName("editor-hex-section");
         hint = ui.label("", "hud-small", 10.5f, UiTheme.MUTED); hint.setAlignment(Align.center); hint.setEllipsis(true);
         ghostText = ui.label("", "hud-small", 11, UiTheme.MINT);
@@ -207,10 +191,10 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private Coords shown() { return snapshot == null ? null : snapshot.selected(); }
 
     /** A pill's centre in widget coordinates, or null when no pill shows {@code key}. */
-    megamek.client.ui.widgets.Vector2 pill(String key) {
+    org.megamek.render.math.Vector2 pill(String key) {
         for (Pill pill : pills) {
             if (pill.has(key)) {
-                return new megamek.client.ui.widgets.Vector2(getWidth() - PILLS + pill.width / 2, pill.y + PILL_H / 2);
+                return new org.megamek.render.math.Vector2(getWidth() - PILLS + pill.width / 2, pill.y + PILL_H / 2);
             }
         }
         return null;
@@ -277,10 +261,9 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
 
     /** The level of the geometry under the pointer: a placed object, a picked structure, or the ground cut. */
     private String geometryKey(float x, float y) {
-        if (x > plotRight()) { return null; }
+        if (installed == null || x > plotRight()) { return null; }
         var ray = camera.pickRay(x, y, getWidth(), getHeight());
-        var hit = installed != null ? installed.view().hit(shown(), ray, reveal ? snapshot.object() : "")
-              : terrain.get() == null ? null : terrain.get().editorSectionHit(shown(), ray);
+        var hit = installed.view().hit(shown(), ray, reveal ? snapshot.object() : "");
         if (hit != null) { return hit.object().isEmpty() ? hit.component() : hit.object(); }
         return groundAt(x, y) ? "ground" : null;
     }
@@ -394,9 +377,9 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     /** The ruler range, the scale, the ticks and the pills, from the snapshot and the installed geometry. */
     private void layoutView() {
         laidOut = snapshot; laidWidth = (int) getWidth(); laidHeight = (int) getHeight(); laidDirection = direction;
-        stale = false; render = true;
-        float angle = direction * 60 * com.badlogic.gdx.math.MathUtils.degreesToRadians;
-        look.set(com.badlogic.gdx.math.MathUtils.sin(angle), com.badlogic.gdx.math.MathUtils.cos(angle), 0);
+        stale = false;
+        float angle = direction * 60 * org.megamek.render.math.MathUtils.degreesToRadians;
+        look.set(org.megamek.render.math.MathUtils.sin(angle), org.megamek.render.math.MathUtils.cos(angle), 0);
         right.set(look.y, -look.x, 0);
         float level = BoardGeometry.level(), plot = getHeight() - TOP - BOTTOM, plotWidth = plotRight() - RULER - 6;
         cx = (RULER + 6 + plotRight()) / 2;
@@ -407,7 +390,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
             for (var object : objects) {
                 low = Math.min(low, object.bounds().min.z / level); top = Math.max(top, object.bounds().max.z / level);
             }
-            var roof = installed == null ? terrain.get().roofBounds(shown()) : installed.view().roof(shown());
+            var roof = installed.view().roof(shown());
             if (roof != null) { top = Math.max(top, roof.max.z / level); }
             var selected = reveal ? objects.stream().filter(o -> o.id().equals(snapshot.object())).findFirst().orElse(null) : null;
             centreOffset = 0;
@@ -529,77 +512,65 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
 
     @Override public void draw(Batch batch, float parentAlpha) {
         if (getWidth() < 1 || getHeight() < 1) { return; }
-        if (snapshot == null || shown() == null || terrain.get() == null
-              && (installed == null || !installed.surfaces().containsKey(shown()))) {
+        if (snapshot == null || shown() == null || installed == null
+              || !installed.surfaces().containsKey(shown())) {
             hint.setText(UiKit.text("BoardEditor.section.empty"));
             hint.setBounds(getX(), getY() + getHeight() / 2 - 8, getWidth(), 16); hint.draw(batch, parentAlpha);
             laidOut = null; return;
         }
-        try (TerrainSettings.Scope ignored = TerrainSettings.use(installed == null ? terrain.get().settings() : installed.settings())) {
-            if (stale || laidOut != snapshot || laidWidth != (int) getWidth() || laidHeight != (int) getHeight()
-                  || laidDirection != direction) { layoutView(); }
-            if (installed != null) {
-                boolean changed = render;
-                if (changed) {
-                    aim((int) getWidth(), (int) getHeight());
-                    projectSection();
-                    renders++;
-                }
-                installed.view().draw(batch, camera, shown(), reveal ? snapshot.object() : "", changed,
-                      getX(), getY(), getWidth(), getHeight());
-                drawOverlay(batch, parentAlpha);
-                return;
+        try (TerrainSettings.Scope ignored = TerrainSettings.use(installed.settings())) {
+            boolean changed = stale || laidOut != snapshot || laidWidth != (int) getWidth()
+                  || laidHeight != (int) getHeight() || laidDirection != direction;
+            if (changed) {
+                layoutView();
+                aim(laidWidth, laidHeight);
+                projectSection();
             }
-            boolean busy = terrain.get().busy();
-            boolean lightChanged = lightingChanged();
-            if (render || busy || wasBusy || lightChanged) {
-                renderImage(batch);
-                renderedLighting.clear();
-                renderedLighting.addAll(lighting);
-            }
-            wasBusy = busy;
+            installed.view().draw(batch, camera, shown(), reveal ? snapshot.object() : "", changed,
+                  getX(), getY(), getWidth(), getHeight());
             drawOverlay(batch, parentAlpha);
         }
     }
 
-    /** Project the picked geometry once per edit, rotation or resize. The ruler and dragging use these same axes. */
+    /** Use the same cross section for display and dragging. Only liquid hexes need a second cut for the bed. */
     private void projectSection() {
-        render = false;
-        profile = reveal ? List.of() : projectCut(false);
-        solid = reveal ? List.of() : projectCut(true);
+        if (reveal) {
+            profile = solid = List.of();
+            return;
+        }
+        var surface = installed.surfaces().get(shown());
+        var faces = new ArrayList<>(surface.slopes());
+        faces.addAll(surface.top());
+        profile = projectCut(faces);
+        if (surface.water().isEmpty() || installed.scene().tile(shown()).liquid().molten()) {
+            solid = profile;
+            return;
+        }
+        var water = Collections.newSetFromMap(new IdentityHashMap<BoardSurface.Face, Boolean>());
+        water.addAll(surface.water());
+        faces.clear();
+        faces.addAll(surface.slopes());
+        for (var face : surface.top()) {
+            if (!water.contains(face)) { faces.add(face); }
+        }
+        for (var face : surface.faces()) {
+            if (face.finish() == BoardSurface.Finish.BED) { faces.add(face); }
+        }
+        solid = projectCut(faces);
     }
 
-    private List<Vector2> projectCut(boolean bed) {
-        var at = shown();
-        var points = GpuTerrain.editorGroundProfile(installed.scene(), installed.surfaces().get(at), at, right.x, right.y, bed);
-        List<Vector2> cut = new ArrayList<>(points.size());
-        for (var point : points) {
-            float offset = (point.x - BoardGeometry.centerX(at)) * right.x + (point.y - BoardGeometry.centerY(at)) * right.y;
-            cut.add(new Vector2(x(offset), y(point.z / BoardGeometry.level())));
+    private List<Vector2> projectCut(List<BoardSurface.Face> faces) {
+        var cut = new ArrayList<Vector2>(49);
+        float cx = BoardGeometry.centerX(shown()), cy = BoardGeometry.centerY(shown());
+        float width = .998f * BoardGeometry.width();
+        for (int i = 0; i <= 48; i++) {
+            float offset = (i / 48f - .5f) * width;
+            float x = cx + offset * right.x, y = cy + offset * right.y;
+            float z = Float.NEGATIVE_INFINITY;
+            for (var face : faces) { z = Math.max(z, face.height(x, y)); }
+            if (Float.isFinite(z)) { cut.add(new Vector2(x(offset), y(z / BoardGeometry.level()))); }
         }
         return cut;
-    }
-
-    /** Copy the published uniforms, not Color.equals (which quantizes RGB) or mutable light references. */
-    private boolean lightingChanged() {
-        var environment = terrain.get().environment();
-        lighting.clear();
-        var ambient = environment.get(ColorAttribute.class, ColorAttribute.AmbientLight);
-        lighting.add(ambient == null ? 0 : 1);
-        if (ambient != null) { lighting.add(ambient.color.r, ambient.color.g, ambient.color.b); }
-        var sky = environment.get(GpuEnvironmentLighting.class, GpuEnvironmentLighting.TYPE);
-        lighting.add(sky == null ? 0 : 1);
-        if (sky != null) { sky.appendColors(lighting); }
-        var directions = environment.get(DirectionalLightsAttribute.class, DirectionalLightsAttribute.Type);
-        lighting.add(directions == null ? 0 : directions.lights.size);
-        if (directions != null) {
-            for (var light : directions.lights) {
-                lighting.add(light.color.r, light.color.g, light.color.b);
-                lighting.add(light.direction.x, light.direction.y, light.direction.z);
-            }
-        }
-        lighting.add(environment.shadowMap == null ? 0 : 1);
-        return !lighting.equals(renderedLighting);
     }
 
     private void aim(int width, int height) {
@@ -612,56 +583,6 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         camera.position.set(centre).mulAdd(look, -10000);
         camera.up.set(Vector3.Z); camera.lookAt(centre); camera.near = 1; camera.far = 20000;
         BoardProjectionCamera.updateForPicking(camera);
-    }
-
-    /** Renders the hex into the framebuffer and projects the ground cut. */
-    private void renderImage(Batch batch) {
-        render = false;
-        int width = Math.max(1, (int) getWidth()), height = Math.max(1, (int) getHeight());
-        batch.end();
-        // The HUD stage owns clipping here. Querying GL synchronously waits for the entire board render on some drivers.
-        boolean scissor = getStage() != null && getStage().isClipped();
-        Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
-        try {
-            if (buffer == null || buffer.getWidth() != width || buffer.getHeight() != height) {
-                if (buffer != null) { buffer.dispose(); buffer = null; }
-                if (sceneBuffer != null) { sceneBuffer.dispose(); sceneBuffer = null; }
-                buffer = GpuAtmosphere.buffer(width, height, true);
-                try { sceneBuffer = GpuHeatGlow.buffer(width, height, true); }
-                catch (RuntimeException failure) { buffer.dispose(); buffer = null; throw failure; }
-                image = new TextureRegion(new GdxTexture(buffer.getColorBufferTexture())); image.flip(false, true);
-            }
-            if (display == null) { display = new GpuSceneDisplay(); }
-            aim(width, height);
-            float exposure = terrain.get().lightAdaptation();
-            float backdropScale = GpuSceneRadiance.SCALE / exposure;
-            sceneBuffer.begin();
-            renders++;
-            try {
-                Gdx.gl.glDepthMask(true);
-                ScreenUtils.clear(GpuColor.linear(BACKDROP.r) * backdropScale,
-                      GpuColor.linear(BACKDROP.g) * backdropScale,
-                      GpuColor.linear(BACKDROP.b) * backdropScale, 1, true);
-                terrain.get().renderEditorSection(camera, shown(), reveal ? snapshot.object() : "");
-                display.render(sceneBuffer, buffer, exposure);
-            } finally { buffer.end(); }
-            profile = reveal ? List.of() : cut(false, width, height);
-            solid = reveal ? List.of() : cut(true, width, height);
-        } finally {
-            GpuHost.windowViewport(getStage());
-            if (scissor) { Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST); }
-            batch.begin();
-        }
-    }
-
-    /** The ground profile ({@link GpuTerrain#editorGroundProfile}) in widget coordinates. */
-    private List<Vector2> cut(boolean bed, int width, int height) {
-        List<Vector2> cut = new ArrayList<>();
-        for (Vector3 point : terrain.get().editorGroundProfile(shown(), right.x, right.y, bed)) {
-            Vector3 screen = camera.project(point, 0, 0, width, height);
-            cut.add(new Vector2(screen.x, screen.y));
-        }
-        return cut;
     }
 
     /** Fills the plot below a cut. */
@@ -677,15 +598,12 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         float colour = batch.getPackedColor();
         float left = getX(), bottom = getY(), plotRight = plotRight(), pillLeft = left + getWidth() - PILLS;
         batch.setColor(1, 1, 1, parentAlpha);
-        if (installed == null) {
-            batch.draw(image, left, bottom, getWidth(), getHeight());
-        }
         // The hint line keeps a plain backdrop; geometry below the plot would run through its text.
         ui.fill(batch, BACKDROP, parentAlpha, left, bottom, getWidth(), BOTTOM);
         // The ground cut: a see-through liquid tinted down to its bed, so what stands in it shows; the solid ground filled
         // below; the line on top.
-        fill(batch, profile, WATER, .25f * parentAlpha);
-        if (installed == null || !installed.view().bed(batch, solid, left, bottom, BOTTOM, ppl, parentAlpha)) {
+        if (profile != solid) { fill(batch, profile, WATER, .25f * parentAlpha); }
+        if (!installed.view().bed(batch, solid, left, bottom, BOTTOM, ppl, parentAlpha)) {
             fill(batch, solid, UiTheme.POP, parentAlpha);
         }
         for (int i = 1; i < profile.size(); i++) {
@@ -760,10 +678,4 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     }
 
     @Override public float getPrefHeight() { return 196; }
-    @Override public void dispose() {
-        if (buffer != null) { buffer.dispose(); buffer = null; }
-        if (sceneBuffer != null) { sceneBuffer.dispose(); sceneBuffer = null; }
-        if (display != null) { display.dispose(); display = null; }
-        image = null;
-    }
 }

@@ -116,13 +116,15 @@ class VulkanLayerUpdateTest {
     @Test
     void boundedReserveHandlesSmallEditsAndDeviceLimits() {
         assertEquals(50, VulkanLayerUpdate.capacity(44, 256));
+        assertEquals(78, VulkanLayerUpdate.capacity(72, 256));
+        assertEquals(256, VulkanLayerUpdate.capacity(254, 256));
         assertTrue(VulkanLayerUpdate.fits(45, 50));
         assertFalse(VulkanLayerUpdate.fits(51, 50));
         assertFalse(VulkanLayerUpdate.fits(41, 50));
         for (int size = 1; size <= 256; size++) {
             int capacity = VulkanLayerUpdate.capacity(size, 256);
             assertTrue(VulkanLayerUpdate.fits(size, capacity));
-            assertTrue(capacity <= 256 && capacity <= size + size / 5);
+            assertTrue(capacity <= 256 && capacity <= size + size / 5 && capacity <= size + 6);
         }
     }
 

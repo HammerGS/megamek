@@ -9,17 +9,71 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.FloatArray;
+import org.megamek.render.IntArray;
+import org.megamek.render.ShortArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.*;
 
 /** Marsh sedges rooted on the installed ground. Each chunk shares one instance stream across all three card meshes. */
 final class VulkanReeds implements AutoCloseable {
     private static final int LEVELS = GpuBiomeVegetation.DENSITY.length;
     private static final int INSTANCE_WORDS = GpuBiomeVegetation.STRIDE + 1;
+
+    // Every board uses these same three templates. The plant pipeline reads position, normal and UV.
+    private static final int[] FIRST = new int[LEVELS + 1];
+    private static final float[] VERTICES;
+    private static final short[] INDICES;
+
+    static {
+        var vertices = new FloatArray();
+        var indices = new ShortArray();
+        for (int lod = 0; lod < LEVELS; lod++) {
+            addCards(vertices, indices, lod);
+            FIRST[lod + 1] = indices.size;
+        }
+        VERTICES = vertices.toArray();
+        INDICES = indices.toArray();
+    }
+
+    private static void addCards(FloatArray vertices, ShortArray indices, int lod) {
+        int cards = lod == 2 ? 1 : 2;
+        int segments = lod == 0 ? 2 : 1;
+        float height = 1.1f, width = .58f;
+        for (int card = 0; card < cards; card++) {
+            float angle = card * (float) Math.PI / cards;
+            Vector3 side = new Vector3((float) Math.cos(angle), (float) Math.sin(angle), 0);
+            Vector3 outward = new Vector3(-side.y, side.x, 0);
+            for (int row = 0; row < segments; row++) {
+                float low = row / (float) segments, high = (row + 1) / (float) segments;
+                // Keep the near clump's spread at the middle tier. A vertical quad vanishes in calm overhead views.
+                float start = segments == 2 && row == 1 ? .28f : 0;
+                float end = lod == 1 || (segments == 2 && row == 0) ? .28f : 0;
+                Vector3 a = new Vector3(outward).scl(start).add(0, 0, low * height);
+                Vector3 b = new Vector3(outward).scl(end).add(0, 0, high * height);
+                Vector3 normal = new Vector3(side).crs(new Vector3(b).sub(a)).nor();
+                float bottom = .98f - low * .98f, top = .98f - high * .98f;
+                short base = (short) (vertices.size / 8);
+                vertex(vertices, a, side, -width, normal, 0, bottom);
+                vertex(vertices, a, side, width, normal, 1, bottom);
+                vertex(vertices, b, side, width, normal, 1, top);
+                vertex(vertices, b, side, -width, normal, 0, top);
+                indices.add(base, (short) (base + 1), (short) (base + 2));
+                indices.add((short) (base + 2), (short) (base + 3), base);
+            }
+        }
+    }
+
+    private static void vertex(FloatArray vertices, Vector3 point, Vector3 side, float x, Vector3 normal, float u, float v) {
+        vertices.add(point.x + x * side.x, point.y + x * side.y, point.z);
+        vertices.add(normal.x, normal.y, normal.z);
+        vertices.add(u, v);
+    }
+
     private record Chunk(BoundingBox bounds, int first, int[] count) { }
 
     /** The finished root words and immutable culling data for a single chunk, independent of the draw offset. */
@@ -68,7 +122,7 @@ final class VulkanReeds implements AutoCloseable {
                 float upper = GpuBiomeVegetation.DENSITY[lod];
                 for (Coords owner : owners) {
                     var plants = prepared.plants().get(owner);
-                    if (plants == null || plants.reeds() == null || prepared.reused().contains(owner)) { continue; }
+                    if (plants == null) { continue; }
                     var reeds = plants.reeds();
                     int id = VulkanScene.id(scene, owner);
                     for (int i = 0; i < reeds.size; i += GpuBiomeVegetation.STRIDE) {
@@ -95,7 +149,6 @@ final class VulkanReeds implements AutoCloseable {
 
     private final Chunk[] chunks;
     private final IntArray[] visible = new IntArray[LEVELS];
-    private final int[] first = new int[LEVELS + 1];
     private final float[] push = new float[32];
     private final VulkanMeshPass pass;
     private final VulkanDrawList draws;
@@ -110,27 +163,23 @@ final class VulkanReeds implements AutoCloseable {
         push[21] = plan.layer;
         push[22] = plan.finish.surface()[0];
         System.arraycopy(plan.finish.glow(), 0, push, 24, 3);
-        var cards = GpuBiomeVegetation.reedCards(false);
-        for (int lod = 0; lod < LEVELS; lod++) {
-            visible[lod] = new IntArray(chunks.length);
-            GpuBiomeVegetation.addReedCards(cards, lod);
-            first[lod + 1] = cards.getNumIndices();
-        }
-        // The card vertices, instance data and indices are immutable for the lifetime of the board.
-        instanceBytes = cards.getNumVertices() * cards.getAttributes().vertexSize;
+        for (int lod = 0; lod < LEVELS; lod++) { visible[lod] = new IntArray(chunks.length); }
+        instanceBytes = VERTICES.length * Float.BYTES;
         indexBytes = instanceBytes + plan.roots.size * Integer.BYTES;
-        var vertices = new float[instanceBytes / Float.BYTES];
-        var indices = new short[cards.getNumIndices()];
-        cards.getVertices(vertices, 0);
-        cards.getIndices(indices, 0);
         pass = VulkanMeshPass.plants(gpu, cache, renderPass, materials, shader("reeds.vert"), shader("reeds.frag"));
         try {
-            buffer = new VulkanBuffer(gpu, indexBytes + indices.length * Short.BYTES,
+            buffer = new VulkanBuffer(gpu, indexBytes + INDICES.length * Short.BYTES,
                   VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true);
             var data = buffer.mapped();
+            var card = GpuMaterialMaps.board(GpuBiomeVegetation.SEDGE).card();
+            float[] vertices = VERTICES;
+            if (card != null) {
+                vertices = VERTICES.clone();
+                card.apply(vertices, 6, vertices.length, 8);
+            }
             data.asFloatBuffer().put(vertices);
             data.position(instanceBytes).asIntBuffer().put(plan.roots.items, 0, plan.roots.size);
-            data.position(indexBytes).asShortBuffer().put(indices);
+            data.position(indexBytes).asShortBuffer().put(INDICES);
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -171,7 +220,7 @@ final class VulkanReeds implements AutoCloseable {
             var list = visible[lod];
             for (int i = 0; i < list.size; i++) {
                 var chunk = chunks[list.items[i]];
-                draws.add(ends[lod], first[lod], first[lod + 1] - first[lod], chunk.first(), chunk.count()[lod]);
+                draws.add(ends[lod], FIRST[lod], FIRST[lod + 1] - FIRST[lod], chunk.first(), chunk.count()[lod]);
             }
             ends[lod + 1] = draws.size();
         }

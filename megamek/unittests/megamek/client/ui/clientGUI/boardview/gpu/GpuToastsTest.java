@@ -10,13 +10,13 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Touchable;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
 
 class GpuToastsTest {
 

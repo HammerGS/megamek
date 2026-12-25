@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.Matrix4;
+import org.megamek.render.math.Matrix4;
 
 /** One render-owned camera retaining the same pose when its projection changes. */
 final class BoardProjectionCamera extends Camera {
@@ -20,7 +20,7 @@ final class BoardProjectionCamera extends Camera {
     }
 
     @Override
-    void update(boolean updateFrustum) {
+    public void update(boolean updateFrustum) {
         update(updateFrustum, 0, 0);
     }
 

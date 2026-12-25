@@ -22,25 +22,24 @@ import megamek.client.lobby.BotSetupForm.Retreat;
 import megamek.client.lobby.BotTargetPicker;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiCollapsible;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiFormField;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiSegmented;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiSummaryCard;
-import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiCollapsible;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiFormField;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiSegmented;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiSummaryCard;
+import megamek.client.ui.toolkit.UiTextField;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
-import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's bot setup in a {@link UiDialog}, which leads with good defaults and tucks the tuning away. On top, what
@@ -100,7 +99,6 @@ final class LobbyBotSetupView {
     private UiSegmented retreat;
     private UiSelect retreatEdge;
     private Label retreatHint;
-    private Label pirateNote;
     private UiCollapsible customize;
     private UiCollapsible advanced;
     private UiSelect presetSelect;
@@ -166,10 +164,6 @@ final class LobbyBotSetupView {
 
     private Label hint(String text) {
         return GpuBotControls.hint(kit, text);
-    }
-
-    private Stack steady(List<String> texts, Label... shown) {
-        return GpuBotControls.steady(kit, texts, shown);
     }
 
     /** The main page's footer (OK, Cancel and Help) or an inner page's (Back as the main button, and Help). */
@@ -334,15 +328,11 @@ final class LobbyBotSetupView {
         block.add(toward).padTop(space("sm")).row();
         retreatHint = hint("");
         retreatHint.setName("bot-retreat-hint");
-        pirateNote = kit.typeLabel(Messages.getString("Lobby.bot.retreat.pirate"), "small", "status.warning");
-        pirateNote.setWrap(true);
-        pirateNote.setName("bot-retreat-pirate");
         List<String> hints = new ArrayList<>();
         for (Retreat each : choices) {
             hints.add(Messages.getString("Lobby.bot.retreat." + each.name().toLowerCase(Locale.ROOT) + ".hint"));
         }
-        hints.add(pirateNote.getText().toString());
-        block.add(steady(hints, retreatHint, pirateNote)).minWidth(0).padTop(space("xs")).row();
+        block.add(GpuBotControls.steady(kit, hints, retreatHint)).minWidth(0).padTop(space("xs")).row();
         return block;
     }
 
@@ -840,9 +830,6 @@ final class LobbyBotSetupView {
         retreatHint.setText(Messages.getString("Lobby.bot.retreat." + chosenRetreat.name().toLowerCase(Locale.ROOT)
               + ".hint"));
         retreatEdge.setDisabled(chosenRetreat == Retreat.FIGHT);
-        boolean pirate = chosenRetreat == Retreat.WITHDRAW && form.flag(Flag.PIRATE);
-        pirateNote.setVisible(pirate);
-        retreatHint.setVisible(!pirate);
 
         Preset chosen = form.selected();
         boolean own = chosen != null && chosen.kind() == PresetKind.STORED && Personality.of(chosen.name()) == null;

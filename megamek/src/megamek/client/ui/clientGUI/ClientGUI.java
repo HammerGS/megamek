@@ -52,14 +52,18 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import javax.swing.*;
 import javax.swing.filechooser.FileFilter;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -170,7 +174,6 @@ import megamek.common.options.GameOptions;
 import megamek.common.options.OptionsConstants;
 import megamek.common.preference.IPreferenceChangeListener;
 import megamek.common.preference.PreferenceChangeEvent;
-import megamek.common.preference.PreferenceManager;
 import megamek.common.units.ConvInfantry;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityListFile;
@@ -363,10 +366,9 @@ public class ClientGUI extends AbstractClientGUI
      */
     private JFileChooser dlgLoadList;
     private JFileChooser dlgSaveList;
-    private JFileChooser dlgSaveGifList;
     private final Client client;
     /** What each phase showed, for the summary GIF the player may ask for at the end of the game. */
-    private final GameSummary gameSummary = new GameSummary();
+    private GameSummary gameSummary = new GameSummary();
     /** Shows the Game Master's or admin's prompts about players who left; set up in {@link #initialize()}. */
     private PlayerLeftPrompts playerLeftPrompts;
     /** Shared by the deployment and movement displays, which are rebuilt every phase. */
@@ -763,7 +765,7 @@ public class ClientGUI extends AbstractClientGUI
     /**
      * Opens, follows and closes the Game Master vote's card over the battle as the server shares the vote's state: the
      * card opens when a vote is called, follows the ballots as they come in, and closes when the vote resolves. The
-     * outcome itself is announced in the chat. While the libGDX lobby is up, its Game Master seat does all of this
+     * outcome itself is announced in the chat. While the Vulkan lobby is up, its Game Master seat does all of this
      * instead. Queued on the event thread, which the battle window's cards are opened from.
      */
     private void updateGameMasterVoteDialog(Poll poll) {
@@ -2519,7 +2521,7 @@ public class ClientGUI extends AbstractClientGUI
 
     /**
      * The area an alert sizes itself by: the client's panel while it shows; the native window while that shows in place
-     * of the hidden frame, as in the libGDX lobby, where the panel has no size; the screen otherwise.
+     * of the hidden frame, as in the Vulkan lobby, where the panel has no size; the screen otherwise.
      */
     private Dimension alertArea() {
         if (clientGuiPanel.isShowing()) {
@@ -2795,7 +2797,7 @@ public class ClientGUI extends AbstractClientGUI
      *
      * @return the file chosen, or null when the player cancelled
      */
-    private @Nullable File chooseFile(JFileChooser swing, FileNameExtensionFilter filter, boolean save,
+    @Nullable File chooseFile(JFileChooser swing, FileNameExtensionFilter filter, boolean save,
           @Nullable String name) {
         Optional<File> chosen = GpuBoardWindow.chooseFile(this, swing.getCurrentDirectory().getAbsoluteFile(),
               swing.getDialogTitle(), filter, save, name);
@@ -2953,67 +2955,87 @@ public class ClientGUI extends AbstractClientGUI
         }
     }
 
-    /**
-     * At the end of a game, the summary GIF ({@link GifRecordingMode}): unless it is never wanted, asks whether to make
-     * it (or makes it when it is always wanted), asks where to save it, then draws and writes it off the Swing thread
-     * and says where it went.
-     */
-    private void offerSummaryGif() {
+    private void showBattleResults() {
         GifRecordingMode mode = GUIP.getGifGameSummaryRecording();
-        if (mode == GifRecordingMode.NEVER) {
-            return;
-        }
+        GameSummary finished = gameSummary;
         Game game = client.getGame();
-        gameSummary.phaseEnded(game, client.getLocalPlayer(), GamePhase.VICTORY);
-        Board board = GameSummaryGif.board(gameSummary, game);
-        String title = Messages.getString("ClientGUI.SaveGifDialog.title");
-        if ((board == null) || ((mode == GifRecordingMode.ASK)
-              && !doYesNoDialog(title, Messages.getString("ClientGUI.SaveGifDialog.message")))) {
+        if (mode != GifRecordingMode.NEVER) {
+            finished.phaseEnded(game, client.getLocalPlayer(), GamePhase.VICTORY);
+        }
+        Board board = mode == GifRecordingMode.NEVER ? null : GameSummaryGif.board(finished, game);
+        Supplier<CompletableFuture<File>> export = board == null ? null : () -> saveSummaryGif(finished, board);
+        Supplier<CompletableFuture<File>> saveUnits = () -> saveVictoryList(finished);
+        if (GpuBoardWindow.showBattleResults(this, saveUnits, export, mode == GifRecordingMode.ALWAYS)) {
             return;
         }
-        File file = SummaryGifFile.choose(getFrame());
-        if (file == null) {
-            return;
+
+        // A client without a battle HUD still has the original save prompts.
+        if (CP.askForVictoryList() && doYesNoDialog(Messages.getString("ClientGUI.SaveUnitsDialog.title"),
+              Messages.getString("ClientGUI.SaveUnitsDialog.message"))) {
+            reportExport(saveUnits.get(), "ClientGUI.results.unitsSaved");
         }
-        new Thread(() -> {
-            try {
-                GameSummaryGif.write(gameSummary, board, file);
-                SwingUtilities.invokeLater(() -> doAlertDialog(title,
-                      Messages.getString("ClientGUI.SaveGifDialog.saved", file.getAbsolutePath())));
-            } catch (IOException | RuntimeException failure) {
-                logger.error(failure, "Could not write the game summary GIF {}", file);
-                SwingUtilities.invokeLater(() -> doAlertDialog(Messages.getString("ClientGUI.errorSavingFile"),
-                      String.valueOf(failure.getMessage())));
-            }
-        }, "Game summary GIF").start();
+        if (export != null && (mode == GifRecordingMode.ALWAYS
+              || doYesNoDialog(Messages.getString("ClientGUI.SaveGifDialog.title"),
+                    Messages.getString("ClientGUI.SaveGifDialog.message")))) {
+            reportExport(export.get(), "ClientGUI.SaveGifDialog.saved");
+        }
     }
 
-    protected void saveVictoryList() {
-        String filename = client.getLocalPlayer().getName();
-
-        // Default to the player's name.
-        File unitFile = chooseFile(saveListChooser(), mulFilter(), true,
-              filename + CG_FILE_EXTENSION_MUL);
-        if (unitFile != null) {
-            if (!(unitFile.getName().toLowerCase().endsWith(CG_FILE_EXTENSION_MUL) || unitFile.getName()
-                  .toLowerCase()
-                  .endsWith(CG_FILE_EXTENSION_XML))) {
-                try {
-                    unitFile = new File(unitFile.getCanonicalPath() + CG_FILE_EXTENSION_MUL);
-                } catch (Exception ignored) {
-                    // nothing needs to be done here
-                    return;
-                }
+    private void reportExport(CompletableFuture<File> export, String success) {
+        export.whenCompleteAsync((file, failure) -> {
+            if (failure != null) {
+                logger.error(failure, "Could not save battle results");
+                doAlertDialog(Messages.getString("ClientGUI.errorSavingFile"), failure.getMessage());
+            } else if (file != null) {
+                addToast(ToastLevel.SUCCESS, Messages.getString(success, file.getAbsolutePath()));
             }
+        }, SwingUtilities::invokeLater);
+    }
 
+    /** Keep the fallback's two prompts sequential on Swing; the native dock must not block its render thread. */
+    private static CompletableFuture<File> onSaveThread(Supplier<File> choose) {
+        return CompletableFuture.supplyAsync(choose,
+              SwingUtilities.isEventDispatchThread() ? Runnable::run : SwingUtilities::invokeLater);
+    }
+
+    private CompletableFuture<File> saveSummaryGif(GameSummary finished, Board board) {
+        var chosen = onSaveThread(() -> SummaryGifFile.choose(this));
+        return chosen.thenApplyAsync(file -> {
+            if (file == null) {
+                return null;
+            }
             try {
-                // Save the player's entities to the file.
-                EntityListFile.saveTo(unitFile, getClient());
-            } catch (Exception ex) {
-                logger.error(ex, "saveVictoryList");
-                doAlertDialog(Messages.getString("ClientGUI.errorSavingFile"), ex.getMessage());
+                GameSummaryGif.write(finished, board, file);
+                return file;
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
             }
-        }
+        });
+    }
+
+    private CompletableFuture<File> saveVictoryList(GameSummary finished) {
+        return onSaveThread(() -> {
+            if (finished != gameSummary) {
+                throw new IllegalStateException(Messages.getString("ClientGUI.results.reset"));
+            }
+            try {
+                // Capture before opening the chooser: it pumps events and a host can force a reset.
+                String record = EntityListFile.victoryRecord(client);
+                File unitFile = chooseFile(saveListChooser(), mulFilter(), true,
+                      client.getLocalPlayer().getName() + CG_FILE_EXTENSION_MUL);
+                if (unitFile == null) {
+                    return null;
+                }
+                String name = unitFile.getName().toLowerCase(Locale.ROOT);
+                if (!name.endsWith(CG_FILE_EXTENSION_MUL) && !name.endsWith(CG_FILE_EXTENSION_XML)) {
+                    unitFile = new File(unitFile.getPath() + CG_FILE_EXTENSION_MUL);
+                }
+                Files.writeString(unitFile.toPath(), record);
+                return unitFile;
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        });
     }
 
     /**
@@ -3332,7 +3354,10 @@ public class ClientGUI extends AbstractClientGUI
 
         @Override
         public void gamePhaseChange(GamePhaseChangeEvent e) {
-            if (GUIP.getGifGameSummaryRecording() != GifRecordingMode.NEVER) {
+            if (e.getNewPhase().isLounge()) {
+                // A second match can reuse this GUI. A pending export keeps the previous summary.
+                gameSummary = new GameSummary();
+            } else if (!e.getNewPhase().isVictory() && GUIP.getGifGameSummaryRecording() != GifRecordingMode.NEVER) {
                 gameSummary.phaseEnded(client.getGame(), client.getLocalPlayer(), e.getOldPhase());
             }
             for (BoardClientState bv : boardStates()) {
@@ -3408,6 +3433,10 @@ public class ClientGUI extends AbstractClientGUI
 
         @Override
         public void gameReport(GameReportEvent e) {
+            if (e.isMovementCheck() && GpuBoardWindow.isActiveFor(ClientGUI.this)) {
+                // The board shows these checks when the unit's movement finishes.
+                return;
+            }
             // Normally the Report Display is updated when the panel is
             // switched during a phase change.
             // This update is for reports that get sent at odd times,
@@ -3440,25 +3469,7 @@ public class ClientGUI extends AbstractClientGUI
             getLocalBots().values().forEach(AbstractClient::die);
             getLocalBots().clear();
 
-            // Make a list of the player's living units.
-            ArrayList<Entity> living = getClient().getGame().getPlayerEntities(getClient().getLocalPlayer(), false);
-
-            // Be sure to include all units that have retreated.
-            for (Enumeration<Entity> iter = getClient().getGame().getRetreatedEntities(); iter.hasMoreElements(); ) {
-                Entity ent = iter.nextElement();
-                if (ent.getOwnerId() == getClient().getLocalPlayer().getId()) {
-                    living.add(ent);
-                }
-            }
-
-            if (PreferenceManager.getClientPreferences().askForVictoryList()) {
-                // Ask if you want to persist the final unit list from a battle encounter
-                if (doYesNoDialog(Messages.getString("ClientGUI.SaveUnitsDialog.title"),
-                      Messages.getString("ClientGUI.SaveUnitsDialog.message"))) {
-                    saveVictoryList();
-                }
-            }
-            offerSummaryGif();
+            showBattleResults();
 
             // save all destroyed units in a separate "salvage MUL"
             ArrayList<Entity> destroyed = new ArrayList<>();

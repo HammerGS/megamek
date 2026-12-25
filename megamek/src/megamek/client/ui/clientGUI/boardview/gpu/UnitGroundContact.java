@@ -5,15 +5,79 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
+import megamek.common.board.HexTile;
 import megamek.common.units.EntityMovementType;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
-/** Small rigid support-plane adjustment after world placement; the board's existing surfaces remain authoritative. */
+/** Ground support after world placement; the board's existing surfaces remain authoritative. */
 final class UnitGroundContact {
-    private record Contact(UnitPose.Joint node, Vector3 point) { }
+    private record Contact(UnitPose.Joint node, Vector3 point, Leg leg) { }
+
+    /** Refit the current stride to the road in each leg's bend plane. Keep the sole parallel to the slope. */
+    private static final class Leg {
+        final UnitPose.Joint hip, shin, foot;
+        final float bend, upper, lower, thighPitch;
+        final Vector3 up = new Vector3(), ankle = new Vector3(), along = new Vector3();
+        final Quaternion tilt = new Quaternion(), turn = new Quaternion();
+        float height, knee, scale;
+
+        static Leg bind(UnitRig rig, String role, UnitPose.Joint foot) {
+            if (!rig.mek() || foot.parent == null || foot.parent.parent == null) { return null; }
+            for (var chain : UnitRig.LEGS) {
+                if (role.equals(chain[2]) && foot.parent.id.equals(rig.joints().get(chain[1]))
+                      && foot.parent.parent.id.equals(rig.joints().get(chain[0]))) {
+                    var leg = new Leg(foot, rig.kneeDirection(chain[0]));
+                    return leg.upper < .001f || leg.lower < .001f ? null : leg;
+                }
+            }
+            return null;
+        }
+
+        private Leg(UnitPose.Joint foot, float bend) {
+            this.foot = foot;
+            shin = foot.parent;
+            hip = shin.parent;
+            this.bend = bend;
+            thighPitch = UnitAnimator.Body.pitch(shin.translation);
+            upper = UnitAnimator.Body.pitchLength(shin.translation);
+            lower = UnitAnimator.Body.pitchLength(foot.translation);
+        }
+
+        void target(Vector3 normal, Vector3 sole, Vector3 position) {
+            var frame = foot.globalTransform;
+            tilt.setFromCross(up.set(Vector3.Z).unrotate(frame).nor(), ankle.set(normal).unrotate(frame).nor());
+            position.set(sole).mul(tilt).mul(frame);
+            height = ankle.set(sole).mul(frame).z - position.z;
+            scale = hip.globalTransform.getScaleZ();
+            up.set(Vector3.Z).unrotate(hip.globalTransform).nor();
+            along.set(0, up.z, -up.y).rot(hip.globalTransform).nor();
+            float grade = normal.dot(along) / normal.z;
+            // Shorten steps along steep grades so the downhill leg can reach without straightening
+            // the knee or pulling the pelvis down on each footfall.
+            float shift = (position.x * along.x + position.y * along.y) * (1 / (1 + 2 * grade * grade) - 1);
+            position.mulAdd(along, shift);
+            ankle.set(foot.translation).mul(shin.rotation);
+            knee = UnitAnimator.Body.pitch(ankle) - thighPitch;
+            ankle.add(shin.translation).mulAdd(along.set(0, up.z, -up.y), shift / scale);
+        }
+
+        void place(float pelvis, float weight) {
+            // The ankle cannot fold all the way up into its hip.
+            float above = -(ankle.y * up.y + ankle.z * up.z);
+            float raise = Math.min((height - pelvis) / scale, above - .25f * (upper + lower));
+            ankle.mulAdd(up, raise);
+            var target = UnitAnimator.reach(upper, lower, ankle.y, -ankle.z, bend);
+            float hipTurn = (target.hip() - thighPitch) * weight;
+            float kneeTurn = (target.knee() - knee) * weight;
+            hip.rotation.mul(turn.set(Vector3.X, hipTurn));
+            shin.rotation.mul(turn.set(Vector3.X, kneeTurn));
+            foot.rotation.mulLeft(turn.set(Vector3.X, -hipTurn - kneeTurn)).mul(turn.idt().slerp(tilt, weight));
+        }
+    }
+
     private record Body(UnitRig rig, UnitPose.Joint root, BoundingBox bounds, List<Contact> contacts) { }
     private final UnitPose instance;
     private final BoardSurface.Cache surfaces;
@@ -34,13 +98,15 @@ final class UnitGroundContact {
             rig.joints().forEach((role, id) -> {
                 if (role.endsWith("Foot")) {
                     var sole = rest.joint(rig, id).bounds(local);
-                    contacts.add(new Contact(instance.joint(rig, id), new Vector3(sole.getCenterX(), sole.getCenterY(), sole.min.z)));
+                    var node = instance.joint(rig, id);
+                    var point = new Vector3(sole.getCenterX(), sole.getCenterY(), sole.min.z);
+                    contacts.add(new Contact(node, point, Leg.bind(rig, role, node)));
                 }
             });
             if (contacts.isEmpty()) {
                 for (float x : new float[] { bounds.min.x, bounds.max.x }) {
                     for (float y : new float[] { bounds.min.y, bounds.max.y }) {
-                        contacts.add(new Contact(root, new Vector3(x, y, bounds.min.z)));
+                        contacts.add(new Contact(root, new Vector3(x, y, bounds.min.z), null));
                     }
                 }
             }
@@ -53,16 +119,14 @@ final class UnitGroundContact {
      *               vehicle stand, a vehicle in its hex's middle, as in a strongpoint's pit, but not one waiting in the
      *               hide
      */
-    boolean apply(BoardScene scene, BoardScene.Unit unit, UnitMotion.Sample motion, Predicate<String> parked) {
+    boolean apply(BoardScene scene, BoardScene.Unit unit, UnitMotion.Sample motion, float onFeet, Predicate<String> parked) {
         if (unit.sensorContact() || unit.footprint().size() > 1 || motion.airborne(unit)) { return false; }
         boolean changed = false;
         for (var body : bodies) {
             var member = motion.member(unit.id(), body.rig.container());
             if (member.type() == EntityMovementType.MOVE_JUMP || !body.root.visible()) { continue; }
-            if (body.rig.mek() && (member.posture() != null
-                  ? member.posture().crouch() > 0 || member.posture().fallen() > 0 || member.posture().kneel() > 0
-                  : unit.model().state().pose().proneCause() != megamek.common.units.ProneCause.NONE
-                        || UnitAnimator.hullDown(unit))) { continue; }
+            boolean mek = body.rig.mek();
+            if (mek && onFeet == 0) { continue; }
             boolean resting = !member.moving() && motion.boarding() == null;
             // What rests in dug ground, troops, Meks and vehicles parked there, stands on it, below the hex's top (a
             // trench's floor, a vehicle pit's), where the check below would refuse them.
@@ -71,7 +135,8 @@ final class UnitGroundContact {
                 changed = true;
                 continue;
             }
-            var frame = new Matrix4(instance.transform).mul(body.root.globalTransform);
+            // The root moves as the knees flex. Measure the road at the placement, independent of that pose.
+            var frame = mek ? instance.transform : new Matrix4(instance.transform).mul(body.root.globalTransform);
             var center = new Vector3(0, 0, body.bounds.min.z).mul(frame);
             float ground = UnitLandingSupports.terrain(scene, center.x, center.y, surfaces);
             // A roof, bridge, airborne elevation or unmodelled cliff step is not this unit's ground plane.
@@ -81,12 +146,26 @@ final class UnitGroundContact {
                 continue;
             }
             float span = Math.max(2, Math.min(body.bounds.getWidth(), body.bounds.getHeight()) * .3f);
-            float dx = difference(scene, frame, new Vector3(span, 0, 0));
-            float dy = difference(scene, frame, new Vector3(0, span, 0));
+            // Sample across the road inside its verges, and farther along the stride so the hind
+            // feet of a long chassis still see the ramp as its forefeet leave it.
+            if (mek) { span = Math.min(span, HexTile.ROAD_HALF_WIDTH * .65f * BoardGeometry.hexScale() / frame.getScaleX()); }
+            float right = mek ? member.lateral() : 0, forward = mek ? member.forward() : 1;
+            float depth = mek ? 2 * span : span;
+            float across = difference(scene, frame, new Vector3(span * forward, -span * right, 0));
+            float along = difference(scene, frame, new Vector3(depth * right, depth * forward, 0)) * (span / depth);
+            float dx = across * forward + along * right;
+            float dy = along * forward - across * right;
             float up = new Vector3(Vector3.Z).rot(frame).z;
             if (!Float.isFinite(dx + dy) || Math.abs(dx) + Math.abs(dy) < .0001f || up <= .0001f) { continue; }
             var normal = new Vector3(-dx / (2 * span * up), -dy / (2 * span * up), 1).nor();
-            // A rigid contact plane is sufficient for rendered road ramps; do not tilt bodies against cliff faces.
+            if (mek) {
+                // Fade out on flat ground and on cliff faces. A hard threshold snaps the knees mid-step.
+                float weight = onFeet * Math.clamp((normal.z - .45f) / .17f, 0, 1)
+                      * Math.clamp((Math.abs(dx) + Math.abs(dy)) / (span * up * .24f), 0, 1);
+                if (weight > 0 && placeFeet(body, scene, ground, normal, up, weight)) { changed = true; }
+                continue;
+            }
+            // A rigid contact plane is sufficient for vehicles. Do not tilt against cliff faces.
             if (normal.z < .7f) { continue; }
             body.root.rotation.mul(new Quaternion().setFromCross(Vector3.Z, normal));
             instance.calculateTransforms();
@@ -107,6 +186,31 @@ final class UnitGroundContact {
         return changed;
     }
 
+    private boolean placeFeet(Body body, BoardScene scene, float ground, Vector3 normal, float up, float weight) {
+        // Lower the hips once with the grade. Following whichever foot is low would bounce
+        // the whole body at twice the stride frequency.
+        float grade = (float) Math.hypot(normal.x, normal.y);
+        float length = Float.POSITIVE_INFINITY;
+        var point = new Vector3();
+        for (var contact : body.contacts) {
+            var leg = contact.leg;
+            if (leg == null) { return false; }
+            leg.target(normal, contact.point, point);
+            point.mul(instance.transform);
+            float surface = UnitLandingSupports.terrain(scene, point.x, point.y, surfaces);
+            if (!Float.isFinite(surface)) { return false; }
+            float reach = (leg.upper + leg.lower) * leg.scale;
+            length = Math.min(length, reach);
+            float limit = .63f * reach;
+            leg.height += Math.clamp((surface - ground) / up, -limit, limit);
+        }
+        float pelvis = -.32f * grade * length;
+        for (var contact : body.contacts) { contact.leg.place(pelvis, weight); }
+        body.root.translation.z += pelvis * weight;
+        instance.calculateTransforms();
+        return true;
+    }
+
     private static boolean vehicle(Body body) {
         return body.rig.transport() || "vehicle-v1".equals(body.rig.type());
     }
@@ -125,8 +229,9 @@ final class UnitGroundContact {
      */
     private boolean standUpright(Body body, BoardScene scene, BoardScene.Unit unit, boolean dug) {
         var tile = scene.tile(unit.location().coords());
-        BoardSurface surface = tile == null ? null : surfaces.get(scene, tile);
-        if (surface == null || (dug ? !surface.dug() : surface.rough.isEmpty())) { return false; }
+        if (tile == null || (dug ? !UnitPlacement.dug(scene, tile, surfaces) : surfaces.get(scene, tile).rough.isEmpty())) {
+            return false;
+        }
         List<Vector3> points = new ArrayList<>();
         for (var contact : body.contacts) {
             points.add(new Vector3(contact.point).mul(contact.node.globalTransform).mul(instance.transform));

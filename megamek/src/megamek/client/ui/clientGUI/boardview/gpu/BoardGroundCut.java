@@ -1,10 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.awt.image.BufferedImage;
 import java.io.File;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -12,14 +9,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
-import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardModelBounds;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /**
  * Ground that authored scenery digs out of its hex: a dug-in platoon's fighting holes ({@link BoardFeatures#withTrench})
@@ -103,26 +99,10 @@ final class BoardGroundCut {
         return new float[] { ground[0] / dirt[0], ground[1] / dirt[1], ground[2] / dirt[2] };
     }
 
-    /** A terrain surface material's mean albedo, linear RGB. */
+    /** Include the Material Maker tint and clipping applied to the board's colour layer. */
     private static float[] albedo(String material) {
-        File file = new File(GpuMaterialMaps.boardTextures(), "terrain/surfaces/" + material + "_albedo.png");
-        BufferedImage image;
-        try {
-            image = ImageIO.read(file);
-        } catch (IOException error) {
-            throw new UncheckedIOException("Cannot read " + file, error);
-        }
-        float[] sum = new float[3];
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
-                int rgb = image.getRGB(x, y);
-                for (int channel = 0; channel < 3; channel++) {
-                    sum[channel] += GpuColor.linear((rgb >> (16 - 8 * channel) & 255) / 255f);
-                }
-            }
-        }
-        for (int channel = 0; channel < 3; channel++) { sum[channel] /= image.getWidth() * image.getHeight(); }
-        return sum;
+        var ground = GpuMaterialMaps.board("terrain/surfaces/" + material);
+        return GpuMaterialMaps.meanColor(GpuMaterialMaps.packPixels(ground, GpuMaterialMaps.Layout.COLOR));
     }
 
     /**
@@ -166,7 +146,7 @@ final class BoardGroundCut {
         return List.copyOf(stands);
     }
 
-    /** Where the terrain stands {@code feature}'s model (GpuTerrain#placeAuthored): on its hex's ground at the centre. */
+    /** Where the terrain stands {@code feature}'s model: on its hex's ground at the centre. */
     private static Matrix4 placement(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, float base) {
         return BoardFeatures.authoredTransform(BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale(),
               BoardGeometry.centerY(tile.coords()) + feature.y() * BoardGeometry.hexScale(), base, fitted(scene, tile, feature));
@@ -242,15 +222,6 @@ final class BoardGroundCut {
         return parts == 0 || part < 0 || (parts >> part & 1) != 0;
     }
 
-    /** Hides the numbered parts of {@code instance}'s model that {@code parts} does not show. */
-    static void showParts(com.badlogic.gdx.graphics.g3d.ModelInstance instance, int parts) {
-        if (parts == 0) { return; }
-        for (var node : instance.nodes) {
-            boolean shown = shown(RigidGlb.part(node.id), parts);
-            for (var part : node.parts) { part.enabled = shown; }
-        }
-    }
-
     /** How far either side of its hide's bearing a waiting vehicle may park, degrees, and in what steps. */
     private static final int HIDE_FAN = 40, HIDE_STEP = 5;
 
@@ -324,6 +295,16 @@ final class BoardGroundCut {
     private static BoardSurface.Boundary side(Vector3 a, Vector3 b) {
         float nx = b.y - a.y, ny = a.x - b.x;
         return point -> nx * (point.x - a.x) + ny * (point.y - a.y);
+    }
+
+    /** Only placed scenery with a cut can dig into this tile. Sandbags can provide stands without a cut. */
+    static boolean digs(BoardScene.Tile tile) {
+        var features = tile.features();
+        for (int i = 0; i < features.size(); i++) {
+            var feature = features.get(i);
+            if (feature.authoredPlacement() && feature.decoration() == null && digs(feature.asset())) { return true; }
+        }
+        return false;
     }
 
     /** Whether {@code asset}'s model digs into its hex: whether it has a cut. */

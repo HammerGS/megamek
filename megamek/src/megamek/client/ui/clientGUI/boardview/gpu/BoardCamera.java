@@ -8,22 +8,20 @@ import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Interpolation;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
-import megamek.client.ui.widgets.Host;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** One camera for the 3D view and the Tactical View: orbit presets and free flight over the same board geometry. */
 final class BoardCamera {
     private static final MMLogger LOGGER = MMLogger.create(BoardCamera.class);
     static final float ISOMETRIC_TILT = 54.73561f;
-    // Manual zoom limits, with larger values showing more of the board.
+    // Manual zoom limits in world units per logical pixel. Larger values show more of the board.
     private static final float MIN_ZOOM = 0.05f;
     private static final float MAX_ZOOM = 20f;
     static final float ENTRANCE_SECONDS = 1.2f;
@@ -86,6 +84,10 @@ final class BoardCamera {
     private float rotationElapsed = ROTATION_SECONDS;
     /** Render-owned endpoints of one camera move; later volley targets keep its original deadline. */
     private record Pose(Vector3 focus, float zoom, float azimuth, float tilt) {
+        static Pose rescale(Pose pose, float factor) {
+            return pose == null ? null : new Pose(pose.focus, pose.zoom * factor, pose.azimuth, pose.tilt);
+        }
+
         boolean sameAs(Pose other) {
             return other != null && focus.epsilonEquals(other.focus(), .001f)
                   && MathUtils.isEqual(zoom, other.zoom()) && MathUtils.isEqual(azimuth, other.azimuth())
@@ -110,6 +112,7 @@ final class BoardCamera {
     private float framedWidth, framedLeft, framedViewportWidth, framedHeight;
     private int framedGeometry;
     /** Render-owned height limits of the immutable tile snapshot, shared by successive camera positions. */
+    private final BoundingBox visibleBounds = new BoundingBox();
     private List<BoardScene.Tile> visibleTiles;
     private int visibleGeometry = -1;
     private float visibleLow, visibleHigh;
@@ -117,14 +120,10 @@ final class BoardCamera {
     BoardCamera() {
         camera.near = 1;
         camera.far = 100000;
-        camera.zoom = 1;
+        // HUD or playback can reserve part of the viewport before the first native resize.
+        camera.viewportWidth = 1;
+        camera.viewportHeight = 1;
     }
-
-    /**
-     * The 3D scene's render resolution, a share of the window's pixels; the tuning panel sets it for the window. The
-     * scene's pixel footprints ({@link #pixelsPerUnit}, detail and shader fades) count the scene's own pixels.
-     */
-    static float renderScale = 1;
 
     /** Viewport pixels, y up. Anchors behind the near plane have no visible label or marker. */
     static Vector2 project(Camera camera, Vector3 anchor) {
@@ -139,30 +138,23 @@ final class BoardCamera {
         return true;
     }
 
-    /** Projected size at the orbit pivot in scene pixels, including framebuffer/display scaling. */
+    /** Projected size at the orbit pivot in scene pixels. */
     static float pixelsPerUnit(Camera camera) {
-        return scenePixelScale() / worldUnitsPerPixel(camera);
-    }
-
-    /** Scene pixels per logical window pixel: the display's framebuffer scaling times the render resolution. */
-    static float scenePixelScale() {
-        Host window = GpuHost.host();
-        return window.height() == 0 ? 1 : window.pixelHeight() / (float) window.height() * renderScale;
+        return camera.sceneScale / worldUnitsPerPixel(camera);
     }
 
     static float worldUnitsPerPixel(Camera camera) {
-        Vector3 point = camera instanceof BoardProjectionCamera board
-              ? new Vector3(camera.position).mulAdd(camera.direction, board.distance()) : camera.position;
-        return worldUnitsPerPixel(camera, point);
+        if (!camera.perspective) { return camera.zoom; }
+        return perspectiveUnitsPerPixel(camera, camera instanceof BoardProjectionCamera board ? board.distance() : 0);
     }
 
     static float pixelsPerUnit(Camera camera, Vector3 point) {
-        return scenePixelScale() / worldUnitsPerPixel(camera, point);
+        return camera.sceneScale / worldUnitsPerPixel(camera, point);
     }
 
     /** Use the nearest corner along the view direction so every part of a chunk has sufficient detail. */
     static float pixelsPerUnit(Camera camera, BoundingBox box) {
-        return scenePixelScale() / worldUnitsPerPixel(camera, box);
+        return camera.sceneScale / worldUnitsPerPixel(camera, box);
     }
 
     static float worldUnitsPerPixel(Camera camera, BoundingBox box) {
@@ -171,7 +163,7 @@ final class BoardCamera {
               direction.y >= 0 ? box.min.y : box.max.y, direction.z >= 0 ? box.min.z : box.max.z);
     }
 
-    /** World distance corresponding to one logical screen pixel at the supplied point's camera depth. */
+    /** World distance corresponding to one viewport pixel at the supplied point's camera depth. */
     static float worldUnitsPerPixel(Camera camera, Vector3 point) {
         return worldUnitsPerPixel(camera, point.x, point.y, point.z);
     }
@@ -179,32 +171,35 @@ final class BoardCamera {
     private static float worldUnitsPerPixel(Camera camera, float x, float y, float z) {
         if (!camera.perspective) { return camera.zoom; }
         float depth = camera.direction.dot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
+        return perspectiveUnitsPerPixel(camera, depth);
+    }
+
+    private static float perspectiveUnitsPerPixel(Camera camera, float depth) {
         return 2 * Math.max(camera.near, depth) * (float) Math.tan(Math.toRadians(camera.fieldOfView / 2))
               / Math.max(1, camera.viewportHeight);
     }
 
-    /** Bounds of visible points within a horizontal slab; horizon-crossing views conservatively retain it all. */
-    static BoundingBox viewportBounds(Camera view, BoundingBox bounds) {
-        if (view == null) { return new BoundingBox(bounds); }
-        BoundingBox visible = new BoundingBox().inf();
-        for (int x : new int[] { -1, 1 }) {
-            for (int y : new int[] { -1, 1 }) {
-                Vector3 origin = new Vector3(x, y, -1).prj(view.invProjectionView);
-                Vector3 ray = new Vector3(x, y, 1).prj(view.invProjectionView).sub(origin).nor();
-                if (ray.z >= -.00001f || origin.z < bounds.max.z) { return new BoundingBox(bounds); }
-                for (float z : new float[] { bounds.min.z, bounds.max.z }) {
-                    visible.ext(new Vector3(origin).mulAdd(ray, (z - origin.z) / ray.z));
-                }
+    /** Clip the terrain or weather layer to both ends of each frustum edge without unprojecting it a second time. */
+    static void viewportBounds(Camera view, BoardScene scene, float bottom, float top, BoundingBox visible) {
+        float minX = -BoardGeometry.width(), maxX = (scene.width() + 1) * BoardGeometry.width() * .75f;
+        float minY = -(scene.height() + 1) * BoardGeometry.height(), maxY = BoardGeometry.height();
+        var corners = view.frustum.planePoints;
+        visible.inf();
+        for (int i = 0; i < 4; i++) {
+            Vector3 near = corners[i], far = corners[i + 4];
+            float dz = far.z - near.z;
+            if (near.z < top || dz >= -.00001f * near.dst(far)) {
+                // At the horizon or inside the layer any point on the board could be visible.
+                visible.inf().ext(minX, minY, bottom).ext(maxX, maxY, top);
+                return;
+            }
+            for (int face = 0; face < 2; face++) {
+                float z = face == 0 ? bottom : top;
+                float along = (z - near.z) / dz;
+                visible.ext(Math.clamp(near.x + (far.x - near.x) * along, minX, maxX),
+                      Math.clamp(near.y + (far.y - near.y) * along, minY, maxY), z);
             }
         }
-        visible.min.x = MathUtils.clamp(visible.min.x, bounds.min.x, bounds.max.x);
-        visible.min.y = MathUtils.clamp(visible.min.y, bounds.min.y, bounds.max.y);
-        visible.max.x = MathUtils.clamp(visible.max.x, bounds.min.x, bounds.max.x);
-        visible.max.y = MathUtils.clamp(visible.max.y, bounds.min.y, bounds.max.y);
-        visible.min.z = bounds.min.z;
-        visible.max.z = bounds.max.z;
-        visible.update();
-        return visible;
     }
 
     void setPerspective(boolean value) {
@@ -257,7 +252,7 @@ final class BoardCamera {
     void look(float yaw, float pitch) {
         if (!firstPerson) { return; }
         azimuth = wrapDegrees(azimuth - yaw);
-        tilt = MathUtils.clamp(tilt + pitch, .5f, 179.5f);
+        tilt = Math.clamp(tilt + pitch, .5f, 179.5f);
         update();
     }
 
@@ -299,7 +294,7 @@ final class BoardCamera {
 
     void setFieldOfView(float value) {
         if (!Float.isFinite(value)) { return; }
-        float clamped = MathUtils.clamp(value, MIN_FIELD_OF_VIEW, MAX_FIELD_OF_VIEW);
+        float clamped = Math.clamp(value, MIN_FIELD_OF_VIEW, MAX_FIELD_OF_VIEW);
         if (MathUtils.isEqual(camera.fieldOfView, clamped)) { return; }
         stopFraming();
         fitToWindow = false;
@@ -321,17 +316,18 @@ final class BoardCamera {
     void resize(int width, int height, BoardScene scene, float scale) {
         camera.viewportWidth = Math.max(1, width);
         camera.viewportHeight = Math.max(1, height);
-        camera.zoom *= displayScale / scale;
-        overviewZoom *= displayScale / scale;
-        if (tacticalReturn != null) {
-            tacticalReturn = new Pose(tacticalReturn.focus(), tacticalReturn.zoom() * displayScale / scale,
-                  tacticalReturn.azimuth(), tacticalReturn.tilt());
+        if (displayScale != scale) {
+            float factor = displayScale / scale;
+            camera.zoom *= factor;
+            overviewZoom *= factor;
+            entranceZoom *= factor;
+            tacticalReturn = Pose.rescale(tacticalReturn, factor);
+            playbackReturn = Pose.rescale(playbackReturn, factor);
+            lookReturn = Pose.rescale(lookReturn, factor);
+            framingStart = Pose.rescale(framingStart, factor);
+            framingTarget = Pose.rescale(framingTarget, factor);
+            displayScale = scale;
         }
-        if (playbackReturn != null) {
-            playbackReturn = new Pose(playbackReturn.focus(), playbackReturn.zoom() * displayScale / scale,
-                  playbackReturn.azimuth(), playbackReturn.tilt());
-        }
-        displayScale = scale;
         constrainFlight();
         if (fitToWindow && scene != null) {
             float elapsed = entranceElapsed;
@@ -371,7 +367,7 @@ final class BoardCamera {
 
     /** Move the orbit pivot to the usable area's center without moving the displayed board. */
     void viewableWidth(float availableWidth) {
-        float offset = (camera.viewportWidth - MathUtils.clamp(availableWidth, 1, camera.viewportWidth)) / 2 - viewLeftPixels;
+        float offset = (camera.viewportWidth - Math.clamp(availableWidth, 1, camera.viewportWidth)) / 2 - viewLeftPixels;
         if (MathUtils.isEqual(viewOffsetPixels, offset)) { return; }
         float shift = viewOffsetPixels - offset;
         Vector3 right;
@@ -446,7 +442,7 @@ final class BoardCamera {
         }
     }
 
-    /** A look at {@code position} at {@code zoom}, which {@link #endLook} undoes exactly (GpuBattleView's warm-up). */
+    /** A look at {@code position} at {@code zoom}, which {@link #endLook} undoes exactly. */
     void look(Vector3 position, float zoom) {
         lookReturn = new Pose(focus.cpy(), camera.zoom, azimuth, tilt);
         lookReturnFit = fitToWindow;
@@ -577,7 +573,7 @@ final class BoardCamera {
         fitToWindow = false;
         anchorOrbit();
         azimuth = wrapDegrees(azimuth + rotation);
-        tilt = tactical() ? 0 : MathUtils.clamp(tilt + inclination, 0, MAX_TILT);
+        tilt = tactical() ? 0 : Math.clamp(tilt + inclination, 0, MAX_TILT);
         updateCamera();
     }
 
@@ -621,7 +617,7 @@ final class BoardCamera {
             framingElapsed = animate ? Math.min(framingElapsed + Math.max(0, seconds), CAMERA_FRAMING_SECONDS)
                   : CAMERA_FRAMING_SECONDS;
             float remaining = CAMERA_FRAMING_SECONDS - framingStartTime;
-            float progress = remaining <= 0 ? 1 : Interpolation.smooth.apply((framingElapsed - framingStartTime) / remaining);
+            float progress = remaining <= 0 ? 1 : BoardRelief.smooth((framingElapsed - framingStartTime) / remaining);
             focus.set(framingStart.focus()).lerp(framingTarget.focus(), progress);
             camera.zoom = MathUtils.lerp(framingStart.zoom(), framingTarget.zoom(), progress);
             azimuth = MathUtils.lerpAngleDeg(framingStart.azimuth(), framingTarget.azimuth(), progress);
@@ -666,7 +662,7 @@ final class BoardCamera {
     }
 
     private float rotationProgress() {
-        return Interpolation.smooth.apply(rotationElapsed / ROTATION_SECONDS);
+        return BoardRelief.smooth(rotationElapsed / ROTATION_SECONDS);
     }
 
     private void stopRotation() {
@@ -720,7 +716,7 @@ final class BoardCamera {
             clearPlaybackFrame();
             return;
         }
-        float width = MathUtils.clamp(availableWidth, 1, camera.viewportWidth);
+        float width = Math.clamp(availableWidth, 1, camera.viewportWidth);
         viewableWidth(width);
         if (!beginFrame(attacks.getFirst(), attacks.size(), width)) { return; }
         List<Vector3> points = new ArrayList<>();
@@ -735,6 +731,11 @@ final class BoardCamera {
                 continue;
             }
             addUnit(points, event.attacker());
+            if (event.flight() != null) {
+                var leg = event.flight();
+                if (leg.before() != null) { addUnit(points, event.attacker().at(leg.before())); }
+                if (leg.after() != null) { addUnit(points, event.attacker().at(leg.after())); }
+            }
             if (event.target() != null) {
                 addUnit(points, event.target());
             } else {
@@ -764,12 +765,18 @@ final class BoardCamera {
 
     /** Keep the chosen viewing angle and zoom, widening only when the selected unit cannot fit. */
     void frameSelection(BoardScene.Unit unit, float availableWidth) {
+        frameSelection(unit, availableWidth, false);
+    }
+
+    /** Locate centres even a unit already inside the top-down viewport, possibly behind a panel. */
+    void frameSelection(BoardScene.Unit unit, float availableWidth, boolean locate) {
         if (firstPerson) { return; }
         viewableWidth(availableWidth);
         clearPlaybackFrame();
         List<Vector3> points = new ArrayList<>();
         addUnit(points, unit);
-        animateTo(fittedPose(points, availableWidth, azimuth, tilt, camera.zoom, tilt > ATTACK_TOP_VIEW_TILT_DEGREES,
+        animateTo(fittedPose(points, availableWidth, azimuth, tilt, camera.zoom,
+                    locate || tilt > ATTACK_TOP_VIEW_TILT_DEGREES,
                     unit.location().elevation() * BoardGeometry.level()),
               unit.location().elevation() * BoardGeometry.level(), animateOnSelectionChange);
     }
@@ -785,7 +792,7 @@ final class BoardCamera {
     /** Fit the complete rendered route once, with the smallest pan and no unnecessary zoom or rotation. */
     void frameMovement(BoardScene.Movement move, UnitMotion motion, BoardScene scene, float availableWidth) {
         if (firstPerson) { return; }
-        float width = MathUtils.clamp(availableWidth, 1, camera.viewportWidth);
+        float width = Math.clamp(availableWidth, 1, camera.viewportWidth);
         viewableWidth(width);
         if (!beginFrame(move, move.path().size(), width)) { return; }
         var unit = move.unit() != null ? move.unit() : scene.units().stream()
@@ -819,7 +826,7 @@ final class BoardCamera {
         if (camera.perspective) {
             return perspectiveFit(points, availableWidth, bearing, inclination, minimumZoom, centered, plane);
         }
-        float width = MathUtils.clamp(availableWidth, 1, camera.viewportWidth);
+        float width = Math.clamp(availableWidth, 1, camera.viewportWidth);
         Vector3 outward = new Vector3(), up = new Vector3();
         orientation(bearing, inclination, outward, up);
         Vector3 right = new Vector3(up).crs(outward).nor();
@@ -846,9 +853,9 @@ final class BoardCamera {
         float y = (minY + maxY) / 2;
         if (!centered) {
             // Clamp the current pivot to the interval that fits the route, rather than centering it.
-            x = MathUtils.clamp(0, maxX - (width / 2 - margin) * zoom,
+            x = pivotShift(maxX - (width / 2 - margin) * zoom,
                   minX + (width / 2 - margin) * zoom);
-            y = MathUtils.clamp(0, maxY - (viewHeight() / 2 - margin) * zoom,
+            y = pivotShift(maxY - (viewHeight() / 2 - margin) * zoom,
                   minY + (viewHeight() / 2 - margin) * zoom);
         }
         return new Pose(new Vector3(origin).mulAdd(right, x).mulAdd(up, y), zoom, bearing, inclination);
@@ -857,7 +864,7 @@ final class BoardCamera {
     /** Fits depth as well as screen extent, including the off-center orbit pivot beside open panels. */
     private Pose perspectiveFit(List<Vector3> points, float availableWidth, float bearing, float inclination,
           float minimumZoom, boolean centered, float plane) {
-        float width = MathUtils.clamp(availableWidth, 1, camera.viewportWidth);
+        float width = Math.clamp(availableWidth, 1, camera.viewportWidth);
         if (!centered && points.stream().allMatch(point -> insideView(point, width))) {
             return new Pose(focus.cpy(), camera.zoom, azimuth, tilt);
         }
@@ -920,10 +927,15 @@ final class BoardCamera {
                   || !restrict(vertical, slope, distance - depth - 2 * camera.near)) { return null; }
         }
         if (!restrict(vertical, 2 * halfWidth * slope / focalLength, upperX - lowerX)) { return null; }
-        float y = MathUtils.clamp(0, vertical[0], vertical[1]);
-        float x = MathUtils.clamp(0, lowerX + (halfWidth - viewOffsetPixels) * slope * y / focalLength,
+        float y = pivotShift(vertical[0], vertical[1]);
+        float x = pivotShift(lowerX + (halfWidth - viewOffsetPixels) * slope * y / focalLength,
               upperX - (halfWidth + viewOffsetPixels) * slope * y / focalLength);
         return focus.cpy().mulAdd(right, x).mulAdd(up, y).mulAdd(outward, depthOffset - slope * y);
+    }
+
+    /** The smallest pan that fits the view. Roundoff can invert the bounds of an exact fit. */
+    private static float pivotShift(float low, float high) {
+        return low < high ? Math.clamp(0, low, high) : (low + high) * .5f;
     }
 
     /** Intersect a one-dimensional interval with coefficient * value <= limit. */
@@ -1021,7 +1033,8 @@ final class BoardCamera {
     }
 
     float entranceOpacity() {
-        return Interpolation.pow3Out.apply(entranceElapsed / ENTRANCE_SECONDS);
+        float remaining = 1 - entranceElapsed / ENTRANCE_SECONDS;
+        return 1 - remaining * remaining * remaining;
     }
 
     private void updateEntrance() {
@@ -1035,7 +1048,9 @@ final class BoardCamera {
         }
         stopFraming();
         fitToWindow = false;
-        camera.zoom = MathUtils.clamp(camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+        // A board fit can exceed the manual range. Allow a gradual return without reversing the player's input.
+        camera.zoom = Math.clamp(camera.zoom * factor, Math.min(camera.zoom, MIN_ZOOM / displayScale),
+              Math.max(camera.zoom, MAX_ZOOM / displayScale));
         // A centered zoom keeps the orbit pivot. zoomAt invalidates it after moving the focus.
         updateCamera();
     }
@@ -1308,8 +1323,8 @@ final class BoardCamera {
 
     /** Clamp to the footprint swept screen-up by the board's height, rather than widening its sideways bounds. */
     private void clampPanFootprint(float left, float right, float bottom, float top, Vector3 rise) {
-        Vector3 nearest = new Vector3(MathUtils.clamp(focus.x, left, right),
-              MathUtils.clamp(focus.y, bottom, top), focus.z);
+        Vector3 nearest = new Vector3(Math.clamp(focus.x, left, right),
+              Math.clamp(focus.y, bottom, top), focus.z);
         if (nearest.equals(focus)) { return; }
         if (!rise.isZero(.00001f)) {
             float[] interval = { 0, 1 };
@@ -1317,13 +1332,13 @@ final class BoardCamera {
                   && restrict(interval, -rise.y, top - focus.y) && restrict(interval, rise.y, focus.y - bottom)) {
                 return; // The center ray crosses the board volume at an allowed height.
             }
-            Vector3 candidate = new Vector3(MathUtils.clamp(focus.x - rise.x, left, right) + rise.x,
-                  MathUtils.clamp(focus.y - rise.y, bottom, top) + rise.y, focus.z);
+            Vector3 candidate = new Vector3(Math.clamp(focus.x - rise.x, left, right) + rise.x,
+                  Math.clamp(focus.y - rise.y, bottom, top) + rise.y, focus.z);
             if (candidate.dst2(focus) < nearest.dst2(focus)) { nearest.set(candidate); }
             // The swept boundary consists of the two rectangles and the segments joining their corners.
             for (float x : new float[] { left, right }) {
                 for (float y : new float[] { bottom, top }) {
-                    float along = MathUtils.clamp(((focus.x - x) * rise.x + (focus.y - y) * rise.y) / rise.len2(), 0, 1);
+                    float along = Math.clamp(((focus.x - x) * rise.x + (focus.y - y) * rise.y) / rise.len2(), 0, 1);
                     candidate.set(x, y, focus.z).mulAdd(rise, along);
                     if (candidate.dst2(focus) < nearest.dst2(focus)) { nearest.set(candidate); }
                 }
@@ -1395,13 +1410,12 @@ final class BoardCamera {
      */
     Vector3[] groundQuad(float z) {
         Vector3[] quad = new Vector3[4];
-        int[][] corners = { { -1, 1 }, { 1, 1 }, { 1, -1 }, { -1, -1 } };
-        for (int corner = 0; corner < 4; corner++) {
-            Vector3 origin = new Vector3(corners[corner][0], corners[corner][1], -1).prj(camera.invProjectionView);
-            Vector3 far = new Vector3(corners[corner][0], corners[corner][1], 1).prj(camera.invProjectionView);
-            Vector3 ray = new Vector3(far).sub(origin);
-            float along = ray.z < -.00001f ? (z - origin.z) / ray.z : -1;
-            quad[corner] = along < 0 || along > 1 ? far : origin.mulAdd(ray, along);
+        var corners = camera.frustum.planePoints;
+        for (int i = 0; i < 4; i++) {
+            Vector3 near = corners[3 - i], far = corners[7 - i];
+            float dz = far.z - near.z;
+            float along = dz < -.00001f ? (z - near.z) / dz : -1;
+            quad[i] = along < 0 || along > 1 ? far.cpy() : near.cpy().lerp(far, along);
         }
         return quad;
     }
@@ -1414,9 +1428,8 @@ final class BoardCamera {
             visibleTiles = scene.tiles();
             visibleGeometry = BoardGeometry.revision();
         }
-        BoundingBox bounds = viewportBounds(camera, new BoundingBox(
-              new Vector3(-BoardGeometry.width(), -(scene.height() + 1) * BoardGeometry.height(), visibleLow),
-              new Vector3((scene.width() + 1) * BoardGeometry.width() * .75f, BoardGeometry.height(), visibleHigh)));
+        BoundingBox bounds = visibleBounds;
+        viewportBounds(camera, scene, visibleLow, visibleHigh, bounds);
         int left = Math.max(0, (int) Math.floor(bounds.min.x / (BoardGeometry.width() * 0.75f)) - 2);
         int top = Math.max(0, (int) Math.floor(-bounds.max.y / BoardGeometry.height()) - 2);
         int rightHex = Math.min(scene.width(), (int) Math.ceil(bounds.max.x / (BoardGeometry.width() * 0.75f)) + 2);

@@ -6,19 +6,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.bot.princess.LanceRolePreview;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.OffBoardDirection;
 import megamek.common.board.Coords;
+import megamek.common.enums.GamePhase;
 import megamek.common.orders.LanceRole;
-import org.junit.jupiter.api.BeforeAll;
+import megamek.common.units.Entity;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 class BoardOrderGeometryTest {
     private static final Coords FROM = new Coords(2, 4);
@@ -26,9 +27,6 @@ class BoardOrderGeometryTest {
     private static final int BOT = 42;
     private static final int RGB = 0xFF6080;
     private static final GpuBotOrderMarks.Ground EMPTY = GpuBotOrderMarks.Ground.EMPTY;
-
-    @BeforeAll
-    static void loadMathNatives() { GdxNativesLoader.load(); }
 
     private static final class Mesh implements GpuBoardMarks.Triangle {
         int count;
@@ -110,6 +108,31 @@ class BoardOrderGeometryTest {
         orders.draw(hidden);
         assertEquals(0, hidden.count);
         assertEquals(0, orders.pulse.length());
+    }
+
+    @Test
+    void aSecretBlastShowsItsRingsAndDamageOnlyWhileRevealed() {
+        var scene = BoardScenes.scene(point -> BoardScenes.tile(point, 0, 0));
+        var overlay = new GpuBoardReach(new BoardSurface.Cache());
+        var blast = new GpuUnitConditions.Condition(GpuUnitConditions.Kind.SELF_DESTRUCT, true, 4, 5, 83,
+              GpuUnitConditions.blast(300), false);
+        var unit = GpuHudFixtures.with(GpuHudFixtures.unit(1, GpuBattleStatus.Side.OWN, false, false),
+              Map.of("position", FROM, "conditions", List.of(blast)));
+        var status = GpuHudFixtures.status(3, GamePhase.MOVEMENT, false, Entity.NONE, 0, unit);
+        var state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
+        state.update(status, GpuUnitRecord.Snapshot.EMPTY, false);
+        var frame = GpuHudFixtures.frame(status, GpuHudFixtures.panels(GpuUnitRecord.Snapshot.EMPTY), scene);
+        overlay.update(frame, state, Entity.NONE);
+        assertFalse(overlay.visible());
+        assertTrue(overlay.update(frame, state, unit.id()));
+        var mesh = new Mesh();
+        overlay.draw(mesh);
+        assertTrue(mesh.count > 0);
+        assertEquals(Map.of(FROM.translated(3, 1), 30, FROM.translated(3, 2), 15, FROM.translated(3, 3), 7),
+              overlay.damageNumbers());
+        assertFalse(overlay.update(frame, state, unit.id()));
+        assertTrue(overlay.update(frame, state, Entity.NONE));
+        assertTrue(overlay.damageNumbers().isEmpty());
     }
 
     @Test

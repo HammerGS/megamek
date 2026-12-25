@@ -2,7 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardHud.GAP;
-import static megamek.client.ui.gdx.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.onChange;
 import static megamek.common.board.BoardEditorBlueprint.themeLabel;
 
 import java.util.ArrayList;
@@ -19,24 +19,23 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiCardGrid;
-import megamek.client.ui.gdx.UiChoiceGrid;
-import megamek.client.ui.gdx.UiHexSides;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiNumber;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
-import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiCardGrid;
+import megamek.client.ui.toolkit.UiChoiceGrid;
+import megamek.client.ui.toolkit.UiHexSides;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiNumber;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
+import megamek.client.ui.toolkit.UiTree;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
@@ -54,7 +53,6 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecalArt;
@@ -67,9 +65,11 @@ import megamek.common.board.Coords;
 import megamek.common.board.HexIssue;
 import megamek.common.board.RailRoute;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /** Native UIKit workspace. All document changes are commands to the EDT-owned editor session. */
-final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
+final class GpuBoardEditor {
     private static final MMLogger LOGGER = MMLogger.create(GpuBoardEditor.class);
     static final float LIBRARY_WIDTH = 260, INSPECTOR_WIDTH = 280, TOOLBAR_HEIGHT = 34;
     /**
@@ -149,7 +149,6 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final BoardSource source;
     private final UiKit ui;
     private final Stage stage;
-    private final Supplier<GpuTerrain> terrain;
     private final BoardEditorBlueprint blueprint = BoardEditorBlueprint.get();
     private final Table toolbar, library, inspector, detail = new Table();
     /**
@@ -189,7 +188,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     /** Turns beside the issues triangle while something asked for still loads, which its tip names. */
     private final UiKit.Icon preparing;
     private final UiTip preparingTip;
-    private int skippedDraws;
+    private int preparingCards = -1;
+    private boolean preparingEdit;
     private float preparingFor, preparedFor;
     private final UiTip issuesTip;
     /** The open issue list, kept current while it is shown. */
@@ -244,7 +244,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final UiPopover choices;
     private final GpuHexSection section;
 
-    void install(GpuHexSection.Installed geometry) { section.install(geometry); }
+    void install(GpuHexSection.Installed geometry) {
+        section.install(geometry);
+        placementChanged = true;
+    }
     private final List<UiNumber> numbers = new ArrayList<>(), settingsNumbers = new ArrayList<>();
     private int newWidth = 16, newHeight = 17;
     /**
@@ -257,7 +260,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final Table mapSettings = new Table();
     private List<String> mapState = List.of();
     /** Asks before Clear Board empties every hex. */
-    private final megamek.client.ui.gdx.UiConfirmation clearConfirm;
+    private final megamek.client.ui.toolkit.UiConfirmation clearConfirm;
     /** The Settings dialog's scroll, which the Menu's New scrolls to the Size section. */
     private final ScrollPane settingsScroll;
     /** Menu → Help: the editor's keys and gestures ({@link #openHelp}). */
@@ -301,20 +304,13 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private boolean boardGesture;
     /** One render-thread snapshot of installed placement geometry, shared by the section and its labels. */
     private List<BoardEditorGeometry.ObjectShape> installedObjects = List.of();
-    /** The terrain {@link #installedObjects} were read from, and whether it was building last frame. */
-    private GpuTerrain installedFrom;
-    private boolean terrainBuilding;
-    /** The terrain and the outlined objects that {@link GpuTerrain#keepShown} last received. */
-    private GpuTerrain pinnedBoard;
+    private boolean placementChanged;
     private List<String> pinnedOutlined;
     private java.util.Set<String> pinned = java.util.Set.of();
-    /** Reads of the installed objects so far; an idle editor makes none. */
-    int installedReads;
-
     /** {@code frame} turns the camera to a hex, as an issue click does; the side view looks along {@code azimuth}. */
-    GpuBoardEditor(BoardSource source, UiKit ui, Stage stage, Supplier<GpuTerrain> terrain,
+    GpuBoardEditor(BoardSource source, UiKit ui, Stage stage,
           Consumer<Coords> frame, java.util.function.DoubleSupplier azimuth) {
-        this.source = source; this.ui = ui; this.stage = stage; this.terrain = terrain; this.frame = frame;
+        this.source = source; this.ui = ui; this.stage = stage; this.frame = frame;
         themeCards = ui.choiceGrid(148, 6);
         choices = new UiPopover(ui); stage.addActor(choices);
         toolbar = ui.panel(); toolbar.setName("editor-toolbar"); toolbar.pad(4);
@@ -427,7 +423,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         preparing.addAction(Actions.spin(-360));
         preparingTip = ui.tip(preparing);
         stage.addActor(preparing);
-        section = new GpuHexSection(source, terrain, ui, azimuth, this::objectLabel);
+        section = new GpuHexSection(source, ui, azimuth, this::objectLabel);
         sectionPanel = new Table(); sectionPanel.setName("editor-section-panel");
         sectionPanel.add(section).growX().minWidth(0).height(section.getPrefHeight());
         sectionReveal = button(UiKit.text("BoardEditor.reveal"), () -> { });
@@ -472,7 +468,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         settingsResult.setName("editor-settings-result");
         dialog.add(settingsResult).growX().minWidth(0).padTop(6);
         settingsLayer.add(dialog).width(480); stage.addActor(settingsLayer);
-        clearConfirm = new megamek.client.ui.gdx.UiConfirmation(ui, "editor-clear-confirm", () -> { });
+        clearConfirm = new megamek.client.ui.toolkit.UiConfirmation(ui, "editor-clear-confirm", () -> { });
         stage.addActor(clearConfirm.actor());
         helpLayer.setFillParent(true); helpLayer.setName("editor-help");
         helpLayer.setBackground(ui.skin.newDrawable("white", UiTheme.alpha(UiTheme.PANEL, .75f)));
@@ -710,25 +706,23 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
      */
     void update(long generation) {
         this.generation = generation;
-        if (boardGesture && !GpuHost.host().buttonPressed(Buttons.LEFT)) { boardGesture = false; }
+        if (boardGesture && !stage.host().buttonPressed(Buttons.LEFT)) { boardGesture = false; }
         var next = source.editorState();
         if (next == null) { return; }
         boolean changed = next != snapshot;
         snapshot = next;
         if (changed) { refresh(next); }
         if (sculptHint != null && !sculptHint.textEquals(source.editorHint())) { sculptHint.setText(source.editorHint()); }
-        // Installed objects change only with a new snapshot or while the terrain builds; the frame after a build reads its result.
-        GpuTerrain board = terrain.get();
-        boolean building = board != null && board.busy();
-        var installed = board == null ? section.placed(next.selected()) : installedObjects;
-        if (board != null && (changed || building || terrainBuilding || board != installedFrom)) {
-            installed = board.editorObjects(next.selected()); installedReads++;
+        // A new Vulkan installation or selection can move the anchors. Idle frames reuse the previous ones.
+        boolean placed = false;
+        if (changed || placementChanged) {
+            var installed = section.placed(next.selected());
+            placed = !sameAnchors(installed, installedObjects);
+            installedObjects = installed;
+            var cuts = section.cuts();
+            if (cuts != shownCuts) { shownCuts = cuts; issuesChanged(); }
+            placementChanged = false;
         }
-        terrainBuilding = building; installedFrom = board;
-        var cuts = board == null ? section.cuts() : board.concreteCuts();
-        if (cuts != shownCuts) { shownCuts = cuts; issuesChanged(); }
-        boolean placed = !sameAnchors(installed, installedObjects);
-        installedObjects = installed;
         section.update(next, generation, installedObjects, placed);
         // The open header follows the camera's yaw; the hovered item is highlighted in Layers, the side view and 3D.
         if (sideOpen && next.selected() != null && !section.looking().equals(sideLooking)) { sideSummary.setText(sideSummary(next)); }
@@ -746,12 +740,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             section.highlight(hover); shownHover = hover;
         }
         // The selected objects and those hovered in Layers or the side view draw and pick at every zoom.
-        if (changed || board != pinnedBoard || outlined != pinnedOutlined) {
+        if (changed || outlined != pinnedOutlined) {
             java.util.Set<String> ids = new java.util.HashSet<>(outlined);
             for (var item : next.selection()) { if (!item.object().isEmpty()) { ids.add(item.object()); } }
             pinned = java.util.Set.copyOf(ids);
-            if (board != null) { board.keepShown(pinned); }
-            pinnedBoard = board;
             pinnedOutlined = outlined;
         }
         if (changed || placed) {
@@ -781,30 +773,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                 if (previews.stream().noneMatch(preview -> preview.file().equals(file))) { thumbnails.unload(file); }
             }
         }
-        // Give document edits the GL upload budget before constructing more palette previews.
-        if (terrain.get() == null || !terrain.get().busy()) {
-            thumbnails.update(2);
-            if (terrain.get() != null) {
-                BoardSwitches switches = terrain.get().switches();
-                models.update(switches);
-                junctions.update(switches);
-            } else if (renderer != null) {
-                models.update(renderer, drawing);
-                junctions.update(renderer, drawing);
-            }
-            samples.update(terrain.get(), renderer, drawing);
-            // A card drawn now leaves its picture for the next time it shows.
-            drawing.entrySet().removeIf(card -> {
-                Image image = card.getKey();
-                if (!"Ready".equals(image.getUserObject())) { return image.getStage() == null; }
-                if (renderer != null) { return true; }
-                var drawn = models.drawn(image) != null ? models.drawn(image) : samples.drawn(image);
-                if (drawn != null) { GpuEditorThumbnail.cache(card.getValue(), drawn); }
-                return true;
-            });
+        thumbnails.update(2);
+        if (renderer != null) {
+            models.update(renderer, drawing);
+            junctions.update(renderer, drawing);
+            samples.update(renderer, drawing);
+            drawing.keySet().removeIf(image -> image.getStage() == null || "Ready".equals(image.getUserObject()));
         }
         showPreparing();
-        GpuHost.windowViewport(stage);
         for (Preview preview : previews) {
             if (!"Ready".equals(preview.image().getUserObject()) && thumbnails.get(preview.file()) != null) {
                 preview.image().setDrawable(new TextureRegionDrawable(thumbnails.get(preview.file())));
@@ -819,22 +795,21 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         });
     }
 
-    /** What the editor asked for and still waits for, as the draws, previews and edit themselves report it. */
+    /** The latest board edit and the palette cards waiting on the renderer. */
     private void showPreparing() {
-        int skipped = GpuShaderProvider.unlinkedDraws();
-        boolean shaders = skipped != skippedDraws;
-        skippedDraws = skipped;
-        boolean edit = terrain.get() == null ? pendingEdit : terrain.get().editPending();
         int cards = samples.pending() + models.pending() + junctions.pending();
-        float delta = GpuHost.host().delta();
-        if (shaders || edit || cards > 0) {
+        float delta = stage.host().delta();
+        if (pendingEdit || cards > 0) {
             preparingFor += delta;
             preparedFor = 0;
-            var names = new java.util.ArrayList<String>();
-            if (edit) { names.add(UiKit.text("BoardEditor.preparing.edit")); }
-            if (shaders) { names.add(UiKit.text("BoardEditor.preparing.shaders")); }
-            if (cards > 0) { names.add(UiKit.text("BoardEditor.preparing.previews", cards)); }
-            preparingTip.setText(UiKit.text("BoardEditor.preparing", String.join(", ", names)));
+            if (preparingCards != cards || preparingEdit != pendingEdit) {
+                preparingCards = cards;
+                preparingEdit = pendingEdit;
+                var names = new java.util.ArrayList<String>();
+                if (pendingEdit) { names.add(UiKit.text("BoardEditor.preparing.edit")); }
+                if (cards > 0) { names.add(UiKit.text("BoardEditor.preparing.previews", cards)); }
+                preparingTip.setText(UiKit.text("BoardEditor.preparing", String.join(", ", names)));
+            }
         } else if ((preparedFor += delta) > PREPARING_HIDE) {
             preparingFor = 0;
         }
@@ -1931,27 +1906,17 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             // This hex's state; a click sets the whole connected bridge.
             Boolean built = megamek.common.board.HexAppearance.bridgeBuilt(snapshot.appearance());
             Table type = new Table(); type.defaults().growX().uniformX().minWidth(0).pad(0, 2, 0, 2);
-            for (boolean choice : new boolean[] { true, false }) {
-                String typeKey = choice ? "BoardEditor.bridgeBuilt" : "BoardEditor.bridgeNatural";
-                UiButton button = button(UiKit.text(typeKey), () -> send(Action.BRIDGE_TYPE, choice ? "built" : "natural"));
-                button.setName(choice ? "editor-bridge-built" : "editor-bridge-natural");
-                button.pressed(Boolean.valueOf(choice).equals(built));
-                ui.tip(button).setText(UiKit.text(typeKey + ".tooltip"));
-                type.add(button);
-            }
+            bridgeChoice(type, Action.BRIDGE_TYPE, "built", "BoardEditor.bridgeBuilt", Boolean.TRUE.equals(built));
+            bridgeChoice(type, Action.BRIDGE_TYPE, "natural", "BoardEditor.bridgeNatural", Boolean.FALSE.equals(built));
             detail.add(type).growX().padTop(8).row();
             // Only a built bridge has piers and a design.
             if (Boolean.TRUE.equals(built)) {
                 boolean truss = megamek.common.board.HexAppearance.truss(snapshot.appearance());
+                boolean military = megamek.common.board.HexAppearance.military(snapshot.appearance());
                 Table design = new Table(); design.defaults().growX().uniformX().minWidth(0).pad(0, 2, 0, 2);
-                for (boolean choice : new boolean[] { false, true }) {
-                    String designKey = choice ? "BoardEditor.bridgeTruss" : "BoardEditor.bridgeStandard";
-                    UiButton button = button(UiKit.text(designKey), () -> send(Action.BRIDGE_DESIGN, choice ? "truss" : "standard"));
-                    button.setName(choice ? "editor-bridge-truss" : "editor-bridge-standard");
-                    button.pressed(choice == truss);
-                    ui.tip(button).setText(UiKit.text(designKey + ".tooltip"));
-                    design.add(button);
-                }
+                bridgeChoice(design, Action.BRIDGE_DESIGN, "standard", "BoardEditor.bridgeStandard", !truss && !military);
+                bridgeChoice(design, Action.BRIDGE_DESIGN, "truss", "BoardEditor.bridgeTruss", truss);
+                bridgeChoice(design, Action.BRIDGE_DESIGN, "military", "BoardEditor.bridgeMilitary", military);
                 detail.add(design).growX().padTop(8).row();
                 boolean on = megamek.common.board.HexAppearance.pillars(snapshot.appearance());
                 UiButton pillars = button(UiKit.text("BoardEditor.pillars"), () -> send(Action.PILLARS, Boolean.toString(!on)));
@@ -2476,6 +2441,15 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         sides.setName("editor-sides-" + terrain);
         ui.tip(sides).setText(UiKit.text("BoardEditor.connectedSides.tooltip"));
         detail.add(sides).row();
+    }
+
+    /** A choice in {@code row} that sets the whole connected bridge to {@code value}; {@code key} names its text. */
+    private void bridgeChoice(Table row, Action action, String value, String key, boolean chosen) {
+        UiButton button = button(UiKit.text(key), () -> send(action, value));
+        button.setName("editor-bridge-" + value);
+        button.pressed(chosen);
+        ui.tip(button).setText(UiKit.text(key + ".tooltip"));
+        row.add(button);
     }
 
     /** The kit's north-up edge diagram shares the document's clockwise N..NW mask. */
@@ -3339,10 +3313,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private void text(String text) {
         Label label = ui.label(text, "hud-small", 11.5f, UiTheme.MUTED); label.setWrap(true); detail.add(label).row();
     }
-    @Override public void dispose() {
+    void dispose() {
         numbers.forEach(UiNumber::close); settingsNumbers.forEach(UiNumber::close); choices.cancel();
         brushNumbers.forEach(UiNumber::close);
-        thumbnails.dispose(); models.dispose(); junctions.dispose(); samples.dispose(); section.dispose();
+        thumbnails.dispose(); models.dispose(); junctions.dispose(); samples.clear();
         if (renderer != null) { renderer.dispose(); }
     }
 }

@@ -12,8 +12,6 @@ import java.util.Objects;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -21,7 +19,11 @@ import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -51,8 +53,10 @@ final class VulkanEditorCheck {
     }
 
     static void verify(String device, boolean offsets) throws Exception {
+        verifyPackedGround();
         verifyTops();
         verifyCityImpact();
+        verifyCollapseLayers();
         verifyTunnelImpact();
         VulkanFallCheck.verify(device, offsets);
         VulkanEditorObjectCheck.verify(device, offsets);
@@ -118,6 +122,28 @@ final class VulkanEditorCheck {
         }
         if (draws == 0 || stones + fine <= draws || stones != fine) {
             throw new AssertionError("Loose stones must share meshes at both detail levels");
+        }
+    }
+
+    private static void verifyPackedGround() {
+        for (int count : new int[] { 65_536, 65_537 }) {
+            var input = new FloatArray(count * 16);
+            input.setSize(count * 16);
+            for (int i = 0; i < count; i++) {
+                input.items[i * 16] = i;
+                input.items[i * 16 + 7] = i % 2 == 0 ? -0f : 0f;
+                input.items[i * 16 + 15] = Float.intBitsToFloat(0x7fc00000 | i);
+            }
+            var order = new IntArray();
+            order.add(0, 32768, count - 1);
+            var mesh = VulkanGround.Mesh.copy(input, order, true);
+            var output = new FloatArray(mesh.floats());
+            var indices = new IntArray(mesh.count());
+            mesh.append(output, indices);
+            if (mesh.bytes() >= input.size * 4L || output.size != input.size || !equalBits(input.items, output.items)
+                  || !Arrays.equals(order.toArray(), indices.toArray())) {
+                throw new AssertionError("Terrain packing changed vertex bits or local indices at " + count);
+            }
         }
     }
 
@@ -218,6 +244,42 @@ final class VulkanEditorCheck {
         return revision;
     }
 
+    private static void verifyCollapseLayers() {
+        var board = new Board();
+        board.load("""
+              size 1 4
+              hex 0101 0 "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40" ""
+              hex 0102 0 "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40" ""
+              hex 0103 0 "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40" ""
+              hex 0104 0 "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40" ""
+              end
+              """, null);
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.camera.zoom = BoardGeometry.width() / 54;
+        camera.center(BoardGeometry.center(new Coords(0, 1), 0));
+        var cache = new VulkanScene.EditCache();
+        var state = new GpuBoardState();
+        var scene = GpuEditorTerrainPreviews.scene(board);
+        var revision = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        // Simulate an installed array with room for the six debris finishes. Intact buildings still
+        // use the first facade after we remove its earliest occurrence.
+        int layers = revision.textures().layers();
+        for (int y = 0; y < 2; y++) {
+            board.collapseBuilding(new Coords(0, y));
+            var changed = GpuEditorTerrainPreviews.scene(board);
+            var load = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false);
+            load.palette = new VulkanScene.Palettes(revision, layers + 6);
+            revision = load.build(cache);
+            if (y == 0 && revision.textures().insertion != layers) {
+                throw new AssertionError("The first collapse shifted existing material layers");
+            }
+            if (y == 1 && !revision.textures().resident()) {
+                throw new AssertionError("The second collapse restaged unchanged textures");
+            }
+        }
+    }
+
     /** A crater cuts a road. A surviving street inside the very same chunk must keep its installed support. */
     private static void verifyCityImpact() {
         var board = Board.createEmptyBoard(18, 5);
@@ -281,7 +343,9 @@ final class VulkanEditorCheck {
               || !cached.picking().bridges().get(span).facets().equals(fresh.picking().bridges().get(span).facets())
               || cached.picking().floor() >= before.floor()
               || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote)
-                    && p != frame && p.shell().indices() == frame.shell().indices())
+                    && p != frame && p.shell().indices() == frame.shell().indices()
+                    && p.shell().stride() == RigidGlb.STRIDE && p.shell().xyz() == frame.shell().xyz())
+              || fresh.picking().buildings().stream().anyMatch(p -> p.owner().equals(remote) && p.shell().stride() != 3)
               || cached.picking().buildings().stream().anyMatch(p -> p.owner().equals(falling))
               || cached.masks() == null || cached.firstRoad() == cached.afterRoad()) {
             throw new AssertionError("City crater reused " + cache.reused() + " sections, with "
@@ -333,9 +397,11 @@ final class VulkanEditorCheck {
     private static void verifyTunnelImpact() {
         var board = Board.createEmptyBoard(5, 13);
         var pond = new Coords(1, 2);
+        var source = pond.translated(0);
         var near = new Coords(2, 8);
         var far = near.translated(3, 3);
         board.setHex(pond, new Hex(0, "water:1", ""));
+        board.setHex(source, new Hex(3, "water:1", ""));
         board.setHex(near, new Hex(0, "road:1:8", ""));
         board.setHex(near.translated(3), new Hex(5, "", ""));
         board.setHex(near.translated(3, 2), new Hex(5, "", ""));
@@ -366,8 +432,22 @@ final class VulkanEditorCheck {
             if (retained.masks() == null || !retained.water().field().equals(fresh.water().field())) {
                 throw new AssertionError("Cached tunnel approach or nearby water differs at stage " + stage);
             }
+            if (retained.spray() == null || fresh.spray() == null
+                  || !equalBits(retained.spray().launches(), fresh.spray().launches())
+                  || !retained.spray().bounds().min.equals(fresh.spray().bounds().min)
+                  || !retained.spray().bounds().max.equals(fresh.spray().bounds().max)
+                  || !retained.cover().hexes().equals(fresh.cover().hexes())) {
+                throw new AssertionError("Waterfall spray or flow changed across a tunnel edit");
+            }
             compareBatch(retained, fresh);
             verifyPortals(fresh, scene);
+        }
+        board.setHex(source, new Hex(0, "water:1", ""));
+        var level = GpuEditorTerrainPreviews.scene(board);
+        var still = new VulkanScene.Load(level, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        if (!still.picking().surfaces().get(source).waterfalls().isEmpty() || still.spray() != null
+              || still.cover().hexes().remaining() != level.tiles().size() * Integer.BYTES) {
+            throw new AssertionError("Leveling the stream retained its waterfall, spray or flow layer");
         }
         verifyPortals(new VulkanScene.Load(BoardScene.Landscape.of(original, BoardAtmosphere.DEFAULTS, null), camera,
               BoardAtmosphere.DEFAULTS, null, false, BoardSwitches.BASE, true).build(), original);

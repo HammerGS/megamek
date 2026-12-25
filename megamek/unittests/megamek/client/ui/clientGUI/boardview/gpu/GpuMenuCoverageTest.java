@@ -32,19 +32,22 @@ import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayState;
-import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
 import megamek.client.ui.panels.phaseDisplay.ReportDisplay;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.util.MegaMekController;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.GameTurn;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 import org.mockito.MockedStatic;
 
 /**
@@ -61,12 +64,14 @@ class GpuMenuCoverageTest {
     private static final String WITH_A_CLUB = "a club's physical option";
     /** Load and unload: a carrier's transport row and its riders on the map (GpuTransport); the Atlas carries none. */
     private static final String FOR_A_CARRIER = "a carrier's transport row";
+    /** The plan's turn: its keys and the arrows by the unit. */
+    private static final String ON_THE_BOARD = "the turn keys and the unit's arrows";
 
     @Test
     void everyMenuBarItemIsInTheMenuOrStandsForWhatTheHudDoes() throws Exception {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             List<String> ran = new CopyOnWriteArrayList<>();
-            List<BoardScene.Command> menuBar = GpuBoardFixture.menuBar(fixture, ran);
+            List<BoardScene.Command> menuBar = GpuBoardFixture.menuBar(fixture, ran, true);
             GpuHudTestStage.run(harness -> {
                 GpuHudState state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
                 GpuMenuPanel menu = new GpuMenuPanel(harness.kit, mock(GpuBoardSource.class), state);
@@ -83,6 +88,20 @@ class GpuMenuCoverageTest {
                 };
                 show.run();
                 Set<String> shown = reachable(root, menu, show);
+                Actor game = root.findActor("GpuBoard.hud.menu.game");
+                Vector2 position = game.localToStageCoordinates(new Vector2());
+                harness.click(game);
+                show.run();
+                assertEquals(position, game.localToStageCoordinates(new Vector2()));
+                assertTrue(game.ascendantsVisible());
+                harness.click(root.findActor("GpuBoard.hud.menu.display"));
+                show.run();
+                assertEquals(position, game.localToStageCoordinates(new Vector2()));
+                assertTrue(root.findActor(ClientGUI.VIEW_TURN_DETAILS_OVERLAY).ascendantsVisible());
+                harness.stage.keyDown(Keys.LEFT);
+                show.run();
+                assertEquals("GpuBoard.hud.menu.display", harness.stage.getKeyboardFocus().getName());
+                assertFalse(menu.back(), "switching categories does not stack them");
 
                 List<String> missing = new ArrayList<>();
                 List<String> nested = new ArrayList<>();
@@ -121,6 +140,24 @@ class GpuMenuCoverageTest {
                 assertEquals(List.of(Messages.getString("CommonMenuBar.viewRenderer")), nested,
                       "the View menu's renderer choice, of a Swing board, is left out");
                 assertEquals(List.of(), ran, "opening pages runs no command");
+                harness.click(game);
+                show.run();
+                harness.click(root.findActor("GpuBoard.hud.menu.reinforce"));
+                show.run();
+                harness.click(root.findActor(ClientGUI.FILE_UNITS_REINFORCE_RAT));
+                onSwing(() -> null);
+                assertEquals(List.of(ClientGUI.FILE_UNITS_REINFORCE_RAT), ran);
+                menu.update(inputs);
+                state.dialog = GpuHudState.Dialog.MENU;
+                menu.update(inputs);
+                root.setSize(480, 320);
+                root.validate();
+                harness.stage.keyDown(Keys.UP);
+                ScrollPane list = root.findActor("menu-list");
+                assertEquals("quit", harness.stage.getKeyboardFocus().getName());
+                assertTrue(list.getScrollY() > 0, "the keyboard scrolls to the last action");
+                harness.stage.keyDown(Keys.DOWN);
+                assertEquals(0, list.getScrollY(), "wrapping to Resume returns to the top");
             });
         }
     }
@@ -130,7 +167,7 @@ class GpuMenuCoverageTest {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
             moving.board.panel = moving.display;
             assertReachable("movement", moving.board.source, Map.of(
-                  "moveWalk", "dock-mode-walk", "moveJump", "dock-mode-jump", "moveTurn", "dock.turnLeft",
+                  "moveWalk", "dock-mode-walk", "moveJump", "dock-mode-jump", "moveTurn", ON_THE_BOARD,
                   "moveBackUp", "dock-mode-back", "moveGoProne", "dock-context", "moveNext", "forces-rail-next",
                   "clear", "dock-more", "moveLoad", FOR_A_CARRIER, "moveUnload", FOR_A_CARRIER));
         }
@@ -158,7 +195,7 @@ class GpuMenuCoverageTest {
             });
             // More's Turn left stands for MegaMek's click-to-face Turn, the dock's secondary button for its Clear.
             assertReachable("deployment", deployment.board.source, Map.of("clear", CANCEL_KEY,
-                  "deployTurn", "dock.turnLeft", "deployClear", "dock-secondary"));
+                  "deployTurn", ON_THE_BOARD, "deployClear", "dock-secondary"));
         }
         // A report phase's only command besides Done is Clear, which Esc stands for.
         Map<String, String> reports = Map.of("clear", CANCEL_KEY);
@@ -191,8 +228,11 @@ class GpuMenuCoverageTest {
           throws Exception {
         GpuBoardSource.Frame frame = localTurn(settled(source));
         GpuHudTestStage.run(harness -> {
-            GpuHud hud = new GpuHud(source, harness.theme.skin, new TestBatch(harness.host), new BoardCamera(),
-                  new GpuBoardTuning(harness.theme.skin), new GpuPlaybackHistory(new UnitPlayback()));
+            BoardCamera camera = new BoardCamera();
+            GpuBoardTuning tuning = new GpuBoardTuning(harness.theme.skin, source, camera, "1.1", "test",
+                  new GpuFrameRate());
+            GpuHud hud = new GpuHud(source, harness.theme.skin, new TestBatch(harness.host), camera, tuning,
+                  new GpuPlaybackHistory(new UnitPlayback()));
             try {
                 hud.resize(harness.width(), harness.height(), 1);
                 for (int pass = 0; pass < 2; pass++) {
@@ -210,7 +250,8 @@ class GpuMenuCoverageTest {
                     String id = command.id();
                     String standIn = standIns.get(id);
                     boolean reachable = standIn != null ? CANCEL_KEY.equals(standIn) || WITH_A_CLUB.equals(standIn)
-                          || FOR_A_CARRIER.equals(standIn) || shown(hud, standIn) || inMore.contains(standIn)
+                          || FOR_A_CARRIER.equals(standIn) || ON_THE_BOARD.equals(standIn)
+                          || shown(hud, standIn) || inMore.contains(standIn)
                           : id.equals(info.doneId()) ? shown(hud, "dock-main")
                           : id.equals(info.skipId()) ? shown(hud, "dock-secondary") || shown(hud, "dock-main")
                           : shown(hud, "dock-command-" + id) || shown(hud, "dock-option-" + id)
@@ -289,7 +330,7 @@ class GpuMenuCoverageTest {
      */
     private static final Set<String> LEFT_OUT = Set.of(ClientGUI.FILE_GAME_LOAD, ClientGUI.FILE_GAME_QUICK_LOAD,
           ClientGUI.GAME_REQUEST_GAME_MASTER, ClientGUI.GAME_GIVE_UP_GAME_MASTER, ClientGUI.FILE_REFRESH_CACHE,
-          ClientGUI.FILE_REBUILD_CACHE,
+          ClientGUI.FILE_REBUILD_CACHE, ClientGUI.VIEW_NOVA_NETWORKS, ClientGUI.FIRE_SAVE_WEAPON_ORDER,
           ClientGUI.VIEW_MINI_MAP,
           ClientGUI.VIEW_PLANETARY_CONDITIONS_OVERLAY,
           ClientGUI.VIEW_RESET_WINDOW_POSITIONS, ClientGUI.VIEW_ZOOM_IN,
@@ -324,7 +365,7 @@ class GpuMenuCoverageTest {
     /** The menu's buttons and switches that show, top to bottom, without the Back button. */
     private static List<Actor> controls(Table root) {
         List<Actor> controls = new ArrayList<>();
-        collect(root.findActor("game-menu"), controls);
+        collect(root.findActor(root.findActor(GpuGameMenu.BACK) == null ? "game-menu" : "menu-detail"), controls);
         return controls;
     }
 

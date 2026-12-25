@@ -4,21 +4,18 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Disableable;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
@@ -26,12 +23,13 @@ import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The game menu that Esc opens, in the lobby and on the battle board alike: a pause menu of full-width buttons in
- * groups, Resume first. A {@link Kind#PAGE} entry opens its page in the menu's place, below a Back row with the page's
- * name; Back, Backspace or the host's Esc ({@link #back()}) return one page, so a long menu never grows past one screen.
+ * groups, Resume first. A {@link Kind#PAGE} entry opens in the lobby menu's place or the battle menu's detail panel.
+ * Back, Backspace or the host's Esc ({@link #back()}) return one page.
  * A {@link Kind#TOGGLE} entry is a switch, as it applies at once. The host fills its dialog's body with
  * {@link #actor()} and calls {@link #show} whenever its entries may have changed; the column is rebuilt only when what
  * it shows differs, and each entry runs the action of the newest entries.
@@ -43,8 +41,8 @@ final class GpuGameMenu {
     /** The name of a page's Back button. */
     static final String BACK = "game-menu-back";
 
-    /** How an entry shows: the main button, a button, a switch, or a button that opens a page. */
-    enum Kind { PRIMARY, BUTTON, TOGGLE, PAGE }
+    /** How an entry shows in its column. */
+    enum Kind { PRIMARY, BUTTON, TOGGLE, PAGE, HEADING }
 
     /**
      * One entry of a page.
@@ -85,6 +83,10 @@ final class GpuGameMenu {
             return new Entry(id, Kind.PAGE, label, tip, true, false, true, () -> { }, groups);
         }
 
+        static Entry heading(String key) {
+            return new Entry(key, Kind.HEADING, Messages.getString(key), "", false, false, true, () -> { }, List.of());
+        }
+
         /** What the column shows of the entry, which is all that decides whether it is rebuilt. */
         private Face face() {
             return new Face(id, kind, label, tip, enabled, checked);
@@ -95,38 +97,49 @@ final class GpuGameMenu {
 
     private final UiKit kit;
     private final Runnable close;
-    /** The column keeps the height of its tallest page, so the menu's frame stays put as the player changes pages. */
+    /** The battle menu keeps its first column and replaces just this page. The lobby has no second column. */
+    private final Table detail;
+    private List<List<Face>> navigation;
+    /** In the lobby the column keeps the height of its tallest page. */
     private final Table column = new Table() {
         @Override
         public float getPrefHeight() {
-            // A scrolling host holds the height itself (tallest()), so a short page doesn't scroll
-            return getParent() instanceof ScrollPane ? super.getPrefHeight()
-                  : Math.max(super.getPrefHeight(), tallest);
+            return Math.max(super.getPrefHeight(), tallest);
         }
     };
     /** The height of the tallest page of the menu as it opened. */
     private float tallest;
     /** The ids of the page entries from the root to the shown page; empty on the root page. */
     private final Deque<String> path = new ArrayDeque<>();
-    /** The newest entry of each shown id, so an entry runs what the host showed last. */
-    private final Map<String, Entry> entries = new HashMap<>();
     private List<List<Entry>> root = List.of();
-    /** What the column shows: the page's path and the faces of its groups; null before the first build. */
-    private List<Object> shown;
+    private List<String> shownPath;
+    private List<List<Face>> shown;
     /** The page entry Back just left, which takes the focus on its page; null otherwise. */
     private String returnTo;
 
     /** A menu of {@code kit}'s controls; {@code close} closes the host's dialog. */
     GpuGameMenu(UiKit kit, Runnable close) {
+        this(kit, close, null);
+    }
+
+    GpuGameMenu(UiKit kit, Runnable close, Table detail) {
         this.kit = kit;
         this.close = close;
+        this.detail = detail;
         column.top();
         column.setName("game-menu");
-        column.addListener(new InputListener() {
+        listen(column);
+        if (detail != null) {
+            listen(detail);
+        }
+    }
+
+    private void listen(Table target) {
+        target.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
                 // A switch flips itself on Space and Enter
-                return !event.isHandled() && key(keycode);
+                return !event.isHandled() && key(target, keycode);
             }
         });
     }
@@ -139,9 +152,11 @@ final class GpuGameMenu {
     /** Shows the root page of {@code groups}, as the menu opens. */
     void open(List<List<Entry>> groups) {
         path.clear();
-        shown = null;
+        shownPath = null;
         tallest = 0;
-        tallest = tallest(groups, null);
+        if (detail == null) {
+            tallest = tallest(groups, null);
+        }
         show(groups);
     }
 
@@ -153,21 +168,21 @@ final class GpuGameMenu {
     void show(List<List<Entry>> groups) {
         root = groups;
         List<List<Entry>> page = page();
-        List<Object> faces = new ArrayList<>(path);
-        entries.clear();
-        for (List<Entry> group : page) {
-            List<Face> groupFaces = new ArrayList<>(group.size());
-            for (Entry entry : group) {
-                groupFaces.add(entry.face());
-                entries.put(entry.id(), entry);
-            }
-            faces.add(groupFaces);
+        List<String> nextPath = List.copyOf(path);
+        boolean moved = !nextPath.equals(shownPath);
+        List<List<Face>> next = faces(page);
+        List<List<Face>> main = detail == null || !inPage() ? next : faces(root);
+        boolean changed = !main.equals(navigation);
+        if (moved || changed || !next.equals(shown)) {
+            navigation = main;
+            shownPath = nextPath;
+            shown = next;
+            build(page, moved, changed);
         }
-        if (!faces.equals(shown)) {
-            boolean moved = shown == null || !path.equals(pathOf(shown));
-            shown = faces;
-            build(page, moved);
-        }
+    }
+
+    private static List<List<Face>> faces(List<List<Entry>> page) {
+        return page.stream().map(group -> group.stream().map(Entry::face).toList()).toList();
     }
 
     /** Goes back a page; false on the root page, where the host's Esc closes the menu instead. */
@@ -178,11 +193,6 @@ final class GpuGameMenu {
         returnTo = path.removeLast();
         show(root);
         return true;
-    }
-
-    /** The height of the menu's tallest page, as it opened: what a scrolling host keeps its viewport at. */
-    float tallest() {
-        return tallest;
     }
 
     /** Whether a page other than the root shows. */
@@ -219,35 +229,41 @@ final class GpuGameMenu {
         return null;
     }
 
-    private static List<String> pathOf(List<Object> faces) {
-        List<String> ids = new ArrayList<>();
-        for (Object face : faces) {
-            if (face instanceof String id) {
-                ids.add(id);
-            }
-        }
-        return ids;
-    }
-
-    private void build(List<List<Entry>> page, boolean moved) {
+    private void build(List<List<Entry>> page, boolean moved, boolean navigationChanged) {
         Stage stage = column.getStage();
         Actor focused = stage == null ? null : stage.getKeyboardFocus();
-        String focusedName = focused != null && focused.isDescendantOf(column) ? focused.getName() : null;
-        column.clearChildren();
+        Table active = detail != null && inPage() ? detail : column;
+        String focusedName = focused != null && focused.isDescendantOf(active) ? focused.getName() : null;
+        if (detail != null) {
+            if (navigationChanged) {
+                column.clearChildren();
+                fill(column, root, null);
+            }
+            for (Actor child : column.getChildren()) {
+                if (child instanceof UiButton button) {
+                    button.pressed(button.getName().equals(path.peekFirst()));
+                }
+            }
+            detail.clearChildren();
+        } else {
+            column.clearChildren();
+        }
         String title = null;
         if (!path.isEmpty()) {
             Entry opened = find(parentPage(), path.getLast());
             title = opened == null ? "" : opened.label();
         }
-        fill(column, page, title);
-        column.invalidateHierarchy();
+        if (detail == null || inPage()) {
+            fill(active, page, title);
+        }
+        active.invalidateHierarchy();
         if (moved) {
-            scrollTo(returnTo != null ? named(returnTo) : null);
+            scrollTo(active, returnTo != null ? named(active, returnTo) : null);
         }
         if (stage != null) {
             // A new page focuses its first control; back on the parent, the entry that opened the page
-            Actor target = moved ? (returnTo != null ? named(returnTo) : firstControl()) : named(focusedName);
-            stage.setKeyboardFocus(target != null ? target : column);
+            Actor target = named(active, moved ? returnTo : focusedName);
+            stage.setKeyboardFocus(target != null ? target : active);
         }
         returnTo = null;
     }
@@ -256,7 +272,7 @@ final class GpuGameMenu {
      * A page change in a scrolling host: a new page shows from its top, with its Back button; back on the parent, the
      * entry that opened the page is scrolled into view.
      */
-    private void scrollTo(Actor target) {
+    private static void scrollTo(Table column, Actor target) {
         for (Actor parent = column.getParent(); parent != null; parent = parent.getParent()) {
             if (parent instanceof ScrollPane scroll) {
                 scroll.layout();
@@ -264,7 +280,10 @@ final class GpuGameMenu {
                     scroll.setScrollY(0);
                 } else {
                     Vector2 position = target.localToAscendantCoordinates(scroll.getActor(), new Vector2());
-                    scroll.scrollTo(position.x, position.y, target.getWidth(), target.getHeight(), false, true);
+                    float top = column.getHeight() - position.y - target.getHeight();
+                    float viewport = scroll.getScrollHeight();
+                    float bottom = top + target.getHeight();
+                    scroll.setScrollY(Math.max(bottom - viewport, Math.min(top, scroll.getScrollY())));
                 }
                 scroll.updateVisualScroll();
                 return;
@@ -274,7 +293,7 @@ final class GpuGameMenu {
 
     /** Fills {@code table} with {@code page}'s controls in groups, under a Back header titled {@code title} if any. */
     private void fill(Table table, List<List<Entry>> page, String title) {
-        float gap = space("sm");
+        float gap = space(detail == null ? "sm" : "xxs");
         float group = space("lg");
         if (title != null) {
             Table header = new Table();
@@ -282,16 +301,28 @@ final class GpuGameMenu {
                   Messages.getString("Lobby.back"), null);
             backButton.setName(BACK);
             UiKit.onChange(backButton, this::back);
-            header.add(backButton).left();
-            header.add(kit.roleTypeLabel("title", title, "text.secondary")).expandX().right();
+            if (detail == null) {
+                header.add(backButton).left();
+                header.add(kit.roleTypeLabel("title", title, "text.secondary")).expandX().right();
+            } else {
+                header.add(kit.roleTypeLabel("headline", title, "text.primary")).expandX().left().padLeft(space("md"));
+                header.add(backButton).right();
+            }
             table.add(header).growX().row();
         }
         boolean first = title == null;
         for (List<Entry> entriesOfGroup : page) {
             boolean firstOfGroup = true;
+            float indent = 0;
             for (Entry entry : entriesOfGroup) {
                 float above = first ? 0 : firstOfGroup ? group : gap;
-                table.add(control(entry)).growX().padTop(above).row();
+                if (entry.kind() == Kind.HEADING) {
+                    table.add(kit.roleTypeLabel("overline", entry.label(), "accent.primary"))
+                          .left().padLeft(space("md")).padTop(above).padBottom(space("xs")).row();
+                    indent = space("lg");
+                } else {
+                    table.add(control(entry, table == column)).growX().minWidth(0).padLeft(indent).padTop(above).row();
+                }
                 first = false;
                 firstOfGroup = false;
             }
@@ -312,6 +343,7 @@ final class GpuGameMenu {
         }
         return height;
     }
+
     private List<List<Entry>> parentPage() {
         List<List<Entry>> page = root;
         int index = 0;
@@ -328,7 +360,7 @@ final class GpuGameMenu {
         return page;
     }
 
-    private Actor control(Entry entry) {
+    private Actor control(Entry entry, boolean main) {
         String id = entry.id();
         if (entry.kind() == Kind.TOGGLE) {
             UiChoice toggle = kit.toggleSwitch(entry.label(), entry.checked());
@@ -336,33 +368,45 @@ final class GpuGameMenu {
             toggle.left().padLeft(space("md"));
             toggle.setName(id);
             toggle.setDisabled(!entry.enabled());
-            UiKit.onChange(toggle, () -> run(id));
+            UiKit.onChange(toggle, () -> run(id, main));
             tip(toggle, entry.tip());
             return toggle;
         }
-        String style = entry.kind() == Kind.PRIMARY ? "button-primary" : "button-secondary";
+        String style = entry.kind() == Kind.PRIMARY ? "button-primary"
+              : detail == null ? "button-secondary" : "button-quiet" + UiTheme.COMPACT;
         UiButton button = kit.button(style, null, entry.label(), null);
         button.setName(id);
         button.setDisabled(!entry.enabled());
+        if (detail != null && entry.kind() != Kind.PRIMARY) {
+            button.getLabelCell().expandX().left().minWidth(0);
+            button.getLabel().setEllipsis(true);
+        }
         if (entry.kind() == Kind.PAGE) {
             button.setUserObject(Kind.PAGE);
-            // A chevron at the end says the button opens a page; the label keeps the middle of the button
+            // The lobby keeps the label centred despite the trailing chevron.
             float size = DesignTokens.shipped().size().get("icon.sm");
             float gap = space("sm");
             UiKit.Icon chevron = kit.icon("chevron-right", size, Color.WHITE);
             button.icons.add(chevron);
-            button.getLabelCell().expandX().padLeft(size + gap);
+            if (detail == null) {
+                button.getLabelCell().expandX().padLeft(size + gap);
+            } else if (main && button.getStyle() instanceof UiTheme.TokenButtonStyle token) {
+                UiTheme.TokenButtonStyle category = new UiTheme.TokenButtonStyle(token);
+                category.checkedFontColor = UiTheme.tokenColor("accent.primary");
+                category.checkedOverFontColor = category.checkedFontColor;
+                category.checkedDownFontColor = category.checkedFontColor;
+                category.checked = token.up;
+                category.checkedOver = token.up;
+                category.checkedDown = token.up;
+                button.setStyle(category);
+            }
+            if (detail != null) {
+                // The chevron's square icon already includes space to the right of its tip.
+                button.padRight(space("xxs"));
+            }
             button.add(chevron).padLeft(gap);
-            UiKit.onChange(button, () -> {
-                Entry newest = entries.get(id);
-                if (newest != null && newest.kind() == Kind.PAGE) {
-                    path.addLast(id);
-                    show(root);
-                }
-            });
-        } else {
-            UiKit.onChange(button, () -> run(id));
         }
+        UiKit.onChange(button, () -> run(id, main));
         tip(button, entry.tip());
         return button;
     }
@@ -373,9 +417,23 @@ final class GpuGameMenu {
         }
     }
 
-    private void run(String id) {
-        Entry entry = entries.get(id);
+    private void run(String id, boolean main) {
+        Entry entry = find(main && detail != null ? root : page(), id);
         if (entry == null || !entry.enabled()) {
+            return;
+        }
+        if (entry.kind() == Kind.PAGE) {
+            if (main && detail != null) {
+                boolean current = id.equals(path.peekFirst());
+                path.clear();
+                if (current) {
+                    returnTo = id;
+                    show(root);
+                    return;
+                }
+            }
+            path.addLast(id);
+            show(root);
             return;
         }
         if (!entry.keepsOpen()) {
@@ -384,7 +442,7 @@ final class GpuGameMenu {
         entry.action().run();
     }
 
-    private boolean key(int keycode) {
+    private boolean key(Table target, int keycode) {
         Stage stage = column.getStage();
         if (stage == null) {
             return false;
@@ -392,13 +450,14 @@ final class GpuGameMenu {
         Actor focused = stage.getKeyboardFocus();
         switch (keycode) {
             case Keys.UP, Keys.DOWN -> {
-                List<Actor> controls = controls();
+                List<Actor> controls = controls(target);
                 if (!controls.isEmpty()) {
                     int at = controls.indexOf(focused);
                     int step = keycode == Keys.DOWN ? 1 : -1;
                     int next = at < 0 ? (step > 0 ? 0 : controls.size() - 1)
                           : Math.floorMod(at + step, controls.size());
                     stage.setKeyboardFocus(controls.get(next));
+                    scrollTo(target, controls.get(next));
                 }
                 return true;
             }
@@ -406,8 +465,15 @@ final class GpuGameMenu {
                 // On a page, Escape goes back; on the first page it is left to the host, which closes the menu
                 return back();
             }
+            case Keys.LEFT -> {
+                return detail != null && back();
+            }
+            case Keys.RIGHT -> {
+                return detail != null && focused instanceof Button button && button.getUserObject() == Kind.PAGE
+                      && UiDialog.press(button);
+            }
             case Keys.ENTER, Keys.NUMPAD_ENTER, Keys.SPACE -> {
-                return focused instanceof Button button && focused.isDescendantOf(column) && UiDialog.press(button);
+                return focused instanceof Button button && focused.isDescendantOf(target) && UiDialog.press(button);
             }
             default -> {
                 return false;
@@ -416,7 +482,7 @@ final class GpuGameMenu {
     }
 
     /** The column's enabled controls, top to bottom. */
-    private List<Actor> controls() {
+    private static List<Actor> controls(Table column) {
         List<Actor> controls = new ArrayList<>();
         collect(column, controls);
         return controls;
@@ -437,23 +503,19 @@ final class GpuGameMenu {
     }
 
     /** The page's first control past its Back button, which Esc stands for. */
-    private Actor firstControl() {
-        List<Actor> controls = controls();
+    private static Actor named(Table column, String name) {
+        List<Actor> controls = controls(column);
+        for (Actor control : controls) {
+            if (Objects.equals(control.getName(), name)) {
+                return control;
+            }
+        }
         for (Actor control : controls) {
             if (!BACK.equals(control.getName())) {
                 return control;
             }
         }
         return controls.isEmpty() ? null : controls.getFirst();
-    }
-
-    private Actor named(String name) {
-        for (Actor control : controls()) {
-            if (Objects.equals(control.getName(), name)) {
-                return control;
-            }
-        }
-        return firstControl();
     }
 
     private static float space(String name) {

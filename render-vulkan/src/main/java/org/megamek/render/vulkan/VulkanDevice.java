@@ -40,9 +40,9 @@ public final class VulkanDevice implements AutoCloseable {
     private VkDevice device;
     private VkQueue queue;
     private int family;
-    private long alignment;
+    private long alignment, uniformAlignment;
     private String name;
-    private int apiVersion, driverVersion;
+    private int vendorId, apiVersion, driverVersion;
     private boolean portability;
     private boolean indirectFirstInstance, independentBlend, bc4;
     private int indirectLimit, maxImageArrayLayers;
@@ -100,7 +100,9 @@ public final class VulkanDevice implements AutoCloseable {
     public VkQueue queue() { return queue; }
     public int family() { return family; }
     public long storageAlignment() { return alignment; }
+    public int uniformAlignment() { return (int) uniformAlignment; }
     public String name() { return name; }
+    public int vendorId() { return vendorId; }
     /** Vendor-specific packed version, as reported by the driver. */
     public long driverVersion() { return Integer.toUnsignedLong(driverVersion); }
     public boolean portability() { return portability; }
@@ -209,6 +211,11 @@ public final class VulkanDevice implements AutoCloseable {
         };
     }
 
+    /** Vulkan reports its limits as unsigned: a driver without one gives 0xFFFFFFFF, which Java reads as -1. */
+    static boolean supportsStorageBuffers(int limit) {
+        return Integer.compareUnsigned(limit, VulkanInstancePass.STORAGE_COUNT) >= 0;
+    }
+
     private void select(String preference, IntPredicate preferredVendor) {
         try (var stack = MemoryStack.stackPush()) {
             var count = stack.ints(0);
@@ -226,8 +233,8 @@ public final class VulkanDevice implements AutoCloseable {
                 var limits = properties.limits();
                 if (!properties.deviceNameString().toLowerCase(Locale.ROOT).contains(preference)
                       || properties.apiVersion() < VK_API_VERSION_1_1
-                      || limits.maxPerStageDescriptorStorageBuffers() < VulkanInstancePass.STORAGE_COUNT
-                      || limits.maxDescriptorSetStorageBuffers() < VulkanInstancePass.STORAGE_COUNT) { continue; }
+                      || !supportsStorageBuffers(limits.maxPerStageDescriptorStorageBuffers())
+                      || !supportsStorageBuffers(limits.maxDescriptorSetStorageBuffers())) { continue; }
                 int index = queueIndex(candidate);
                 if (index < 0) { continue; }
                 var supported = extensions(candidate);
@@ -238,10 +245,12 @@ public final class VulkanDevice implements AutoCloseable {
                 presentFences = surfaceMaintenance && supported.contains(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
                 physical = candidate;
                 name = properties.deviceNameString();
+                vendorId = properties.vendorID();
                 apiVersion = properties.apiVersion();
                 driverVersion = properties.driverVersion();
                 family = index;
                 alignment = limits.minStorageBufferOffsetAlignment();
+                uniformAlignment = limits.minUniformBufferOffsetAlignment();
                 maxAnisotropy = limits.maxSamplerAnisotropy();
                 maxImageArrayLayers = limits.maxImageArrayLayers();
                 indirectLimit = (int) Math.min(Integer.MAX_VALUE, Integer.toUnsignedLong(limits.maxDrawIndirectCount()));
@@ -350,7 +359,7 @@ public final class VulkanDevice implements AutoCloseable {
     }
 
     /** The caller owns the pipeline. The shader module lives only for the duration of creation. */
-    static long computePipeline(VkDevice device, long cache, long layout, ByteBuffer code) {
+    public static long computePipeline(VkDevice device, long cache, long layout, ByteBuffer code) {
         long module = shaderModule(device, code);
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
@@ -449,6 +458,10 @@ public final class VulkanDevice implements AutoCloseable {
             throw new MemoryFull(operation, status);
         }
         if (status == VK_ERROR_SURFACE_LOST_KHR) { throw new SurfaceLost(operation); }
+        if (status == VK_ERROR_INCOMPATIBLE_DRIVER) {
+            throw new IllegalStateException("No compatible Vulkan driver was found (" + operation
+                  + " returned VK_ERROR_INCOMPATIBLE_DRIVER, VkResult " + status + ")");
+        }
         if (status != VK_SUCCESS) { throw new IllegalStateException(operation + " returned VkResult " + status); }
     }
 

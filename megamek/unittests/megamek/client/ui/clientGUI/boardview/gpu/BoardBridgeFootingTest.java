@@ -18,9 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import megamek.common.Configuration;
@@ -33,6 +30,9 @@ import megamek.common.board.RailRoute;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardBridgeFootingTest {
     @Test
@@ -286,10 +286,10 @@ class BoardBridgeFootingTest {
         var source = originalData.toPath().resolve("models/board");
         var target = Files.createDirectories(directory.resolve("models/board"));
         // The concrete material (its Godot 4 Standard resource and maps) with the catalogue of loose materials.
-        var concrete = Files.createDirectories(target.resolve("textures/terrain/surfaces"));
+        var concrete = Files.createDirectories(target.resolve("textures/structures/common"));
         Files.copy(source.resolve("textures/materials.json"), target.resolve("textures/materials.json"));
-        try (var files = Files.list(source.resolve("textures/terrain/surfaces"))) {
-            for (Path file : files.filter(path -> path.getFileName().toString().matches("concrete-bank(\\.tres|_.*\\.png)")).toList()) {
+        try (var files = Files.list(source.resolve("textures/structures/common"))) {
+            for (Path file : files.filter(path -> path.getFileName().toString().matches("bridge-concrete(\\.tres|_.*\\.png)")).toList()) {
                 Files.copy(file, concrete.resolve(file.getFileName()));
             }
         }
@@ -389,9 +389,11 @@ class BoardBridgeFootingTest {
                             }
                         }
                     }
-                    // Both banks fall away below their landings: each abutment adds four sides, eight facets.
-                    int budget = (lod == TerrainLod.FULL || lod == TerrainLod.MEDIUM ? 440 : 248) + 2 * 8;
-                    assertTrue(footing.shape().facets().size() <= budget, "Close LODs bevel the caps; distant LODs keep the silhouette");
+                    // Both banks fall away below their landings: each abutment adds four sides, eight facets, and the
+                    // breast wall under the deck's end another four and a block beside either kerb.
+                    int budget = (lod == TerrainLod.FULL || lod == TerrainLod.MEDIUM ? 440 : 248) + 2 * (8 + 8 + 2 * 12);
+                    assertTrue(footing.shape().facets().size() <= budget, "Close LODs bevel the caps; distant LODs keep the silhouette: "
+                          + lod + " " + footing.shape().facets().size());
                 }
             }
         }
@@ -546,7 +548,7 @@ class BoardBridgeFootingTest {
             var mine = vertices(halves.get(near), edge);
             var theirs = vertices(halves.get(far), edge);
             assertFalse(mine.isEmpty());
-            var bounds = new com.badlogic.gdx.math.collision.BoundingBox().inf();
+            var bounds = new org.megamek.render.math.BoundingBox().inf();
             for (var p : mine) {
                 bounds.ext(p);
                 // The neighbour's half is this half's mirror image across the shared edge.
@@ -560,13 +562,13 @@ class BoardBridgeFootingTest {
             var inside = new Vector3(edge).mulAdd(toward, -.5f * BoardGeometry.hexScale());
             inside.z = bounds.getCenterZ();
             for (int angle = 0; angle < 360; angle += 30) {
-                var look = new Vector3(com.badlogic.gdx.math.MathUtils.cosDeg(angle), com.badlogic.gdx.math.MathUtils.sinDeg(angle), 0);
+                var look = new Vector3(org.megamek.render.math.MathUtils.cosDeg(angle), org.megamek.render.math.MathUtils.sinDeg(angle), 0);
                 var ray = new Ray(new Vector3(inside).mulAdd(look, -200), look);
                 BoardBridge.Facet first = null;
                 float nearest = Float.POSITIVE_INFINITY;
                 var hit = new Vector3();
                 for (var facet : halves.get(near)) {
-                    if (com.badlogic.gdx.math.Intersector.intersectRayTriangle(ray, facet.a(), facet.b(), facet.c(), hit)
+                    if (org.megamek.render.math.Intersector.intersectRayTriangle(ray, facet.a(), facet.b(), facet.c(), hit)
                           && hit.dst2(ray.origin) < nearest) {
                         nearest = hit.dst2(ray.origin);
                         first = facet;
@@ -638,7 +640,7 @@ class BoardBridgeFootingTest {
                 for (int i = 0; i < 3; i++) {
                     Coords near = BridgeScenes.START.translated(3, i), far = near.translated(3);
                     var edge = BoardGeometry.center(near, 0).lerp(BoardGeometry.center(far, 0), .5f);
-                    var bounds = new com.badlogic.gdx.math.collision.BoundingBox().inf();
+                    var bounds = new org.megamek.render.math.BoundingBox().inf();
                     vertices(maglevPiers(scene, near), edge).forEach(bounds::ext);
                     vertices(maglevPiers(scene, far), edge).forEach(bounds::ext);
                     assertEquals(2 * levelHeight + .75f, bounds.max.z, .01f, levelHeight + ": the cap holds the beam's underside");
@@ -890,7 +892,7 @@ class BoardBridgeFootingTest {
     }
 
     /**
-     * A collapse keeps its span's landings and piers standing (GpuTerrain#standing, read from the scene before it); the
+     * A collapse keeps its span's landings and piers standing; the
      * ruin built from the scene after it must be the same triangles, its road and lanes kept, or they change as the
      * ruin replaces them: Fire and Ice 2's paved 1308.
      */

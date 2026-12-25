@@ -18,14 +18,15 @@ import megamek.client.lobby.PlayerSettingsForm.GroundObject;
 import megamek.client.lobby.PlayerSettingsForm.Position;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiFormField;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiTextField;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiFormField;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiTextField;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Scaling;
@@ -104,7 +105,7 @@ final class LobbyPlayerSettingsView {
         Table header = new Table();
         header.left();
         if (camo != null) {
-            camoTexture = GpuStartScreen.texture(camo, true);
+            camoTexture = UiPixels.rgba(camo, Texture.Filter.MIPMAP);
             header.add(new Image(new TextureRegionDrawable(camoTexture), Scaling.FIT)).size(size("icon.lg") * 1.5f)
                   .padRight(space("md"));
         }

@@ -11,15 +11,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Interpolation;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.common.board.Coords;
 import megamek.common.game.Game;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /** The battle's walk-on edges and arrival notices, timed against the movement actually playing on this board. */
 final class GpuBattleCues {
@@ -60,7 +58,7 @@ final class GpuBattleCues {
             driveInStarts.clear();
             return;
         }
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         driveInStarts.values().removeIf(start -> now - start > DRIVE_IN_MILLIS);
         if (placed != Entity.NONE && placed != walkOnShown) {
             driveInStarts.put(placed, now);
@@ -76,8 +74,8 @@ final class GpuBattleCues {
     UnitPlacement walkOn(BoardScene scene, BoardScene.Unit unit, UnitPlacement travel) {
         Long start = driveInStarts.get(unit.id());
         if (start == null || travel.motion() != null && travel.motion().isMoving()) { return travel; }
-        float progress = MathUtils.clamp((TimeUtils.millis() - start) / (float) DRIVE_IN_MILLIS, 0, 1);
-        float remaining = 1 - Interpolation.pow2Out.apply(progress);
+        float progress = Math.clamp((System.currentTimeMillis() - start) / (float) DRIVE_IN_MILLIS, 0, 1);
+        float remaining = (1 - progress) * (1 - progress);
         if (remaining <= 0) { return travel; }
         var at = unit.location();
         var beyond = GpuBoardSource.offBoardBehind(at.coords(), Math.round(at.facing()), coords -> scene.tile(coords) != null);
@@ -108,7 +106,7 @@ final class GpuBattleCues {
             moveReplayed.clear();
         }
         if (changed || !status.phase().isMovement() && !status.phase().isDeployment()) { notices.clear(); }
-        long now = TimeUtils.millis();
+        long now = System.currentTimeMillis();
         notices.removeIf(notice -> now - notice.start() > GpuArrivalCues.ARRIVAL_NOTICE_MILLIS
               || !visible(GpuHudState.unit(status, notice.id())));
         if (status.phase().isDeployment()) { deployments(status, now); }

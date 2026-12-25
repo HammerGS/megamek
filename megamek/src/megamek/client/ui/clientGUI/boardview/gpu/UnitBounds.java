@@ -6,12 +6,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.MeshPart;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 
 /** Shared posed bounds from the imported part bounds, without walking every vertex each frame. */
 final class UnitBounds {
@@ -36,65 +33,107 @@ final class UnitBounds {
             if (point.y >= box.max.y) { box.max.y = point.y; }
             if (point.z >= box.max.z) { box.max.z = point.z; }
         }
-        box.update();
         return box;
     }
 
-    static BoundingBox local(ModelInstance instance) {
-        return local(instance, new BoundingBox(), new Vector3());
-    }
-
-    private static BoundingBox local(ModelInstance instance, BoundingBox result, Vector3 corner) {
-        result.inf();
-        for (var node : instance.nodes) { extend(result, node, corner); }
-        if (!result.isValid()) {
-            result.set(Vector3.Zero, Vector3.Zero);
-        }
-        return result;
-    }
-
-    static BoundingBox world(ModelInstance instance) {
-        return local(instance).mul(instance.transform);
-    }
-
-    /** Render-thread snapshot. Begin after all poses/part visibility settle; returned boxes are borrowed until next begin. */
+    /** Borrow each final pose's box until the next rebuild. Camera-facing symbols can move between rebuilds. */
     static final class Frame {
-        private final Map<ModelInstance, BoundingBox> bounds = new IdentityHashMap<>();
+        private final Map<UnitPose, BoundingBox> bounds = new IdentityHashMap<>();
         private final List<BoundingBox> pool = new ArrayList<>();
         private final Vector3 corner = new Vector3();
 
         void begin() { bounds.clear(); }
 
-        BoundingBox get(ModelInstance instance) {
+        void moved(UnitPose instance) {
+            var box = bounds.get(instance);
+            if (box != null) { instance.local(box, corner).mul(instance.transform); }
+        }
+
+        BoundingBox get(UnitPose instance) {
             BoundingBox result = bounds.get(instance);
             if (result == null) {
                 int index = bounds.size();
                 if (index == pool.size()) { pool.add(new BoundingBox()); }
-                result = local(instance, pool.get(index), corner).mul(instance.transform);
+                result = instance.local(pool.get(index), corner).mul(instance.transform);
                 bounds.put(instance, result);
             }
             return result;
         }
     }
 
-    static BoundingBox subtree(Node node) {
-        var bounds = new BoundingBox().inf();
-        extend(bounds, node, new Vector3());
-        return bounds;
+    /**
+     * A tipped Mek can rest on a toe, elbow or the edge of its hull. The lowest corner of a rotated part's
+     * bounding box can be well below any of those. Project only parts whose boxes could touch the ground.
+     * Each rigid part keeps its last projection along the vertical axis. Translation, facing and camera
+     * changes do not require another vertex scan.
+     */
+    static final class Floor {
+        private final List<UnitPose.Joint> joints;
+        private final float[] projections;
+
+        Floor(UnitPose.Joint root) {
+            this(root.subtree());
+        }
+
+        Floor(List<UnitPose.Joint> joints) {
+            this.joints = joints;
+            int count = 0;
+            for (var joint : joints) { count += joint.parts.size(); }
+            projections = new float[4 * count];
+        }
+
+        float height() {
+            float lowest = Float.POSITIVE_INFINITY;
+            int at = projections.length;
+            for (int i = joints.size() - 1; i >= 0; i--) {
+                var joint = joints.get(i);
+                var m = joint.globalTransform.val;
+                float x = m[Matrix4.M20], y = m[Matrix4.M21], z = m[Matrix4.M22], offset = m[Matrix4.M23];
+                for (int j = joint.parts.size() - 1; j >= 0; j--) {
+                    at -= 4;
+                    var part = joint.parts.get(j);
+                    if (!part.enabled()) { continue; }
+                    if (x != projections[at] || y != projections[at + 1] || z != projections[at + 2]) {
+                        var range = part.range;
+                        float center = x * range.center.x + y * range.center.y + z * range.center.z;
+                        float bottom = center - verticalExtent(m, range);
+                        if (offset + bottom >= lowest) { continue; }
+                        projections[at] = x;
+                        projections[at + 1] = y;
+                        projections[at + 2] = z;
+                        // A planted sole is level to within joint roundoff. When the horizontal
+                        // contribution is negligible the box misses the mesh by at most twice that.
+                        float tilt = Math.abs(x) * range.halfExtents.x + Math.abs(y) * range.halfExtents.y;
+                        projections[at + 3] = tilt < .00001f ? bottom : project(range, x, y, z);
+                    }
+                    lowest = Math.min(lowest, offset + projections[at + 3]);
+                }
+            }
+            return lowest;
+        }
+
+        static float project(UnitGeometry.Range range, float x, float y, float z) {
+            var mesh = range.geometry;
+            float[] vertices = mesh.vertices();
+            short[] indices = range.contactIndices();
+            int count = indices.length == 0 ? range.count : indices.length;
+            float bottom = Float.POSITIVE_INFINITY;
+            for (int i = 0; i < count; i++) {
+                int index = indices.length == 0 ? range.first + i : Short.toUnsignedInt(indices[i]);
+                int p = index * mesh.stride() + mesh.position();
+                float height = x * vertices[p] + y * vertices[p + 1] + z * vertices[p + 2];
+                if (height < bottom) { bottom = height; }
+            }
+            return bottom;
+        }
     }
 
-    private static void extend(BoundingBox result, Node node, Vector3 corner) {
-        for (var part : node.parts) {
-            if (part.enabled && part.meshPart.size > 0) { extendPart(result, corner, node.globalTransform, part.meshPart); }
-        }
-        for (var child : node.getChildren()) { extend(result, child, corner); }
+    private static float verticalExtent(float[] matrix, UnitGeometry.Range mesh) {
+        return Math.abs(matrix[Matrix4.M20]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M21]) * mesh.halfExtents.y
+              + Math.abs(matrix[Matrix4.M22]) * mesh.halfExtents.z;
     }
 
-    static void extendPart(BoundingBox result, Vector3 corner, Matrix4 frame, MeshPart mesh) {
-        // Model import supplies these bounds. Procedural/sprite fallback parts initialize them once on demand.
-        if (mesh.radius < 0) {
-            mesh.update();
-        }
+    static void extendPart(BoundingBox result, Vector3 corner, Matrix4 frame, UnitGeometry.Range mesh) {
         // An affine box transform is its transformed center plus the absolute basis times its half extents.
         // This produces the same eight-corner bounds with one point transform per rigid part.
         corner.set(mesh.center).mul(frame);
@@ -103,8 +142,7 @@ final class UnitBounds {
               + Math.abs(matrix[Matrix4.M02]) * mesh.halfExtents.z;
         float y = Math.abs(matrix[Matrix4.M10]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M11]) * mesh.halfExtents.y
               + Math.abs(matrix[Matrix4.M12]) * mesh.halfExtents.z;
-        float z = Math.abs(matrix[Matrix4.M20]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M21]) * mesh.halfExtents.y
-              + Math.abs(matrix[Matrix4.M22]) * mesh.halfExtents.z;
+        float z = verticalExtent(matrix, mesh);
         result.ext(corner.x - x, corner.y - y, corner.z - z);
         result.ext(corner.x + x, corner.y + y, corner.z + z);
     }

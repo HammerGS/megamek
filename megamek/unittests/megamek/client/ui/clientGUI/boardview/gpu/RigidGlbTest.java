@@ -19,12 +19,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.megamek.render.math.Color;
 
 /** The file/CPU boundary, independently encoded with interleaved attributes and normalized byte colors. */
 class RigidGlbTest {
@@ -40,12 +39,12 @@ class RigidGlbTest {
         var path = directory.resolve("print.png").toAbsolutePath().normalize().toString();
         assertEquals(1, data.images.size());
         assertEquals(new RigidGlb.Image(path, null, path, 9987, 9729, 33071, 33071), data.images.get(path));
-        var textures = data.materials.first().textures;
-        assertEquals(2, textures.size);
-        assertEquals(ModelTexture.USAGE_DIFFUSE, textures.first().usage);
-        assertEquals(ModelTexture.USAGE_EMISSIVE, textures.peek().usage);
-        assertEquals(path, textures.first().fileName);
-        assertEquals(path, textures.peek().fileName);
+        var textures = data.materials.getFirst().textures;
+        assertEquals(2, textures.size());
+        assertEquals(ModelTexture.USAGE_DIFFUSE, textures.getFirst().usage);
+        assertEquals(ModelTexture.USAGE_EMISSIVE, textures.getLast().usage);
+        assertEquals(path, textures.getFirst().fileName);
+        assertEquals(path, textures.getLast().fileName);
     }
 
     @Test
@@ -57,7 +56,7 @@ class RigidGlbTest {
         for (var level : RigidGlb.loadLods(file(document, false))) {
             var data = (RigidGlb.Data) level;
             assertEquals(RigidGlb.Emission.OFF, data.emissions.get("paint"));
-            assertEquals(.4f, data.materials.first().emissive.r, 1e-6);
+            assertEquals(.4f, data.materials.getFirst().emissive.r, 1e-6);
             var sliced = new RigidGlb.Data(); sliced.inheritMaterials(data);
             assertEquals(data.emissions, sliced.emissions);
         }
@@ -79,7 +78,7 @@ class RigidGlbTest {
         material.putObject("extras").put("mmEmission", "night");
         for (var level : RigidGlb.loadLods(file(document, false))) {
             var data = (RigidGlb.Data) level;
-            assertNull(data.materials.first().emissive, "A colour attribute would select another program");
+            assertNull(data.materials.getFirst().emissive, "A colour attribute would select another program");
             assertArrayEquals(new float[] { .4f, .2f, .1f }, data.surfaces.get("paint").glow(), 1e-6f);
         }
     }
@@ -170,24 +169,24 @@ class RigidGlbTest {
         Path path = directory.resolve("squad-0.glb");
         Files.write(path, bytes.array());
         var levels = RigidGlb.loadLods(path.toFile());
-        assertEquals(0, levels.getFirst().meshes.size);
-        assertEquals("root", levels.getFirst().nodes.first().id);
+        assertEquals(0, levels.getFirst().meshes.size());
+        assertEquals("root", levels.getFirst().nodes.getFirst().id);
         assertSame(levels.get(0), levels.get(1));
         assertSame(levels.get(0), levels.get(2));
     }
 
     @Test
-    void preservesRigidHierarchyAndLinearColorsWhileConvertingAxesWithoutOpenGl() throws Exception {
+    void preservesRigidHierarchyAndLinearColorsWhileConvertingAxesWithoutGraphicsDevice() throws Exception {
         var document = document();
         ((ObjectNode) document.get("materials").get(0).get("pbrMetallicRoughness"))
               .putArray("baseColorFactor").add(.02).add(.18).add(.5).add(.4);
         var data = RigidGlb.load(file(document, false));
-        var factor = data.materials.first().diffuse;
+        var factor = data.materials.getFirst().diffuse;
         assertEquals(.02f, factor.r, 1e-7);
         assertEquals(.18f, factor.g, 1e-7);
         assertEquals(.5f, factor.b, 1e-7);
         assertEquals(.4f, factor.a, 1e-7);
-        var node = data.nodes.first().children[0];
+        var node = data.nodes.getFirst().children[0];
         assertEquals("arm", node.id);
         assertEquals("paint", node.parts[0].materialId);
         assertEquals(2, node.translation.x);
@@ -196,7 +195,7 @@ class RigidGlbTest {
         assertEquals(3, node.scale.y);
         assertEquals(2, node.scale.z);
         assertEquals(.70710677f, node.rotation.z, 1e-6);
-        float[] vertices = data.meshes.first().vertices;
+        float[] vertices = data.meshes.getFirst().vertices;
         assertEquals(1, vertices[0]);
         assertEquals(-3, vertices[1]);
         assertEquals(2, vertices[2]);
@@ -206,7 +205,7 @@ class RigidGlbTest {
         assertEquals(0, vertices[8]);
         assertEquals(.25f, vertices[10]);
         assertEquals(.75f, vertices[11]);
-        assertEquals(3, data.meshes.first().parts[0].indices.length);
+        assertEquals(3, data.meshes.getFirst().parts[0].indices.length);
     }
 
     @Test
@@ -241,7 +240,7 @@ class RigidGlbTest {
             var document = document();
             ((ObjectNode) document.get("materials").get(0)).put("doubleSided", true);
             if (!indexed) { ((ObjectNode) document.get("meshes").get(0).get("primitives").get(0)).remove("indices"); }
-            var mesh = RigidGlb.load(file(document, false)).meshes.first();
+            var mesh = RigidGlb.load(file(document, false)).meshes.getFirst();
             var indices = mesh.parts[0].indices;
             assertEquals(6, indices.length);
             for (int corner = 0; corner < 3; corner++) {
@@ -267,12 +266,28 @@ class RigidGlbTest {
         primitives.add(primitives.get(0).deepCopy());
         ((ObjectNode) primitives.get(1)).put("material", 1);
         ((ObjectNode) primitives.get(2)).put("material", 1);
-        var mesh = RigidGlb.load(file(document, false)).meshes.first();
+        var mesh = RigidGlb.load(file(document, false)).meshes.getFirst();
         assertArrayEquals(new short[] { 0, 1, 2 }, mesh.parts[0].indices);
         assertEquals(6, mesh.parts[1].indices.length);
         assertArrayEquals(mesh.parts[1].indices, mesh.parts[2].indices);
         assertEquals(6 * RigidGlb.STRIDE, mesh.vertices.length, "Shared attributes need only one reverse vertex set");
-        assertEquals(3 * RigidGlb.STRIDE, RigidGlb.load(sided(false)).meshes.first().vertices.length);
+        assertEquals(3 * RigidGlb.STRIDE, RigidGlb.load(sided(false)).meshes.getFirst().vertices.length);
+    }
+
+    @Test
+    void reverseVertexIndicesSurviveInterleavedAttributeRanges() throws Exception {
+        var document = document();
+        ((ObjectNode) document.get("materials").get(0)).put("doubleSided", true);
+        var primitives = (com.fasterxml.jackson.databind.node.ArrayNode) document.get("meshes").get(0).get("primitives");
+        primitives.add(primitives.get(0).deepCopy());
+        ((ObjectNode) primitives.get(1).get("attributes")).remove("TEXCOORD_0");
+        primitives.add(primitives.get(0).deepCopy());
+
+        var mesh = RigidGlb.load(file(document, false)).meshes.getFirst();
+        assertArrayEquals(new short[] { 0, 1, 2, 3, 4, 5 }, mesh.parts[0].indices);
+        assertArrayEquals(new short[] { 6, 7, 8, 9, 10, 11 }, mesh.parts[1].indices);
+        assertArrayEquals(mesh.parts[0].indices, mesh.parts[2].indices);
+        assertEquals(12 * RigidGlb.STRIDE, mesh.vertices.length);
     }
 
     @Test
@@ -281,8 +296,8 @@ class RigidGlbTest {
         ((ObjectNode) document.get("materials").get(0)).put("doubleSided", true)
               .put("alphaMode", "MASK").put("alphaCutoff", .37f);
         var data = (RigidGlb.Data) RigidGlb.load(file(document, false));
-        assertEquals(.37f, data.alphaTests.get(data.materials.first().id), .0001f);
-        assertEquals(6, data.meshes.first().parts[0].indices.length, "Cutout backs remain visible");
+        assertEquals(.37f, data.alphaTests.get(data.materials.getFirst().id), .0001f);
+        assertEquals(6, data.meshes.getFirst().parts[0].indices.length, "Cutout backs remain visible");
         ((ObjectNode) document.get("materials").get(0)).put("alphaMode", "BLEND");
         var file = file(document, false);
         assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(file), "Only board glass blends");
@@ -312,7 +327,7 @@ class RigidGlbTest {
         var near = RigidGlb.loadLods(source, directory, 1);
         assertEquals(1, near.size());
         var full = RigidGlb.loadLods(source, directory);
-        assertArrayEquals(full.getFirst().meshes.first().vertices, near.getFirst().meshes.first().vertices);
+        assertArrayEquals(full.getFirst().meshes.getFirst().vertices, near.getFirst().meshes.getFirst().vertices);
         ((ObjectNode) document.get("nodes").get(5)).put("name", "duplicate-lod0");
         var duplicate = new RigidGlb.Source(file(document, false), false);
         assertThrows(IllegalArgumentException.class, () -> RigidGlb.loadLods(duplicate, directory, 1));
@@ -324,10 +339,10 @@ class RigidGlbTest {
         assertSame(levels.get(0), levels.get(1), "Missing LOD1 reuses LOD0 data");
         assertNotSame(levels.get(1), levels.get(2), "An authored LOD2 remains available after a gap");
         for (var level : levels) {
-            assertEquals("root", level.nodes.first().id, "The packaging group is stripped from the rig");
-            assertEquals("arm", level.nodes.first().children[0].id);
-            assertEquals("arm-paint", level.nodes.first().children[0].parts[0].meshPartId);
-            assertEquals(1, level.meshes.first().parts.length, "Other levels must not inflate this level's budget");
+            assertEquals("root", level.nodes.getFirst().id, "The packaging group is stripped from the rig");
+            assertEquals("arm", level.nodes.getFirst().children[0].id);
+            assertEquals("arm-paint", level.nodes.getFirst().children[0].parts[0].meshPartId);
+            assertEquals(1, level.meshes.getFirst().parts.length, "Other levels must not inflate this level's budget");
             assertEquals(1, UnitModelDescriptor.triangleCount(level));
         }
     }
@@ -362,7 +377,7 @@ class RigidGlbTest {
         var error = assertThrows(IllegalArgumentException.class, () -> RigidGlb.loadLods(ungrouped));
         assertTrue(error.getMessage().contains("-lod0"), error.getMessage());
         // The single-level reader used for kits still reads it.
-        assertEquals("arm", RigidGlb.load(ungrouped).nodes.first().children[0].id);
+        assertEquals("arm", RigidGlb.load(ungrouped).nodes.getFirst().children[0].id);
     }
 
     @Test
@@ -382,7 +397,7 @@ class RigidGlbTest {
             assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(model));
             Files.write(path, encodedImage(format));
             var data = (RigidGlb.Data) RigidGlb.load(model);
-            var key = data.materials.first().textures.first().fileName;
+            var key = data.materials.getFirst().textures.getFirst().fileName;
             assertEquals(path.toString(), key);
             assertEquals(key, data.images.get(key).file());
             assertNull(data.images.get(key).encoded());
@@ -454,7 +469,7 @@ class RigidGlbTest {
             assertEquals(new RigidGlb.Relief(folder.resolve("panel_heightmap.png").toString(), -.02f, .02f, 4, 16),
                   surface.relief(), "Godot's depth is heightmap_scale / 100 in UV, flipped along the tangent");
             var roles = new java.util.HashMap<Integer, String>();
-            data.materials.first().textures.forEach(texture -> roles.put(texture.usage, texture.fileName));
+            data.materials.getFirst().textures.forEach(texture -> roles.put(texture.usage, texture.fileName));
             assertEquals(folder.resolve("panel_normal.png").toString(), roles.get(ModelTexture.USAGE_NORMAL));
             assertEquals(folder.resolve("panel_orm.png").toString(), roles.get(ModelTexture.USAGE_AMBIENT));
             assertEquals(folder.resolve("panel_emission.png").toString(), roles.get(ModelTexture.USAGE_EMISSIVE));
@@ -536,13 +551,13 @@ class RigidGlbTest {
 
             material.putArray("emissiveFactor").add(.4).add(.2).add(.1);
             var own = level(document);
-            assertEquals(.4f, own.materials.first().emissive.r, 1e-6);
+            assertEquals(.4f, own.materials.getFirst().emissive.r, 1e-6);
             assertArrayEquals(new float[3], own.surfaces.get("paint").glow(), "An own factor replaces the library's glow");
             assertFalse(emissionMapped(own, "paint"), "An own factor replaces the library's emission map");
 
             extras.put("mmEmission", "night");
             var night = level(document);
-            assertNull(night.materials.first().emissive);
+            assertNull(night.materials.getFirst().emissive);
             assertArrayEquals(new float[] { .4f, .2f, .1f }, night.surfaces.get("paint").glow(), 1e-6f);
 
             extras.put("mmEmission", "off");
@@ -591,7 +606,7 @@ class RigidGlbTest {
         return GeneratedKit.lods("kit", true, modelled, List.of("wall"), List.of(new KitOutline.Piece("", null, List.of(), List.of())),
               java.util.Map.of(), (role, piece, lod, node) -> {
                   var mesh = new GeneratedMesh();
-                  mesh.piece(modelled.get(lod), "arm", new com.badlogic.gdx.math.Matrix4(), 0);
+                  mesh.piece(modelled.get(lod), "arm", new org.megamek.render.math.Matrix4(), 0);
                   return java.util.Map.of("", mesh);
               });
     }
@@ -643,18 +658,18 @@ class RigidGlbTest {
     @Test
     void retainsLinearEmissionWithoutAddingItToOrdinaryMaterials() throws Exception {
         var document = document();
-        assertNull(RigidGlb.load(file(document, false)).materials.first().emissive,
+        assertNull(RigidGlb.load(file(document, false)).materials.getFirst().emissive,
               "A missing emissive factor is black and needs no material flag");
         var material = (ObjectNode) document.get("materials").get(0);
         material.putArray("emissiveFactor").add(.02).add(.18).add(.5);
-        var emission = RigidGlb.load(file(document, false)).materials.first().emissive;
+        var emission = RigidGlb.load(file(document, false)).materials.getFirst().emissive;
         assertNotNull(emission);
         assertEquals(.02f, emission.r, 1e-7);
         assertEquals(.18f, emission.g, 1e-7);
         assertEquals(.5f, emission.b, 1e-7);
         assertEquals(1f, emission.a);
         material.putArray("emissiveFactor").add(0).add(0).add(0);
-        assertNull(RigidGlb.load(file(document, false)).materials.first().emissive);
+        assertNull(RigidGlb.load(file(document, false)).materials.getFirst().emissive);
     }
 
     @Test
@@ -670,17 +685,17 @@ class RigidGlbTest {
         var levels = RigidGlb.loadLods(file(document, false));
         var near = (RigidGlb.Data) levels.getFirst();
         var far = (RigidGlb.Data) levels.get(2);
-        var source = near.materials.first();
+        var source = near.materials.getFirst();
         assertEquals(new Color(.1f, .25f, .5f, 1), source.emissive);
-        assertEquals(source.emissive, far.materials.first().emissive);
-        assertEquals(2, source.textures.size);
+        assertEquals(source.emissive, far.materials.getFirst().emissive);
+        assertEquals(2, source.textures.size());
         assertEquals(ModelTexture.USAGE_EMISSIVE, source.textures.get(1).usage);
-        assertEquals(source.textures.first().fileName, source.textures.get(1).fileName);
+        assertEquals(source.textures.getFirst().fileName, source.textures.get(1).fileName);
         assertEquals(1, near.images.size(), "Base color and emission share one authored image");
         String key = source.textures.get(1).fileName;
         assertSame(near.images.get(key), far.images.get(key), "The library keeps ownership across LODs");
         material.remove("emissiveFactor");
-        assertEquals(Color.BLACK, RigidGlb.loadLods(file(document, false)).getFirst().materials.first().emissive,
+        assertEquals(Color.BLACK, RigidGlb.loadLods(file(document, false)).getFirst().materials.getFirst().emissive,
               "A texture with glTF's default black factor must not emit light");
         texture.put("texCoord", 1);
         assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(file(document, false)));
@@ -701,11 +716,11 @@ class RigidGlbTest {
         Files.write(directory.resolve("skin.png"), encodedImage("png"));
         Files.write(directory.resolve("skin-normal.png"), encodedImage("png"));
         var data = RigidGlb.load(file(textured, false));
-        assertEquals(2, data.materials.first().textures.size);
-        assertEquals(com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_NORMAL,
-              data.materials.first().textures.get(1).usage);
+        assertEquals(2, data.materials.getFirst().textures.size());
+        assertEquals(ModelTexture.USAGE_NORMAL,
+              data.materials.getFirst().textures.get(1).usage);
         assertEquals(directory.resolve("skin-normal.png").toString(),
-              data.materials.first().textures.get(1).fileName);
+              data.materials.getFirst().textures.get(1).fileName);
         ((ObjectNode) material.get("normalTexture")).put("scale", .2);
         var unsupported = file(textured, false);
         assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(unsupported));
@@ -726,9 +741,9 @@ class RigidGlbTest {
         material.putObject("normalTexture").put("index", 1);
         var occlusion = material.putObject("occlusionTexture").put("index", 2);
         var data = RigidGlb.load(file(textured, false));
-        assertEquals(3, data.materials.first().textures.size);
-        var surface = data.materials.first().textures.get(2);
-        assertEquals(com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_AMBIENT, surface.usage);
+        assertEquals(3, data.materials.getFirst().textures.size());
+        var surface = data.materials.getFirst().textures.get(2);
+        assertEquals(ModelTexture.USAGE_AMBIENT, surface.usage);
         assertEquals(directory.resolve("leaf-surface.png").toString(), surface.fileName);
         occlusion.put("texCoord", 1);
         assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(file(textured, false)));
@@ -810,16 +825,13 @@ class RigidGlbTest {
         var crate = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
         assertEquals(java.util.Set.of("cargo-crate"), crate.paintMasks);
         assertEquals(java.util.Set.of("cargo-crate-stencil"), crate.labels);
-        var slotted = (RigidGlb.Data) RigidGlb.colourSlotMesh(crate);
-        assertEquals(crate.paintMasks, slotted.paintMasks, "Shared colour meshes retain the albedo paint mask");
-        assertEquals(crate.labels, slotted.labels);
-        var label = java.util.Arrays.stream(crate.meshes.first().parts).filter(part -> part.id.equals("cargo-crate-label"))
+        var label = java.util.Arrays.stream(crate.meshes.getFirst().parts).filter(part -> part.id.equals("cargo-crate-label"))
               .findFirst().orElseThrow();
         java.util.Set<Integer> places = new java.util.TreeSet<>();
         for (short index : label.indices) { places.add(Short.toUnsignedInt(index)); }
-        float[] blank = crate.meshes.first().vertices.clone();
+        float[] blank = crate.meshes.getFirst().vertices.clone();
         RigidGlb.label(crate, "47");
-        float[] written = crate.meshes.first().vertices;
+        float[] written = crate.meshes.getFirst().vertices;
         int four = RigidGlb.LABEL_CHARACTERS.indexOf('4'), seven = RigidGlb.LABEL_CHARACTERS.indexOf('7');
         for (int vertex = 0; vertex < blank.length / RigidGlb.STRIDE; vertex++) {
             int at = vertex * RigidGlb.STRIDE + 10;
@@ -846,8 +858,8 @@ class RigidGlbTest {
         var own = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
         var silver = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
         RigidGlb.recolour(silver, megamek.common.board.BoardDecoration.Colours.of("#b8b8b8"));
-        float[] before = own.meshes.first().vertices, after = silver.meshes.first().vertices;
-        var paint = com.badlogic.gdx.graphics.Color.valueOf(slots.getFirst().colour());
+        float[] before = own.meshes.getFirst().vertices, after = silver.meshes.getFirst().vertices;
+        var paint = org.megamek.render.math.Color.valueOf(slots.getFirst().colour());
         paint.r = linear(paint.r); paint.g = linear(paint.g); paint.b = linear(paint.b);
         int painted = 0;
         for (int vertex = 0; vertex < own.slots.length; vertex++) {
@@ -864,13 +876,9 @@ class RigidGlbTest {
         assertTrue(painted > 0, "The car has painted vertices");
     }
 
-    /**
-     * The editor's one shared mesh (colourSlotMesh) and a placement's packed colours give, by the shader's rule
-     * (model-colour-slots.glsl), the vertex colours of the CPU copy recolour makes: the car, and a pool's four slots
-     * with one kept. A far colour checks the shade ratio; the rest of each vertex is unchanged.
-     */
+    /** Verify slot decoding and shading independently, including a slot that retains its own colour. */
     @Test
-    void theSharedMeshAndPackedColoursGiveTheRecolouredCopysVertexColours() {
+    void linearShadeRatiosGiveTheRecolouredVertexColours() {
         var root = megamek.common.Configuration.dataDir().toPath().resolve("models/board");
         var cases = java.util.Map.of("scenery/vehicles/car", megamek.common.board.BoardDecoration.Colours.of("#1ee0f0"),
               "scenery/pools/freeform", megamek.common.board.BoardDecoration.Colours.of("#63753d", null, "#200a04", "#123456"));
@@ -879,29 +887,35 @@ class RigidGlbTest {
             var own = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
             var copy = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
             RigidGlb.recolour(copy, entry.getValue());
-            var shared = RigidGlb.colourSlotMesh(own).meshes.first();
-            float[] packed = RigidGlb.packed(entry.getValue());
-            int stride = RigidGlb.STRIDE + 4, slotted = 0;
-            float[] ownVertices = own.meshes.first().vertices, expected = copy.meshes.first().vertices;
-            assertEquals(ownVertices.length / RigidGlb.STRIDE * stride, shared.vertices.length);
-            for (int vertex = 0; vertex < ownVertices.length / RigidGlb.STRIDE; vertex++) {
-                int at = vertex * stride;
-                assertArrayEquals(java.util.Arrays.copyOfRange(ownVertices, vertex * RigidGlb.STRIDE, (vertex + 1) * RigidGlb.STRIDE),
-                      java.util.Arrays.copyOfRange(shared.vertices, at, at + RigidGlb.STRIDE), "The shared mesh keeps the model's own vertex");
-                int slot = Math.round(shared.vertices[at + RigidGlb.STRIDE + 3]) - 1;
-                for (int channel = 0; channel < 3; channel++) {
-                    float colour = shared.vertices[at + 6 + channel];
-                    if (slot >= 0 && packed[slot] >= 0) {
-                        int rgb = Math.round(packed[slot]);
-                        colour = shared.vertices[at + RigidGlb.STRIDE + channel] * linear((rgb >> (16 - 8 * channel) & 255) / 255f);
+            int slotted = 0;
+            float[] before = own.meshes.getFirst().vertices, after = copy.meshes.getFirst().vertices;
+            assertEquals(before.length, after.length);
+            for (int vertex = 0; vertex < own.slots.length; vertex++) {
+                int at = vertex * RigidGlb.STRIDE;
+                int slot = own.slots[vertex] - 1;
+                for (int i = 0; i < RigidGlb.STRIDE; i++) {
+                    float expected = before[at + i];
+                    if (i >= 6 && i < 9 && slot >= 0 && entry.getValue().slot(slot) != null) {
+                        int original = Integer.parseInt(own.colourSlots.get(slot).colour().substring(1), 16);
+                        int shift = (8 - i) * 8;
+                        float base = linear((original >> shift & 255) / 255f);
+                        int replacement = Integer.parseInt(entry.getValue().slot(slot).substring(1), 16);
+                        float paint = linear((replacement >> shift & 255) / 255f);
+                        expected = base > 1e-6f ? expected / base * paint : paint;
                         slotted++;
                     }
-                    assertEquals(expected[vertex * RigidGlb.STRIDE + 6 + channel], colour, 1e-5f, entry.getKey() + " vertex " + vertex);
+                    assertEquals(expected, after[at + i], 1e-5f, entry.getKey() + " vertex " + vertex);
                 }
             }
             assertTrue(slotted > 0, entry.getKey() + " has recoloured vertices");
         }
-        assertEquals(null, RigidGlb.packed(megamek.common.board.BoardDecoration.Colours.NONE), "Own colours pass nothing");
+    }
+
+    @Test
+    void onlyTheFirstSlotTintsBuildingsAndAnUnsetSlotLeavesTheFinishAlone() {
+        assertEquals(0x72949b, RigidGlb.buildingPaint(megamek.common.board.BoardDecoration.Colours.of("#72949b")));
+        assertEquals(0xffffff, RigidGlb.buildingPaint(megamek.common.board.BoardDecoration.Colours.NONE));
+        assertEquals(0xffffff, RigidGlb.buildingPaint(megamek.common.board.BoardDecoration.Colours.of(null, "#ff0000")));
     }
 
     private static float linear(float display) {
@@ -917,13 +931,13 @@ class RigidGlbTest {
         assertTrue(source.snow());
         var bare = RigidGlb.loadLods(RigidGlb.source(root, "vegetation/pine"), root.toPath());
         var snow = RigidGlb.loadLods(source, root.toPath());
-        com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial crown = null;
+        ModelMaterial crown = null;
         for (var material : snow.getFirst().materials) { if (material.id.equals("canopy-snow-cutout")) { crown = material; } }
-        assertTrue(crown.textures.first().fileName.replace('\\', '/').contains("textures/vegetation/conifer-snow-cutout_albedo.png"));
-        float[] bareVertices = bare.getFirst().meshes.first().vertices, snowVertices = snow.getFirst().meshes.first().vertices;
+        assertTrue(crown.textures.getFirst().fileName.replace('\\', '/').contains("textures/vegetation/conifer-snow-cutout_albedo.png"));
+        float[] bareVertices = bare.getFirst().meshes.getFirst().vertices, snowVertices = snow.getFirst().meshes.getFirst().vertices;
         assertEquals(bareVertices.length, snowVertices.length, "The winter form keeps the bare geometry");
         boolean tinted = false;
-        for (var part : snow.getFirst().meshes.first().parts) {
+        for (var part : snow.getFirst().meshes.getFirst().parts) {
             if (!part.id.contains("canopy")) { continue; }
             for (short index : part.indices) {
                 int at = Short.toUnsignedInt(index) * RigidGlb.STRIDE + 6;
@@ -936,8 +950,8 @@ class RigidGlbTest {
         assertTrue(tinted, "The bare crown is tinted");
         // The impostor: everything it shows is snow, so all of it takes light as a hard surface (green 1). Green is the
         // solid share measured over the impostor's rendered texels (prepare_tree_lods.py), a hair under 1 at their edges.
-        for (int vertex = 0; vertex < snow.get(3).meshes.first().vertices.length / RigidGlb.STRIDE; vertex++) {
-            assertEquals(1, snow.get(3).meshes.first().vertices[vertex * RigidGlb.STRIDE + 7], 1e-3f);
+        for (int vertex = 0; vertex < snow.get(3).meshes.getFirst().vertices.length / RigidGlb.STRIDE; vertex++) {
+            assertEquals(1, snow.get(3).meshes.getFirst().vertices[vertex * RigidGlb.STRIDE + 7], 1e-3f);
         }
     }
 }

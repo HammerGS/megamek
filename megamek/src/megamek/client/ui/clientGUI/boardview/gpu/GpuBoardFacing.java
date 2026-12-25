@@ -4,15 +4,15 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Plane;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.widgets.Buttons;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Plane;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
-/** A left drag turns a placed unit or route end, or holds and aims the preview before placing it. */
+/** Drag facing for flights and specialized pivots. Ground units use the board's facing ring. */
 final class GpuBoardFacing {
     private static final long PLACEMENT_WAIT = 1500;
     /** A turning drag reads no facing this close to the model's middle, in hex widths. */
@@ -36,6 +36,7 @@ final class GpuBoardFacing {
      */
     boolean begin(Coords at, Coords ghost, Coords preview, int modifiers) {
         if (frame == null || hud.isModal() || hud.picking()
+              || GpuFacingRing.covers(frame) && frame.panels().move().traits().flight() == null
               || GpuBoardSource.isMeasurement(GpuBoardClicks.clickModifiers(frame, modifiers))) {
             return false;
         }

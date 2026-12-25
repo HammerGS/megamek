@@ -3,38 +3,42 @@ sourceSets {
     vulkan {
         java.srcDirs = ['vulkan']
         resources.srcDirs = ['vulkan']
-        resources.include '**/*.vert', '**/*.frag', '**/*.glsl', 'META-INF/services/**'
+        resources.include 'META-INF/services/**'
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
+    }
+    test {
+        // Exercise the renderer's CPU preparation and geometry without a device or the shader compiler.
+        compileClasspath += sourceSets.vulkan.output.classesDirs
+        runtimeClasspath += sourceSets.vulkan.output.classesDirs
     }
     vulkanCompiler {
         java.srcDirs = ['vulkanCompiler']
         // The compiler reads GLSL resources and inlines game constants. Unrelated client bytecode must
         // not invalidate its JavaExec classpath or cause every shader to be baked again.
-        resources.srcDirs = ['resources', 'vulkan']
+        resources.srcDirs = ['vulkan']
         resources.include '**/*.vert', '**/*.frag', '**/*.glsl'
+        resources.exclude '**/meeples/**'
         compileClasspath += sourceSets.main.output + sourceSets.vulkan.output.classesDirs
     }
     vulkanSmoke {
         java.srcDirs = ['vulkanSmoke']
         resources.srcDirs = ['vulkanSmoke']
-        compileClasspath += sourceSets.main.output + sourceSets.vulkan.output + sourceSets.vulkanCompiler.output
-        runtimeClasspath += sourceSets.main.output + sourceSets.vulkan.output + sourceSets.vulkanCompiler.output.classesDirs
+        compileClasspath += sourceSets.main.output + sourceSets.vulkan.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.vulkan.output
     }
 }
 configurations {
     vulkanImplementation.extendsFrom implementation
+    testImplementation.extendsFrom vulkanImplementation
     vulkanRuntimeOnly.extendsFrom runtimeOnly
-    // The viewer and board checks use Vulkan without libGDX natives or desktop GL, audio and dialog bindings.
+    // The standalone viewer has no native file dialogs or owned Swing windows.
     vulkanPreviewRuntime {
         canBeConsumed = false
         extendsFrom vulkanImplementation, vulkanRuntimeOnly
         attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME)) }
-        exclude group: 'com.badlogicgames.gdx', module: 'gdx-platform'
-        exclude group: 'com.badlogicgames.gdx', module: 'gdx-jnigen-loader'
-        ['opengl', 'openal', 'jemalloc', 'jawt', 'nfd'].each { name ->
-            exclude group: 'org.lwjgl', module: "lwjgl-${name}"
-        }
+        exclude group: 'org.lwjgl', module: 'lwjgl-jawt'
+        exclude group: 'org.lwjgl', module: 'lwjgl-nfd'
     }
     vulkanCompilerCompileOnly.extendsFrom vulkanImplementation
     vulkanSmokeImplementation.extendsFrom vulkanImplementation
@@ -43,11 +47,14 @@ configurations {
 
 dependencies {
     vulkanImplementation project(':render-vulkan')
-    vulkanImplementation 'org.lwjgl:lwjgl-glfw:3.3.3'
     vulkanCompilerImplementation project(':render-engine')
     vulkanCompilerImplementation project(path: ':render-vulkan', configuration: 'shaderTools')
-
 }
+
+apply from: rootProject.file('gradle/scene_shaders.gradle')
+def scenePackage = 'megamek/client/ui/clientGUI/boardview/gpu'
+sceneShaders(configurations.vulkanCompilerRuntimeClasspath, 'processVulkanResources', scenePackage,
+        "vulkan/${scenePackage}/meeples", ['color-space.glsl', 'light-model.glsl', 'tone-curve.glsl'])
 
 def shaders = layout.buildDirectory.dir('generated/vulkanBoardShaders')
 tasks.register('bakeVulkanShaders', JavaExec) {
@@ -83,13 +90,14 @@ tasks.register('stageVulkanBoardConfig', Copy) {
 
 // Distribution JARs seal their Java packages, so keep the game and board together.
 def includeVulkanBoard = { Jar archive ->
-    archive.from(sourceSets.vulkan.output) { include '**/*.class', '**/*.spv', 'META-INF/services/**' }
+    // The source set already limits resources to the provider and compiled shaders with their layouts.
+    archive.from(sourceSets.vulkan.output)
     // Suite hosts may redistribute only the companion JAR and its runtime libraries.
     archive.from(rootProject.file('LICENSE.third-party')) { into 'META-INF' }
 }
 tasks.named('jar', Jar, includeVulkanBoard)
 
-// Only the desktop runtime needs GL, audio, file dialogs and the rest of the application's native libraries.
+// Only the desktop runtime needs the native desktop dialogs.
 def vulkanPackage = { String mode, String name, String main, libraries ->
     def dir = layout.buildDirectory.dir("vulkan/${mode.toLowerCase(Locale.ROOT)}")
     def libs = tasks.register("vulkan${mode}Libraries", Sync) {
@@ -115,13 +123,7 @@ def vulkanPackage = { String mode, String name, String main, libraries ->
     }
 }
 
-// The standalone viewer has no interactive HUD. Keep the backend's transitive GLFW and STB natives for every host.
-def previewLibraries = configurations.vulkanPreviewRuntime.incoming.artifactView {
-    componentFilter { id ->
-        !(id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
-                id.group == 'com.badlogicgames.gdx' && id.module == 'gdx-backend-lwjgl3')
-    }
-}.files
+def previewLibraries = configurations.vulkanPreviewRuntime
 def previewMain = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview'
 def previewJar = vulkanPackage('Preview', 'MegaMekVulkanPreview.jar', previewMain, previewLibraries)
 def clientMain = application.mainClass.get()
@@ -150,12 +152,10 @@ def clientScripts = tasks.register('vulkanClientScripts') {
         new File(dir, 'sentry.properties').setText('enabled=false\n', 'UTF-8')
         new File(dir, 'MegaMekVulkan.bat').setText(
                 '@echo off\r\nsetlocal\r\ncd /d "%~dp0" || exit /b 1\r\n' +
-                'rem Pass --opengl or --vulkan first to choose a renderer.\r\n' +
                 'set "JAVA=java"\r\nif defined JAVA_HOME set "JAVA=%JAVA_HOME%\\bin\\java.exe"\r\n' +
                 '"%JAVA%" ' + options + ' -jar MegaMekVulkan.jar %*\r\n', 'UTF-8')
         new File(dir, 'MegaMekVulkan.sh').setText(
                 '#!/bin/sh\nCDPATH= cd -- "$(dirname -- "$0")" || exit 1\n' +
-                '# Pass --opengl or --vulkan first to choose a renderer.\n' +
                 'JAVA=java\nif [ -n "$JAVA_HOME" ]; then JAVA="$JAVA_HOME/bin/java"; fi\n' +
                 'exec "$JAVA" ' + options + ' -jar MegaMekVulkan.jar "$@"\n', 'UTF-8')
     }
@@ -163,7 +163,7 @@ def clientScripts = tasks.register('vulkanClientScripts') {
 
 tasks.register('vulkanClientZip', Zip) {
     group = 'distribution'
-    description = 'Package a standalone MegaMek desktop with the Vulkan battle board and OpenGL fallback.'
+    description = 'Package a standalone MegaMek desktop with the Vulkan battle board.'
     dependsOn 'stageDataFiles', 'generateDynamicFiles', 'officialUnitList', clientDefaults
     destinationDirectory = layout.buildDirectory.dir('distributions')
     archiveBaseName = 'MegaMekVulkan'
@@ -193,12 +193,8 @@ def useVulkanClient = { JavaExec launch ->
 }
 
 tasks.named('run', JavaExec) { launch ->
-    description = 'Launch MegaMek with Vulkan by default. Use -Popengl for OpenGL.'
-    if (providers.gradleProperty('opengl').isPresent()) {
-        systemProperty 'megamek.renderer', 'opengl'
-    } else {
-        useVulkanClient(launch)
-    }
+    description = 'Launch MegaMek with Vulkan.'
+    useVulkanClient(launch)
 }
 
 tasks.register('vulkanClient', JavaExec) { launch ->
@@ -250,22 +246,16 @@ tasks.register('vulkanPreview', JavaExec) {
         workingDir layout.buildDirectory.dir('vulkan').get().asFile
         doFirst { workingDir.mkdirs() }
         systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
-        // Only the OpenGL references use the shader compiler. Board checks also run the interactive HUD.
-        boolean compare = !board && !present && Boolean.parseBoolean(providers.gradleProperty('compareOpenGl').orNull)
-        classpath = compare ? sourceSets.vulkanSmoke.runtimeClasspath :
-                sourceSets.vulkanSmoke.output + sourceSets.vulkan.output + sourceSets.main.output +
-                        (board ? configurations.vulkanPreviewRuntime : previewLibraries)
+        classpath = sourceSets.vulkanSmoke.output + sourceSets.vulkan.output + sourceSets.main.output + previewLibraries
         mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (board ? 'VulkanBoardPreview' : kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
         systemProperty 'present', present
-        systemProperty 'compareOpenGl', compare
         for (def flag : ['explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'checkAuthored', 'checkWeather', 'checkSpace', 'checkSmaa', 'checkScale', 'checkNormals', 'eid']) {
             systemProperty flag, providers.gradleProperty(flag).getOrElse('false')
         }
         args providers.gradleProperty('vulkanDevice').getOrElse('')
         if (board) {
-            // Use the same preset and individual switch overrides as the OpenGL comparison tasks.
             systemProperty 'megamek.gpu.switches', providers.systemProperty('megamek.gpu.switches').getOrElse('')
             systemProperty 'checkLifetime', providers.gradleProperty('checkLifetime').getOrElse('0')
             systemProperty 'checkPrint', providers.gradleProperty('checkPrint').getOrElse('false')
@@ -286,11 +276,9 @@ tasks.register('vulkanPreview', JavaExec) {
                 systemProperty 'cfgfilename', layout.buildDirectory.file('vulkan/game-check.xml').get().asFile.absolutePath
             }
             def client = providers.gradleProperty('checkClient').getOrElse('false').toBoolean()
-            if (providers.gradleProperty('checkFallback').getOrElse('false').toBoolean()) {
+            if (providers.gradleProperty('checkStartupFailure').getOrElse('false').toBoolean()) {
                 client = true
-                classpath += configurations.runtimeClasspath
-                systemProperty 'checkFallback', true
-                systemProperty 'megamek.vulkan.device', 'absent-device-for-fallback-check'
+                systemProperty 'checkStartupFailure', true
             }
             if (client && Boolean.parseBoolean(providers.gradleProperty('checkScale').getOrElse('false'))) {
                 systemProperty 'cfgfilename', layout.buildDirectory.file('vulkan/scaled-client.xml').get().asFile.absolutePath

@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -13,16 +13,16 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
 
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
+import org.megamek.render.math.Color;
 
 /**
  * The flight dock's Launch form (mock 7) in the dock's drawer: a box per bay and one for the docking collars, each
@@ -221,6 +221,7 @@ final class GpuLaunchForm implements GpuMoreDrawer.Form {
             GpuFlightMeter meter = new GpuFlightMeter(ui, GpuFlightMeter.Kind.THRUST,
                   "dock-launch-meter-" + bay.number());
             Label note = ui.label("", "hud-sub", 10.5f, UiTheme.MUTED);
+            note.setName("dock-launch-risk-" + bay.number());
             note.setEllipsis(true);
             bayViews.put(bay.number(), new BayView(meter, note));
             box.add(meter).growX().colspan(2).height(6).padTop(GAP + 3).row();

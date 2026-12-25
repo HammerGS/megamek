@@ -114,8 +114,8 @@ final class GpuChat implements AutoCloseable {
     }
 
     /**
-     * GL-safe: sends a line to the game's chat and keeps it in the chat history. A chat line is not board input, so
-     * unlike the other commands it is sent while a modal dialog is shown, not dropped.
+     * Sends a chat line from the render thread and keeps it in the history. Chat bypasses board input
+     * and remains available while a modal dialog is shown.
      */
     void send(String text) {
         SwingUtilities.invokeLater(() -> {

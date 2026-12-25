@@ -8,7 +8,6 @@ import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.board.BoardFile;
 import megamek.common.board.Coords;
@@ -17,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.megamek.render.math.Vector3;
 
 class GpuWaterBedMeshTest {
     @Test
@@ -26,7 +26,7 @@ class GpuWaterBedMeshTest {
         var surface = new BoardSurface(scene, tile);
         assertTrue(surface.waterfalls.size() > 1);
         var plan = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
-              new HashMap<>(), false);
+              new HashMap<>());
         var triangles = BoardScenes.blendedTriangles(plan);
         var bed = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
         for (var drop : surface.waterfalls) {
@@ -73,7 +73,7 @@ class GpuWaterBedMeshTest {
                 for (var p : List.of(face.a(), face.b(), face.c())) { highest = Math.max(highest, p.z); }
             }
             assertTrue(highest > BoardGeometry.waterZ(tile) + .01f, "Keep the existing exposed bar: " + path);
-            var plan = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), lod, new HashMap<>(), false);
+            var plan = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), lod, new HashMap<>());
             int dry = 0, wet = 0;
             for (var triangle : BoardScenes.blendedTriangles(plan)) {
                 var a = triangle.a().vertex().position;
@@ -149,7 +149,7 @@ class GpuWaterBedMeshTest {
             var tile = scene.tile(BoardScenes.CENTER);
             var surface = new BoardSurface(scene, tile, lod);
             var bed = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
-            var plan = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), lod, new HashMap<>(), false);
+            var plan = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), lod, new HashMap<>());
             var drawn = BoardScenes.blendedTriangles(plan);
             System.out.printf("WATER BED lod=%s varyingDepth=%s source=%d rendered=%d%n", lod, varyingDepth,
                   bed.size(), drawn.size());

@@ -9,8 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import megamek.client.ui.widgets.Rectangle;
-
+import org.megamek.render.math.Rectangle;
 
 /**
  * Where the target cards float over the board (C.1 G9, r2 section 5): the prototype's layout.js, in stage units with
@@ -19,7 +18,7 @@ import megamek.client.ui.widgets.Rectangle;
  * unit) or touches the bounds. A candidate costs its overlap with the panels and the placed cards times 1e6, its
  * overlap with the units times 40, and its squared distance from the ideal place, the vertical part 1.3 times as dear;
  * the cheapest wins, the first on a tie. The cards are placed one after the other in the given order and in the
- * reverse order, and the order of the lower total cost is kept, the given one on a tie. Pure: no state, no GL.
+ * reverse order, and the order of the lower total cost is kept, the given one on a tie. The calculation is independent of UI state.
  */
 final class GpuCardPlacement {
     /** The ideal place's distance above the target. */
@@ -84,9 +83,9 @@ final class GpuCardPlacement {
         Box area = Box.of(bounds);
         List<Box> hard = panels.stream().map(Box::of).toList();
         List<Box> soft = units.stream().map(Box::of).toList();
-        Arrangement chosen = arrange(cards, area, hard, soft, line);
+        Arrangement chosen = arrange(cards, area, hard, soft, line, false);
         if (cards.size() > 1) {
-            Arrangement reverse = arrange(cards.reversed(), area, hard, soft, line);
+            Arrangement reverse = arrange(cards.reversed(), area, hard, soft, line, false);
             if (reverse.total() < chosen.total()) {
                 chosen = reverse;
             }
@@ -100,11 +99,35 @@ final class GpuCardPlacement {
         return placed;
     }
 
+    /** Prefer the space above the nameplate. At the top edge, slide beside it instead of covering it. */
+    static Rectangle above(Card card, Rectangle bounds, List<Rectangle> occupied) {
+        Rectangle target = card.target();
+        float x = target.x + (target.width - card.width()) / 2;
+        Rectangle ideal = new Rectangle(x, target.y + target.height + GAP, card.width(), card.height());
+        if (bounds.contains(ideal.x, ideal.y) && bounds.contains(ideal.x + ideal.width, ideal.y + ideal.height)
+              && occupied.stream().noneMatch(ideal::overlaps)) {
+            return ideal;
+        }
+        List<Box> blocks = occupied.stream().map(Box::of).toList();
+        Box area = Box.of(bounds);
+        double bottom = clampY(ideal.y, card.height(), area);
+        Box upper = new Box(area.x(), bottom, area.width(), area.top() - bottom);
+        Box box = arrange(List.of(card), upper, blocks, List.of(), null, true).placed().get(card.id());
+        Rectangle result = new Rectangle((float) box.x(), (float) box.y(), card.width(), card.height());
+        if (occupied.stream().anyMatch(result::overlaps)) {
+            box = arrange(List.of(card), area, blocks, List.of(), null, true).placed().get(card.id());
+            result.x = (float) box.x();
+            result.y = (float) box.y();
+        }
+        return result;
+    }
+
     /**
      * Places the cards one after the other: the panels and the cards placed before are hard blocks, the units soft
      * ones. The candidates and their order are the prototype's, mirrored for y up (its "above" is a greater y here).
      */
-    private static Arrangement arrange(List<Card> order, Box bounds, List<Box> panels, List<Box> units, Line line) {
+    private static Arrangement arrange(List<Card> order, Box bounds, List<Box> panels, List<Box> units, Line line,
+          boolean popup) {
         Map<Integer, Box> placed = new LinkedHashMap<>();
         double total = 0;
         for (Card card : order) {
@@ -112,7 +135,9 @@ final class GpuCardPlacement {
             double height = card.height();
             Box target = Box.of(card.target());
             double idealX = target.x() + target.width() / 2 - width / 2;
-            double idealY = target.top() + ABOVE;
+            double idealY = target.top() + (popup ? GAP : ABOVE);
+            // Sliding sideways keeps a result from appearing over another unit's nameplate.
+            double vertical = popup ? 4 : VERTICAL;
             List<Box> hard = new ArrayList<>(panels);
             hard.addAll(placed.values());
             List<Box> blocks = new ArrayList<>(hard);
@@ -159,7 +184,7 @@ final class GpuCardPlacement {
                     // Every term is at least 0 and rounding keeps sums in order, so a candidate whose distance, or
                     // overlap with the hard blocks so far, already costs the best score cannot be cheaper: skipping
                     // it changes nothing but the time (many cards and panels make thousands of candidates).
-                    double distance = (x - idealX) * (x - idealX) + (y - idealY) * (y - idealY) * VERTICAL;
+                    double distance = (x - idealX) * (x - idealX) + (y - idealY) * (y - idealY) * vertical;
                     if (distance >= score) {
                         continue;
                     }
@@ -176,7 +201,7 @@ final class GpuCardPlacement {
                         softOverlap += overlap(x, y, width, height, block);
                     }
                     double cost = hardOverlap * HARD + softOverlap * SOFT + (x - idealX) * (x - idealX)
-                          + (y - idealY) * (y - idealY) * VERTICAL;
+                          + (y - idealY) * (y - idealY) * vertical;
                     if (cost < score) {
                         score = cost;
                         best = new Box(x, y, width, height);

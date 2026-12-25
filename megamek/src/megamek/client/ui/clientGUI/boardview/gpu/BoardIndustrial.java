@@ -13,12 +13,11 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** Deterministic industrial scenery. */
 final class BoardIndustrial {
@@ -286,7 +285,7 @@ final class BoardIndustrial {
     }
 
     /**
-     * How far a change reaches the plants' layouts, in hexes (GpuTerrain rebuilds that far round a change by a plant):
+     * How far a change reaches the plants' layouts, in hexes:
      * a change moves a plant's machines at most one hex away (its top: a relief, its building's outline) or changes a
      * roof plant's shade there; that changes its neighbours' sides and so whether they are crowded (#sides, #crowded),
      * which thins their neighbours' sides to them and so changes their routing (#thinned, #laid), which changes the
@@ -477,7 +476,7 @@ final class BoardIndustrial {
     /** Under this many px a hex a plant draws no pipework (a strip is under a fifth of a pixel wide). */
     static final float PIPES_OFF = 16;
 
-    /** Near pipework the board holds at once (GpuTerrain#nearPipes): past it a near plant keeps the middle strips. */
+    /** Near pipework the board holds at once: past it a near plant keeps the middle strips. */
     static final long NEAR_PIPEWORK_BYTES = 8L << 20;
 
     /**
@@ -860,7 +859,7 @@ final class BoardIndustrial {
 
     /** A placed machine's footprint boxes in the hex's frame (x0, y0, x1, y1). */
     private static List<float[]> boxes(Placed placed) {
-        float a = placed.turn() * MathUtils.degRad, cos = Math.round(Math.cos(a)), sin = Math.round(Math.sin(a));
+        float a = placed.turn() * MathUtils.degreesToRadians, cos = Math.round(Math.cos(a)), sin = Math.round(Math.sin(a));
         List<float[]> out = new ArrayList<>();
         for (float[] box : placed.footprint()) {
             float x0 = placed.x() + box[0] * cos - box[1] * sin, y0 = placed.y() + box[0] * sin + box[1] * cos;
@@ -1027,33 +1026,12 @@ final class BoardIndustrial {
     }
 
     /**
-     * A plant's own mesh as model data, its vertices welded (one where triangles share position, normal, colour and
-     * texture coordinates: GeneratedMesh.Welder) and indexed; null when it has none.
-     */
-    static RigidGlb.Data welded(GeneratedMesh mesh, String id) {
-        if (mesh.parts.isEmpty()) { return null; }
-        RigidGlb.Data data = mesh.data(id, false);
-        for (var modelMesh : data.meshes) {
-            var vertices = new FloatArray();
-            var welded = new GeneratedMesh.Welder(vertices, RigidGlb.STRIDE);
-            for (var part : modelMesh.parts) {
-                for (int i = 0; i < part.indices.length; i++) {
-                    int at = Short.toUnsignedInt(part.indices[i]) * RigidGlb.STRIDE;
-                    part.indices[i] = (short) welded.add(modelMesh.vertices, at);
-                }
-            }
-            modelMesh.vertices = vertices.toArray();
-        }
-        return data;
-    }
-
-    /**
      * A machine of {@code levels} (less its setback) standing at {@code z}: its base, a course a level over the first,
      * its top, at full size: BASE, the courses and its top (8 high) end exactly {@code levels} levels over {@code z}.
      * {@code courses}: the courses above the base drawn in full before the light tall ones (0: all of them plain).
      */
     private static void machine(Drawn mesh, List<ModelData> pieces, int lod, Placed placed, int levels, float z, int courses) {
-        var turn = new Quaternion().setFromAxisRad(0, 0, 1, placed.turn() * MathUtils.degRad);
+        var turn = new Quaternion().setFromAxisRad(0, 0, 1, placed.turn() * MathUtils.degreesToRadians);
         int count = levels(placed, levels);
         // The compact smelter stands on its own base; its course and top are the smelter's.
         String body = placed.name().equals("smelterc") ? "smelter" : placed.name();
@@ -1091,7 +1069,7 @@ final class BoardIndustrial {
         blocks.add(new float[] { -CENTRE_CLEAR, -CENTRE_CLEAR, CENTRE_CLEAR, CENTRE_CLEAR, -2 });
         for (int m = 0; m < machines.size(); m++) {
             Placed placed = machines.get(m);
-            float a = placed.turn() * MathUtils.degRad, cos = Math.round(Math.cos(a)), sin = Math.round(Math.sin(a));
+            float a = placed.turn() * MathUtils.degreesToRadians, cos = Math.round(Math.cos(a)), sin = Math.round(Math.sin(a));
             centres.add(new Vector3(placed.x(), placed.y(), 0));
             List<Outlet> own = new ArrayList<>();
             for (Nozzle n : placed.nozzles()) {
@@ -1939,10 +1917,7 @@ final class BoardIndustrial {
         return out;
     }
 
-    /**
-     * (x, y, z) turned by the unit quaternion {@code q}, in plain arithmetic: Vector3#mul(Quaternion) goes through
-     * Quaternion#transform, which writes libGDX's static scratch, and plants are built on workers.
-     */
+    /** Rotate the point directly using the unit quaternion, with no temporary vectors. */
     static Vector3 rotated(Quaternion q, float x, float y, float z) {
         float tx = 2 * (q.y * z - q.z * y), ty = 2 * (q.z * x - q.x * z), tz = 2 * (q.x * y - q.y * x);
         return new Vector3(x + q.w * tx + q.y * tz - q.z * ty, y + q.w * ty + q.z * tx - q.x * tz, z + q.w * tz + q.x * ty - q.y * tx);

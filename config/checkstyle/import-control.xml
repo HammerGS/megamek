@@ -4,20 +4,14 @@
         "https://checkstyle.org/dtds/import_control_1_4.dtd">
 
 <!--
-    The native UI toolkit (megamek.client.ui.gdx, sources and tests) depends on nothing of the game or of a view: only
-    Java (no AWT), the HUD widgets, Messages and MMLogger, design tokens (DesignTokens and ColorMath, plain data
-    shared with Swing), a list's order (TableSort, plain data shared with the views' models), its own package and JUnit.
-    DisplayScale shares the backend-neutral WindowMetrics scale calculation with the Vulkan host.
-    UiTheme consumes the measured masks and font selections supplied by HudFonts.
-    libGDX is for the OpenGL fallback alone: its batch, textures, window and input (GdxBatch, GdxTexture, GdxHost, GdxInput) and the
-    two effects that run a shader of their own there (UiBackdropBlur, UiSignalFeed). GdxHost reads the OpenGL window's content scale and handle,
-    and UiCursorCapture moves the desktop cursor through GLFW when its host has one. Callers pass in the fonts directory, the
-    scale and all texts. Fully qualified names in code are not checked.
+    The toolkit accepts game-independent widgets, render math, shared design tokens and table ordering.
+    The image and font boundaries accept the JDK's data types. AWT windowing stays outside the toolkit.
+    Only cursor capture talks to GLFW.
 -->
-<import-control pkg="megamek.client.ui.gdx" strategyOnMismatch="disallowed">
+<import-control pkg="megamek.client.ui.toolkit" strategyOnMismatch="disallowed">
     <disallow pkg="java.awt" />
     <allow pkg="java" />
-    <allow pkg="megamek.client.ui.gdx" />
+    <allow pkg="megamek.client.ui.toolkit" />
     <allow pkg="megamek.client.ui.widgets" />
     <allow class="megamek.client.ui.Messages" />
     <allow class="megamek.logging.MMLogger" />
@@ -27,25 +21,32 @@
     <allow class="megamek.client.ui.design.ColorMath" />
     <allow class="megamek.client.ui.TableSort" />
     <allow class="megamek.client.ui.TableSort.Direction" />
+    <allow class="org.megamek.render.math.Color" />
+    <allow class="org.megamek.render.math.Rectangle" />
+    <allow class="org.megamek.render.math.Vector2" />
     <allow pkg="org.junit" />
     <file name="DisplayScale">
         <allow class="org.megamek.render.WindowMetrics" />
     </file>
+    <file name="UiScene">
+        <allow class="org.megamek.render.math.Matrix3" />
+        <allow class="org.megamek.render.math.Matrix4" />
+        <allow class="org.megamek.render.math.Vector3" />
+    </file>
+    <file name="UiPixels">
+        <allow class="java.awt.image.BufferedImage" />
+    </file>
+    <file name="UiPixelsTest">
+        <allow class="java.awt.image.BufferedImage" />
+    </file>
     <file name="UiTheme">
+        <allow class="java.awt.Font" />
         <allow class="megamek.client.ui.design.HudFonts" />
         <allow class="megamek.client.ui.design.HudFonts.Face" />
     </file>
     <file name="UiDefaults">
         <allow class="megamek.client.ui.design.HudFonts" />
         <allow class="megamek.client.ui.design.HudPalette" />
-    </file>
-    <file name="GdxBatch|GdxTexture|GdxInput|UiBackdropBlur|UiSignalFeed" regex="true">
-        <disallow pkg="com.badlogic.gdx.backends" />
-        <allow pkg="com.badlogic.gdx" />
-    </file>
-    <file name="GdxHost">
-        <allow pkg="com.badlogic.gdx" />
-        <allow pkg="org.lwjgl.glfw" />
     </file>
     <file name="UiCursorCapture">
         <allow pkg="org.lwjgl.glfw" />

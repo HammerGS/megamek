@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Set;
 
-import com.badlogic.gdx.math.collision.BoundingBox;
+import org.megamek.render.math.BoundingBox;
 
 /** Structure levels and field dressing share the draw mask used by the GPU visibility pass. */
 final class VulkanLod {
@@ -58,8 +58,8 @@ final class VulkanLod {
             return (stoneDiameter * texels >= 2 ? STONES : 0) | (shrubDiameter * texels >= 2 ? SHRUBS : 0);
         }
 
-        void measure(BoardCamera board, float parallel, float sceneScale, boolean dressing) {
-            pixels = board.perspective() ? sceneScale / BoardCamera.worldUnitsPerPixel(board.camera, box) : parallel;
+        void measure(BoardCamera board, float parallel, boolean dressing) {
+            pixels = board.perspective() ? BoardCamera.pixelsPerUnit(board.camera, box) : parallel;
             boolean visible = stoneDiameter * pixels >= (stones() ? 1 : 1.5f);
             scatter = dressing ? SHRUBS | (visible ? STONES : 0) : 0;
         }

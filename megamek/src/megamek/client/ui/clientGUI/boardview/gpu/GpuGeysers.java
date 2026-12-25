@@ -2,29 +2,23 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.model.MeshPart;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.Disposable;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Water, steam and molten spatter. The server alone changes the state of a geyser. */
-final class GpuGeysers implements Disposable {
+final class GpuGeysers {
     static final String GEYSERS = "scenery/geysers/";
     private static final int CAPACITY = 4096;
     private static final int MAX_PER_SOURCE = 96;
     private static final float DROP_DRIFT = 6;
     private static final float STREAK_SECONDS = .035f;
-    private final GpuEffectBatch spray = new GpuEffectBatch(CAPACITY, "geyser-spray");
+    private final GpuEffectBatch spray = new GpuEffectBatch(CAPACITY);
     private final List<Emitter> visible = new ArrayList<>();
     private final Vector3 point = new Vector3(), end = new Vector3(), width = new Vector3(), length = new Vector3();
     private final Vector3 impact = new Vector3(), normal = new Vector3();
@@ -39,16 +33,16 @@ final class GpuGeysers implements Disposable {
     }
 
     /**
-     * A geyser asset's emitter at its vent, {@code vent} model units up ({@link #vent}). Each geyser comes in two looks,
+     * A geyser asset's emitter at its vent, {@code vent} model units up. Each geyser comes in two looks,
      * {@code <state>} and {@code <state>-b} ({@link BoardFeatures#geyserLook}).
      */
     static Emitter emitter(String asset, Matrix4 transform, float vent) {
         if (!asset.startsWith(GEYSERS)) { return null; }
-        String state = asset.substring(GEYSERS.length()).replaceFirst("-b$", "");
+        String state = asset.substring(GEYSERS.length(), asset.endsWith("-b") ? asset.length() - 2 : asset.length());
         if (!state.equals("water-dormant") && !state.equals("water-erupting") && !state.equals("magma")) { return null; }
         boolean magma = state.equals("magma");
         Vector3 origin = new Vector3(0, 0, vent).mul(transform);
-        float scale = transform.getScale(new Vector3()).x;
+        float scale = transform.getScaleX();
         return new Emitter(origin, scale, noise(origin.x * .17f + origin.y * .31f), state.endsWith("-erupting"), magma,
               null, null);
     }
@@ -105,16 +99,6 @@ final class GpuGeysers implements Disposable {
         }
     }
 
-    /** The top of a geyser model's water or lava, where it vents: the steam and the eruption start there. */
-    static float vent(Model model) {
-        for (MeshPart part : model.meshParts) {
-            if (part.id.equals("geyser-water") || part.id.equals("geyser-lava")) {
-                return part.mesh.calculateBoundingBox(new BoundingBox(), part.offset, part.size).max.z;
-            }
-        }
-        return 0;
-    }
-
     void begin() { visible.clear(); }
 
     void add(List<Emitter> sources, Camera camera) {
@@ -158,24 +142,20 @@ final class GpuGeysers implements Disposable {
         }
     }
 
-    void render(Camera camera, float seconds, float magmaSeconds, float gravity, BoardWind.Trail wind, Color light) {
-        spray.setSmokeLight(light);
-        collect(camera, seconds, magmaSeconds, gravity, wind);
-        spray.render(camera, spray.size());
-    }
-
-    /** Both backends consume the same culled, depth-sorted geometry. No graphics context is needed here. */
+    /** Build the visible spray back to front for the Vulkan effects pass. */
     GpuEffectBatch collect(Camera camera, float seconds, float magmaSeconds, float gravity, BoardWind.Trail wind) {
         spray.begin();
         if (visible.isEmpty()) { return spray; }
         // Time from the vent to the jet's nominal apex, using the droplets' gravity and 25-unit rise.
         float rise = (float) Math.sqrt(50 / (32 * Math.max(.05f, gravity / BoardAtmosphere.STANDARD_GRAVITY)));
-        visible.sort(Comparator.comparingDouble((Emitter e) -> e.origin().dot(camera.direction)).reversed());
+        if (visible.size() > 1) {
+            visible.sort((a, b) -> Float.compare(b.origin().dot(camera.direction), a.origin().dot(camera.direction)));
+        }
         // Keep nearby vents at the fixed budget, then draw those back to front.
         for (int n = Math.max(0, visible.size() - CAPACITY / MAX_PER_SOURCE); n < visible.size(); n++) {
             Emitter source = visible.get(n);
             float scale = source.scale(), seed = source.phase() * 31;
-            float detail = MathUtils.clamp(scale * BoardCamera.pixelsPerUnit(camera, source.origin()) / 2, .25f, 1);
+            float detail = Math.clamp(scale * BoardCamera.pixelsPerUnit(camera, source.origin()) / 2, .25f, 1);
             if (source.magma()) {
                 if (gravity > 0) { spatter(camera, source, magmaSeconds, detail); }
                 if (source.inlet() != null) { continue; }
@@ -458,14 +438,6 @@ final class GpuGeysers implements Disposable {
         }
     }
 
-    int particles() { return spray.size(); }
-
     private static float phase(float value) { return value - (float) Math.floor(value); }
     private static float noise(float value) { return phase(MathUtils.sin(value * 12.9898f) * 437.585f); }
-
-    @Override
-    public void dispose() { spray.dispose(); visible.clear(); rocks.clear(); }
-
-    /** Links its program now (GpuTerrain.prepareEffects), not when a geyser first comes into view. */
-    void prepare() { spray.prepare(); }
 }

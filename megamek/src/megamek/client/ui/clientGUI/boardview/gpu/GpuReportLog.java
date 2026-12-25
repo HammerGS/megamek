@@ -31,7 +31,7 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
 
-/** EDT-owned formatting cache of the client's already visibility-filtered reports. No live entities cross to GL. */
+/** EDT-owned formatting cache of the client's already visibility-filtered reports. No live entities cross to the renderer. */
 final class GpuReportLog {
     private static final Pattern UNIT_LINK = Pattern.compile(
           "(?is)<a\\b[^>]*href\\s*=\\s*['\"]#entity:(\\d+)['\"][^>]*>(.*?)</a>");
@@ -57,7 +57,7 @@ final class GpuReportLog {
      */
     private static final Set<Integer> COMBAT_INITIATIVES = Set.of(1000, 1010);
     /** PSR subject lines that end with the reasons for the roll. */
-    private static final Set<Integer> PSR_REASONS = Set.of(2180, 2195, 2200, 2275, 2280);
+    private static final Set<Integer> PSR_REASONS = Set.of(2180, 2195, 2200, 2275, 2280, 9600, 9605, 9612);
     /** Lines that name the unit making the following PSR: the reason lines, breaking free (2340), thrashing (4140). */
     private static final Set<Integer> PSR_SUBJECTS = Stream.concat(PSR_REASONS.stream(), Stream.of(2340, 4140))
           .collect(Collectors.toUnmodifiableSet());
@@ -78,6 +78,8 @@ final class GpuReportLog {
           0);
     /** PSR lines that fail without a roll. */
     private static final Set<Integer> PSR_AUTOMATIC_FAILURES = Set.of(2275, 2296);
+    /** End Phase control rolls, automatic failure to regain control, and recovery. */
+    private static final Set<Integer> CONTROL_HEADERS = Set.of(9310, 9340, 9345);
     /**
      * Inferno explosion, start-up and shutdown checks, and the ammunition explosion check at heat 19 and more (5065,
      * a heat check by lead decision); the result is the last data.
@@ -139,7 +141,7 @@ final class GpuReportLog {
     record Text(String text, List<Link> links) { }
 
     /** What an entry reports, from its report ids (K2, K6). */
-    enum Kind { WEAPON, PHYSICAL, PSR, HEAT, MOVE, INITIATIVE, OTHER }
+    enum Kind { WEAPON, PHYSICAL, PSR, LAUNCH, HIGH_G, CONTROL, HEAT, MOVE, INITIATIVE, OTHER }
 
     /**
      * One log entry. {@code phase} names its report section (a phase, or the heat or control-roll section of the end
@@ -196,12 +198,32 @@ final class GpuReportLog {
         }
     }
 
+    enum CheckKind {
+        PILOTING, NON_FALL, MANEUVER, LANDING, LAUNCH, BAY_DOOR,
+        STRUCTURE, PILOT_INJURY, CONTROL, RANDOM_MOVEMENT, ALREADY_OUT_OF_CONTROL, RECOVERY;
+
+        Kind group() {
+            return switch (this) {
+                case STRUCTURE, PILOT_INJURY -> Kind.HIGH_G;
+                case CONTROL, RANDOM_MOVEMENT, ALREADY_OUT_OF_CONTROL, RECOVERY -> Kind.CONTROL;
+                case LAUNCH, BAY_DOOR -> Kind.LAUNCH;
+                default -> Kind.PSR;
+            };
+        }
+    }
+
     /**
-     * One piloting skill roll of a disclosed unit, from its PSR report lines. {@code id} is stable: the round and the
-     * index of the roll's report. A fall without a roll has {@link TargetRoll#AUTOMATIC_FAIL} and roll 0.
+     * One resolved check of a disclosed unit. Live checks keep their server identity in the phase history;
+     * other rolls use the round and report index.
+     * A fall without a roll has {@link TargetRoll#AUTOMATIC_FAIL} and roll 0.
      */
     record PsrItem(long id, int round, GamePhase phase, int entityId, int targetNumber, int roll, boolean passed,
-          String reasons) { }
+          String reasons, CheckKind kind, int damage) {
+        PsrItem(long id, int round, GamePhase phase, int entityId, int targetNumber, int roll, boolean passed,
+              String reasons) {
+            this(id, round, phase, entityId, targetNumber, roll, passed, reasons, CheckKind.PILOTING, 0);
+        }
+    }
 
     /**
      * One critical hit on a disclosed unit, from its report lines: the location of the critical hit check ("" when the
@@ -275,6 +297,7 @@ final class GpuReportLog {
     private boolean liveChanged;
     private final List<CombatEvent> combat = new ArrayList<>();
     private final List<MoveEvent> moves = new ArrayList<>();
+    private final Map<Long, Round> pendingChecks = new LinkedHashMap<>();
     private int eventRound;
     private long moveSequence;
     private boolean eventsChanged;
@@ -326,14 +349,30 @@ final class GpuReportLog {
     private int keepRound(int logRound) {
         if (logRound != eventRound) {
             eventRound = logRound;
-            eventsChanged |= !combat.isEmpty() || !moves.isEmpty();
+            eventsChanged |= !combat.isEmpty() || !moves.isEmpty() || !pendingChecks.isEmpty();
             combat.clear();
             moves.clear();
+            pendingChecks.clear();
         }
         return logRound;
     }
 
-    /** Special reports replace the accumulated, provisional phase text; they are not appended as new events. */
+    /** A move may contain several identical rolls. Keep each disclosed check until its full report arrives. */
+    void movementChecks(List<Report> lines, int round) {
+        int shown = keepRound(Math.max(1, displayRound(round)));
+        Map<Long, List<Report>> checks = lines.stream().collect(Collectors.groupingBy(line -> line.checkId,
+              LinkedHashMap::new, Collectors.toCollection(ArrayList::new)));
+        checks.forEach((id, reports) -> {
+            reports.addFirst(new Report(2000));
+            Round result = format(shown, reports);
+            if (result.psr().stream().anyMatch(item -> item.id() == id)
+                  && pendingChecks.putIfAbsent(id, result) == null) {
+                eventsChanged = true;
+            }
+        });
+    }
+
+    /** Other special reports replace the accumulated, provisional phase text. */
     void live(String html, int round, GamePhase phase) {
         if (!phase.isReport() && !html.equals(liveHtml)) {
             liveHtml = html;
@@ -377,7 +416,7 @@ final class GpuReportLog {
           IntFunction<BoardScene.Pixels> icon) {
         List<Report> first = history.isEmpty() ? List.of() : history.getFirst();
         int shown = displayRound(round, first);
-        keepRound(history.isEmpty() ? 0 : Math.max(1, shown));
+        keepRound(history.isEmpty() && !phase.isMovement() ? 0 : Math.max(1, shown));
         boolean changed = history.size() != rounds.size();
         List<Round> next = new ArrayList<>();
         for (int index = 0; index < history.size(); index++) {
@@ -406,6 +445,11 @@ final class GpuReportLog {
                 reported.addAll(saved.entries());
                 saved.psr().stream().filter(item -> item.round() == eventRound).forEach(psr::add);
                 saved.crits().stream().filter(item -> item.round() == eventRound).forEach(crits::add);
+            }
+            psr.forEach(item -> pendingChecks.remove(item.id()));
+            for (Round check : pendingChecks.values()) {
+                reported.addAll(check.entries());
+                psr.addAll(check.psr());
             }
             List<Entry> entries = new ArrayList<>(link(reported, combat, eventRound));
             if (!liveHtml.isBlank()) {
@@ -535,7 +579,11 @@ final class GpuReportLog {
             // unit: it never joins a disclosed unit's entry, and its heat or PSR block starts an entry of its own.
             boolean hiddenSubject = lineStart && named.isEmpty() && report.dataCount() > 0 && report.data(0) == null
                   && (!involved.isEmpty() || id == HEAT_REPORT || PSR_SUBJECTS.contains(id));
-            if (nextPhase != null || header || ATTACK_STARTS.contains(id) || newSubject || hiddenSubject) {
+            boolean startsCheck = report.checkId != 0
+                  && (index == 0 || reports.get(index - 1).checkId != report.checkId);
+            boolean structural = id == 9320 && index + 1 < reports.size() && reports.get(index + 1).messageId == 9325;
+            if (nextPhase != null || header || ATTACK_STARTS.contains(id) || newSubject || hiddenSubject
+                  || startsCheck || id == 9605 || CONTROL_HEADERS.contains(id) || id == 9330 || structural) {
                 flush();
             }
             if (COMBAT_INITIATIVES.contains(id) && ++combatInitiatives > 1) {
@@ -610,7 +658,8 @@ final class GpuReportLog {
 
         /** Classifies the current parts and records their PSR items. */
         private Entry entry(String text, String rolls, List<Link> links) {
-            Kind kind = parts.stream().map(index -> KINDS.get(reports.get(index).messageId)).filter(Objects::nonNull)
+            Kind kind = reports.get(parts.getFirst()).checkId != 0 ? Kind.PSR
+                  : parts.stream().map(index -> KINDS.get(reports.get(index).messageId)).filter(Objects::nonNull)
                   .findFirst().orElse(phaseKind);
             boolean attack = kind == Kind.WEAPON || kind == Kind.PHYSICAL;
             int attackerId = attack && !actor.isEmpty() ? actor.keySet().iterator().next() : Entity.NONE;
@@ -626,6 +675,9 @@ final class GpuReportLog {
             Integer heatGained = null;
             Integer heatSunk = null;
             int subject = Entity.NONE;
+            int first = parts.getFirst();
+            boolean controlBlock = gamePhase == GamePhase.END && CONTROL_HEADERS.contains(reports.get(first).messageId)
+                  && !units(rendered.get(first)).isEmpty();
             String reasons = "";
             String critLocation = "";
             for (int index : parts) {
@@ -650,19 +702,57 @@ final class GpuReportLog {
                               hit));
                     }
                 }
-                if (PSR_REASONS.contains(id)) {
+                if (PSR_REASONS.contains(id) || id == 9320 || id == 2290 && controlBlock) {
                     reasons = compact(Objects.toString(result, ""));
                 }
-                boolean automatic = PSR_AUTOMATIC_FAILURES.contains(id);
-                if (automatic || PSR_ROLLS.containsKey(id)) {
+                boolean automatic = PSR_AUTOMATIC_FAILURES.contains(id) || id == 9340 && controlBlock;
+                // Legacy aerospace rolls need their matching subject: an AirMek ram also uses 9606.
+                int preceding = index == 0 ? -1 : reports.get(index - 1).messageId;
+                boolean checkResult = report.checkResult || switch (id) {
+                    case 9606 -> preceding == 9605;
+                    case 9601 -> preceding == 9600;
+                    case 9325 -> preceding == 9320;
+                    case 9335 -> preceding == 9330;
+                    case 9315, 9360 -> controlBlock && preceding == 2290;
+                    case 9350 -> controlBlock && preceding == 9345;
+                    default -> false;
+                };
+                if (automatic || checkResult || PSR_ROLLS.containsKey(id)) {
                     boolean passed = !automatic && "true".equals(result);
                     Integer psrTarget = automatic ? Integer.valueOf(TargetRoll.AUTOMATIC_FAIL)
-                          : number(report, PSR_ROLLS.get(id));
+                          : number(report, checkResult ? 0 : PSR_ROLLS.get(id));
                     Integer psrRoll = automatic ? Integer.valueOf(0) : number(report, report.dataCount() - 2);
                     critical |= !passed;
                     if (subject != Entity.NONE && psrTarget != null && psrRoll != null) {
-                        PsrItem item = new PsrItem(((long) round << 32) | index, round, gamePhase, subject, psrTarget,
-                              psrRoll, passed, reasons);
+                        long key = report.checkId != 0 ? report.checkId : ((long) round << 32) | index;
+                        CheckKind type = switch (id) {
+                            case 9325 -> CheckKind.STRUCTURE;
+                            case 9335 -> CheckKind.PILOT_INJURY;
+                            case 9315 -> !passed && index + 1 < reports.size()
+                                  && reports.get(index + 1).messageId == 9365
+                                  ? CheckKind.RANDOM_MOVEMENT : CheckKind.CONTROL;
+                            case 9360 -> CheckKind.ALREADY_OUT_OF_CONTROL;
+                            case 9340, 9350 -> CheckKind.RECOVERY;
+                            case 9606 -> CheckKind.LANDING;
+                            case 9601 -> CheckKind.MANEUVER;
+                            case 9611 -> CheckKind.LAUNCH;
+                            case 9613 -> CheckKind.BAY_DOOR;
+                            case 2185 -> CheckKind.PILOTING;
+                            default -> report.checkResult || id == 2190 ? CheckKind.NON_FALL : CheckKind.PILOTING;
+                        };
+                        if (type.group() != Kind.PSR) {
+                            kind = type.group();
+                        }
+                        int damage = 0;
+                        if (!passed && index + 1 < reports.size()) {
+                            Report total = reports.get(index + 1);
+                            if (total.messageId == 9609 && total.checkId == report.checkId
+                                  && units(rendered.get(index + 1)).containsKey(subject)) {
+                                damage = Objects.requireNonNullElse(number(total, 2), 0);
+                            }
+                        }
+                        PsrItem item = new PsrItem(key, round, gamePhase, subject, psrTarget, psrRoll, passed,
+                              reasons, type, damage);
                         psr.add(item);
                         items.add(item.id());
                     }

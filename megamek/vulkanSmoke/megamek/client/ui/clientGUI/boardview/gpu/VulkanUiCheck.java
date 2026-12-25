@@ -15,10 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.lobby.LobbyGameMaster;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
@@ -26,15 +22,19 @@ import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
-import megamek.client.ui.widgets.Vector2;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.board.Coords;
 import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 
@@ -212,9 +212,9 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         }
         view.ui().loading(progress, null, 1);
         var next = draw();
-        int ready = tinted(next, GpuColor.gdx(GpuLoadingGrid.READY), 4);
+        int ready = tinted(next, GpuLoadingGrid.READY, 4);
         // The 1/12 meter fill adds only 140 pixels. Require a filled hexagon as well.
-        if (ready - tinted(first, GpuColor.gdx(GpuLoadingGrid.READY), 4) < Math.min(w, 520)) {
+        if (ready - tinted(first, GpuLoadingGrid.READY, 4) < Math.min(w, 520)) {
             throw new AssertionError("Finished map section did not turn mint");
         }
         int changed = 0;
@@ -236,7 +236,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var replacement = new VulkanLoadProgress(1, 1);
         view.ui().loading(replacement, null, 1);
         // The ready legend stays mint even when there are no finished cells.
-        if (tinted(draw(), GpuColor.gdx(GpuLoadingGrid.READY), 4) >= ready) {
+        if (tinted(draw(), GpuLoadingGrid.READY, 4) >= ready) {
             throw new AssertionError("Stale ready section on reload");
         }
         view.ui().clear();
@@ -436,7 +436,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     }
 
     /** Sample the center of a stroke or the undisturbed board between two dashes. */
-    private void rulerPixel(ByteBuffer pixels, com.badlogic.gdx.math.Vector2 p, int rgba) {
+    private void rulerPixel(ByteBuffer pixels, org.megamek.render.math.Vector2 p, int rgba) {
         int at = 4 * ((int) (view.target().height() - p.y) * view.target().width() + (int) p.x);
         if (rgba == 0) {
             if (pixels.getInt(at) != clean.getInt(at)) { throw new AssertionError("Solid blocked line"); }
@@ -595,14 +595,14 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             physical(clear, state, shot.attacker());
 
             marks(declared, state);
-            int arrows = tinted(draw(), GpuColor.gdx(UiTheme.MINT), 3);
+            int arrows = tinted(draw(), UiTheme.MINT, 3);
             if (arrows < 32) { throw new AssertionError("Firing arrow pixels " + arrows); }
             timeline.playback.review(shot);
             marks(declared, state);
             if (!clean.equals(draw())) { throw new AssertionError("Declared arrow remained during combat"); }
             timeline.playback.review(null);
             marks(declared, state);
-            if (arrows != tinted(draw(), GpuColor.gdx(UiTheme.MINT), 3)) {
+            if (arrows != tinted(draw(), UiTheme.MINT, 3)) {
                 throw new AssertionError("Arrow did not return");
             }
             marks(clear, state);
@@ -626,7 +626,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         return frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
               s.plannedPath(), s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
               s.markers(), s.tactical(), s.rangeLabels(), s.fieldOfView(), s.electronicWarfare(), tags, shells,
-              s.ground()));
+              s.ground(), s.workGhosts()));
     }
 
     /** A master link and a peer network both follow the visibility switch. TAG remains until the scene drops it. */
@@ -752,30 +752,46 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
               state);
         var pixels = draw();
         int w = view.target().width(), h = view.target().height(), bytes = w * h * 4;
-        // Place each changed pixel by the ground behind it. Picking IDs give a slope to the hex that owns its face.
-        var ground = new Matrix4(view.board().projection()).inv();
+        // Rings leave the picking depth untouched. On a cliff, the ground behind a raised edge can be
+        // several hexes away. Check each triangle's footprint in world space and its coverage on screen.
         var hex = attacker.location().coords();
+        var scene = frame.scene();
+        var surfaces = new BoardSurface.Cache();
+        surfaces.installed(view.board().picking().surfaces()::get);
+        record Face(int side, Vector3 a, Vector3 b, Vector3 c) {
+            boolean covers(float x, float y) {
+                return Intersector.isPointInTriangle(x, y, a.x, a.y, b.x, b.y, c.x, c.y);
+            }
+        }
+        var faces = new ArrayList<Face>();
+        GpuBoardMarks.Triangle check = (a, b, c, color, alpha) -> {
+            var tile = BoardGeometry.tile(scene, a.x, a.y);
+            if (tile == null || hex.distance(tile.coords()) != 1 || !BoardGeometry.contains(tile.coords(), b.x, b.y)
+                  || !BoardGeometry.contains(tile.coords(), c.x, c.y)) {
+                throw new AssertionError("Physical ring outside a single neighbour of " + hex);
+            }
+            faces.add(new Face(hex.direction(tile.coords()), pixel(a), pixel(b), pixel(c)));
+        };
+        BoardActionGeometry.draw(scene, surfaces, GpuFireOrders.Snapshot.EMPTY, options, false, check);
         var ringed = new int[6];
         int elsewhere = 0;
         for (int i = 0; i < bytes; i += 4) {
             if (pixels.getInt(i) == clean.getInt(i)) { continue; }
-            int x = i / 4 % w, y = i / 4 / w;
-            var at = new Vector3(2 * (x + .5f) / w - 1, 1 - 2 * (y + .5f) / h, clean.getFloat(2 * bytes + i)).prj(ground);
-            int side = 0;
-            while (side < 6 && !BoardGeometry.contains(hex.translated(side), at.x, at.y)) { side++; }
-            if (side < 6) { ringed[side]++; } else { elsewhere++; }
+            float x = i / 4 % w + .5f, y = i / 4 / w + .5f;
+            int face = 0;
+            while (face < faces.size() && !faces.get(face).covers(x, y)) { face++; }
+            if (face < faces.size()) { ringed[faces.get(face).side()]++; } else { elsewhere++; }
         }
-        var scene = frame.scene();
         int fewest = Integer.MAX_VALUE, around = 0;
         for (int side = 0; side < 6; side++) {
             if (scene.tile(hex.translated(side)) == null) { continue; }
             fewest = Math.min(fewest, ringed[side]);
             around += ringed[side];
         }
-        // An edge pixel blended across a hex border may land on the hex beyond.
+        // GPU subpixel rounding can admit a pixel just outside a projected edge.
         if (fewest < 16 || elsewhere * 100 > around) {
             throw new AssertionError("Physical rings: " + fewest + " pixels on the faintest neighbour, " + elsewhere
-                  + " on other hexes");
+                  + " outside the projected rings");
         }
         marks(frame, state);
         if (!clean.equals(draw())) { throw new AssertionError("Stale physical attack rings"); }
@@ -812,7 +828,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         view.units().arrivals(cues, frame.panels().move());
         marks(frame, state);
         var arrival = new GpuArrivalCues.Arrival(1, GpuBattleStatus.Side.ENEMY, "Arrival", hex,
-              frame.scene().boardId(), TimeUtils.millis() - 110);
+              frame.scene().boardId(), System.currentTimeMillis() - 110);
         cues.notices().add(arrival);
         if (clean.equals(draw())) { throw new AssertionError("Missing arrival flash"); }
         cues.notices().clear();
@@ -894,7 +910,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var colors = Map.of(band, Color.rgb888(Color.GREEN));
         marks(route, state);
         var ui = view.ui();
-        var ghost = ui.route(route, GpuEditorPreview.Data.NONE, colors);
+        var ghost = ui.route(route, colors);
         var pulse = ui.plottedPulse();
         if (ghost == null || ghost.arrival().facing() != 2 || pulse == null || pulse.length() <= 0) {
             throw new AssertionError("Missing plotted destination, facing or pulse");
@@ -915,13 +931,13 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var cover = covered(scene, unit);
         var hidden = planned(frame, walk(scene, unit, cover, band));
         marks(hidden, state);
-        ui.route(hidden, GpuEditorPreview.Data.NONE, colors);
+        ui.route(hidden, colors);
         view.units().route(null);
         var end = pixel(GpuMoveRoute.on(scene, new BoardSurface.Cache(), scene.tile(cover),
               BoardGeometry.center(cover, 0), GpuMoveRoute.LIFT));
         if (!changedNear(draw(), end, 1)) { throw new AssertionError("Covered destination " + cover + " hid its route"); }
         marks(frame, state);
-        view.units().route(ui.route(frame, GpuEditorPreview.Data.NONE, colors));
+        view.units().route(ui.route(frame, colors));
         if (ui.plottedPulse() != null || !clean.equals(draw())) { throw new AssertionError("Stale plotted route"); }
         System.out.println("Verified plotted route pulse, facing override, ghost surge, a destination drawn over the "
               + "scene that covers it, and clearing");

@@ -13,6 +13,7 @@ import jakarta.annotation.Nullable;
 import megamek.client.Client;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
+import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.clientGUI.tooltip.HexTooltip;
 import megamek.client.ui.clientGUI.tooltip.PilotToolTip;
 import megamek.client.ui.clientGUI.tooltip.TipUtil;
@@ -62,6 +63,7 @@ import megamek.common.units.SmallCraft;
 import megamek.common.units.Tank;
 import megamek.common.units.VTOL;
 import megamek.common.weapons.bayWeapons.BayWeapon;
+import megamek.common.weapons.handlers.WeaponOrderHandler;
 
 /**
  * EDT service for the unit record of the card unit: what the unit panel shows (the Unit Display's content, the record
@@ -320,7 +322,7 @@ final class GpuUnitRecord {
     }
 
     private final GpuBoardSource source;
-    // GL thread writes, EDT reads at the next capture, as GpuBoardSource's card unit.
+    // Render thread writes, EDT reads at the next capture, as GpuBoardSource's card unit.
     private volatile boolean sheetOpen;
     // EDT state. The readout and the battle value are the capture's costly parts, so they have their own change key:
     // the unit instance, which the client replaces on every server update, and the rest of the record, which local
@@ -335,7 +337,7 @@ final class GpuUnitRecord {
     }
 
     /**
-     * GL thread: whether the unit sheet is open. Only then does the capture include the details that only the sheet
+     * Render thread: whether the unit sheet is open. Only then does the capture include the details that only the sheet
      * shows (the weapons' statistics, bay weapons, quirks and ammunition choices, and the unit's details other than its
      * carrier and carried units), which cost more than the rest of the record; the next capture follows the change.
      */
@@ -1070,7 +1072,7 @@ final class GpuUnitRecord {
         return mounted.isRearMounted() ? location + " (R)" : location;
     }
 
-    // GL-safe commands. Each names the unit of the record the view shows, is posted through the source's input guard,
+    // Commands from the render thread. Each names the unit of the record the view shows, is posted through the source's input guard,
     // then rechecks that the local player owns that unit and that the Unit Display would offer the action now, and runs
     // the Unit Display's own action.
 
@@ -1093,6 +1095,29 @@ final class GpuUnitRecord {
      */
     void moveWeapon(int unitId, int eqNum, int delta) {
         source.command(() -> move(unitId, eqNum, delta));
+    }
+
+    /** The inspected unit need not be the phase display's current entity. */
+    void saveWeaponOrder(int unitId) {
+        source.command(() -> {
+            Entity entity = ownUnit(unitId);
+            if (entity == null || gui().getMenuBar() == null || GpuMenuCommands.enabledItem(gui().getMenuBar(),
+                  item -> ClientGUI.FIRE_SAVE_WEAPON_ORDER.equals(item.getActionCommand())) == null) {
+                return;
+            }
+            Map<Integer, Integer> order = entity.getCustomWeaponOrder();
+            if (entity.getChassis().isBlank() || entity.getModel() == null || entity.getModel().isBlank()
+                  || (entity.getWeaponSortOrder().isCustom() && (order == null || order.isEmpty()))) {
+                gui().addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.unit.orderUnavailable"));
+                return;
+            }
+            // The handler retains its map until shutdown; subsequent drags must not alter this default.
+            WeaponOrderHandler.setWeaponOrder(entity.getChassis(), entity.getModel(), entity.getWeaponSortOrder(),
+                  order == null ? null : Map.copyOf(order));
+            WeaponDisplayData.sendWeaponOrder(gui().getClient(), entity);
+            gui().addToast(ToastLevel.INFO, Messages.getString("GpuBoard.hud.unit.orderSaved",
+                  entity.getChassis(), entity.getModel()));
+        });
     }
 
     /** Starts or cancels dumping an ammunition bin (or jettisoning a weapon) of the unit, once confirmed. */

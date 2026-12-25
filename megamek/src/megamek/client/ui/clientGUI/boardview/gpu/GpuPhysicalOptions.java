@@ -114,7 +114,7 @@ final class GpuPhysicalOptions {
         return targets;
     }
 
-    // GL-safe commands. Each is posted through the source's input guard, then rechecks that the local player still
+    // Commands from the render thread. Each is posted through the source's input guard, then rechecks that the local player still
     // declares the physical attacks of the unit the last capture showed, and calls the physical display.
 
     /** Makes an adjacent target the physical display's target. */

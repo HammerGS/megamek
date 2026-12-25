@@ -13,21 +13,25 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
-import megamek.client.ui.gdx.UiHexSides;
+import megamek.client.ui.toolkit.UiHexSides;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.SplitPane;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector2;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** Drive real window input across a scene rebuild while the document is still receiving the same drag. */
 final class VulkanStrokeCheck {
     private static final Coords A = new Coords(6, 5), B = new Coords(6, 8), C = new Coords(10, 8), D = new Coords(10, 5);
+    private static final Coords HOUSE = new Coords(8, 8);
     private final GpuMapSource source;
     private long deadline;
     private int step, waiting;
     private VulkanEditorStroke stroke;
+    private VulkanScene.Picking original;
+    private String building;
+    private int moves;
 
     private VulkanStrokeCheck(GpuMapSource source) { this.source = source; }
 
@@ -35,7 +39,11 @@ final class VulkanStrokeCheck {
         var opening = new FutureTask<>(() -> {
             var editor = new BoardEditorSession();
             editor.open(Board.createEmptyBoard(17, 17), null);
-            editor.command(new Command(Action.TOOL, BoardEditorSession.Tool.SCULPT.name()), null);
+            editor.command(new Command(Action.ASSET, "buildings/debug/debug-authored"), null);
+            editor.pointer(HOUSE, 0, 0, false);
+            editor.finishStroke();
+            var id = editor.board().getHex(HOUSE).getDecorations().getFirst().id();
+            editor.command(new Command(Action.SELECT_AT, HOUSE.getX() + "," + HOUSE.getY(), id), null);
             return new GpuMapSource(editor.game(), null, editor);
         });
         SwingUtilities.invokeAndWait(opening);
@@ -45,9 +53,9 @@ final class VulkanStrokeCheck {
             var loop = new VulkanBoardLoop(window, -1, System.nanoTime());
             loop.onPresented(check::presented);
             loop.run(filter, offsets, opening, null);
-            if (check.step != 6 || check.waiting == 0) { throw new AssertionError("Incomplete editor drag"); }
-            System.out.println("Verified continuous sculpt, turns, one undo, Ctrl-drag, interrupted release and "
-                  + check.waiting + " frames with the previous terrain visible");
+            if (check.step != 8 || check.waiting == 0) { throw new AssertionError("Incomplete editor drag"); }
+            System.out.println("Verified authored building drag and release, continuous sculpt, turns, one undo, "
+                  + "Ctrl-drag, interrupted release and " + check.waiting + " frames with the previous terrain visible");
         } finally {
             SwingUtilities.invokeAndWait(source::close);
         }
@@ -80,17 +88,48 @@ final class VulkanStrokeCheck {
         if (frame.scene().tiles() != scene.tiles() || view.board().scene().tiles() != scene.tiles()) {
             throw new AssertionError("Presented input, picking and terrain disagree");
         }
-        if (step != 0 && System.nanoTime() > deadline) { throw new AssertionError("Stalled at drag step " + step); }
+        if (deadline == 0) { deadline = System.nanoTime() + 30_000_000_000L; }
+        if (System.nanoTime() > deadline) { throw new AssertionError("Stalled at drag step " + step); }
         switch (step) {
             case 0 -> {
-                deadline = System.nanoTime() + 30_000_000_000L;
+                var picking = view.board().picking();
+                if (original == null) {
+                    original = picking;
+                    building = source.editorState().object();
+                    source.editorPointer(HOUSE, 0, 0, false, building, frame.boardGeneration());
+                } else {
+                    if (original != picking) { throw new AssertionError("Rebuilt the terrain during an authored drag"); }
+                    checkPose(picking, true);
+                }
+                if (moves < 20) {
+                    source.editorPointer(HOUSE, ++moves / 100.0, 0, true, building, frame.boardGeneration());
+                } else {
+                    // No new position on release. The last preview still needs a real terrain installation.
+                    source.endEditorStroke();
+                    step++;
+                }
+                flush();
+            }
+            case 1 -> {
+                if (original == view.board().picking()) { return; }
+                checkPose(view.board().picking(), false);
+                original = null;
+                source.editorCommand(new Command(Action.UNDO), frame.boardGeneration());
+                source.editorCommand(new Command(Action.UNDO), frame.boardGeneration());
+                source.editorCommand(new Command(Action.TOOL, BoardEditorSession.Tool.SCULPT.name()),
+                      frame.boardGeneration());
+                flush();
+                step++;
+            }
+            case 2 -> {
+                if (view.board().picking().objects().get(building) != null) { return; }
                 VulkanClientCheck.beginDrag(view, A, B);
                 stroke = input.stroke();
                 if (stroke == null) { throw new AssertionError("Press did not begin sculpting"); }
                 flush();
                 step++;
             }
-            case 1 -> {
+            case 3 -> {
                 // The first publication must permit another input sample before its replacement is installed.
                 line(scene, A, B, 0);
                 waiting++;
@@ -99,7 +138,7 @@ final class VulkanStrokeCheck {
                 flush();
                 step++;
             }
-            case 2 -> {
+            case 4 -> {
                 if (input.stroke() != stroke) { throw new AssertionError("Install broke the held drag"); }
                 if (scene.tile(A).elevation() == 0) { waiting++; return; }
                 line(scene, A, B, 1);
@@ -109,7 +148,7 @@ final class VulkanStrokeCheck {
                 flush();
                 step++;
             }
-            case 3 -> {
+            case 5 -> {
                 if (scene.tile(D).elevation() == 0) { return; }
                 line(scene, A, B, 1);
                 line(scene, B, C, 1);
@@ -118,7 +157,7 @@ final class VulkanStrokeCheck {
                 flush();
                 step++;
             }
-            case 4 -> {
+            case 6 -> {
                 if (scene.tile(A).elevation() != 0) { return; }
                 line(scene, A, B, 0);
                 line(scene, B, C, 0);
@@ -134,7 +173,7 @@ final class VulkanStrokeCheck {
                 flush();
                 step++;
             }
-            case 5 -> {
+            case 7 -> {
                 if (scene.tile(A).elevation() == 0) { return; }
                 line(scene, A, B, -1);
                 try {
@@ -147,6 +186,13 @@ final class VulkanStrokeCheck {
                 step++;
             }
             default -> throw new AssertionError("Presented after close");
+        }
+    }
+
+    private void checkPose(VulkanScene.Picking picking, boolean held) {
+        var item = picking.objects().get(building);
+        if (held != source.editorAuthoredGesture() || item == null || Math.abs(item.object().x() - moves / 100.0) > 1e-6) {
+            throw new AssertionError("Wrong authored pose at drag sample " + moves + ", held=" + held);
         }
     }
 
@@ -327,17 +373,19 @@ final class VulkanStrokeCheck {
             var shown = sides.localToAscendantCoordinates(scroll.getActor(), new Vector2());
             scroll.scrollTo(shown.x, shown.y, sides.getWidth(), sides.getHeight(), false, true);
             scroll.updateVisualScroll();
-            Vector2 pixel = null;
-            for (float y = 0; pixel == null && y < sides.getHeight(); y += 2) {
-                for (float x = 0; pixel == null && x < sides.getWidth(); x += 2) {
-                    var point = sides.localToStageCoordinates(new Vector2(x, y));
-                    if (sides.sideAt(x, y) == side && stage.hit(point.x, point.y, true) == sides) {
-                        pixel = stage.stageToScreenCoordinates(point);
-                    }
-                }
+            // Aim at the middle of the visible side. A corner shared by two sides can round to either one
+            // at fractional UI scales. Use the same framebuffer pixel for the visibility check and the click.
+            double angle = Math.toRadians(side * 60);
+            float reach = Math.min(sides.getWidth(), sides.getHeight()) / 3;
+            var pixel = sides.localToScreenCoordinates(new Vector2(
+                  sides.getWidth() / 2 + reach * (float) Math.sin(angle),
+                  sides.getHeight() / 2 + reach * (float) Math.cos(angle)));
+            int x = Math.round(pixel.x), y = Math.round(pixel.y);
+            var point = stage.screenToStageCoordinates(new Vector2(x, y));
+            if (stage.hit(point.x, point.y, true) != sides) {
+                throw new AssertionError("Cliff edge " + side + " is not exposed");
             }
-            if (pixel == null) { throw new AssertionError("Cliff edge " + side + " is not exposed"); }
-            click(view, new Vector2((pixel.x + .5f) / size.ratioX(), (pixel.y + .5f) / size.ratioY()), 0);
+            click(view, new Vector2((x + .5f) / size.ratioX(), (y + .5f) / size.ratioY()), 0);
             frame = publish();
             var edge = source.editorState().property("cliff_top");
             if (edge == null || edge.exits() != (2 << side) - 1) {

@@ -11,7 +11,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -20,14 +19,10 @@ import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class BuildingRubbleTest {
     private static final Coords AT = new Coords(11, 5);
-
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     private static List<BoardScene.Feature> capture(Hex hex) {
         var structures = TilesetScenery.structureModels(hex);
@@ -158,7 +153,7 @@ class BuildingRubbleTest {
                 var original = Map.copyOf(source.emissions);
                 assertTrue(original.containsValue(RigidGlb.Emission.NIGHT));
                 var model = KitDoors.model(kit, lod, GpuBuilding.placements(kit, broken, lod), broken.doors(), "partial");
-                assertEquals(3, model.nodes.size);
+                assertEquals(3, model.nodes.size());
                 var core = BuildingRubble.debris(feature.ruin());
                 for (int level = 0; level < 3; level++) {
                     var node = ConnectedKit.node(model, "partial-storey" + level);

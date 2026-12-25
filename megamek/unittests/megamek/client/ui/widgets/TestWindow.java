@@ -17,6 +17,7 @@ public final class TestWindow implements Host {
     public String clipboard;
     public int width;
     public int height;
+    public float contentScale = 1;
     public int pointerX;
     public int pointerY;
     private final Queue<Runnable> tasks = new ArrayDeque<>();
@@ -44,11 +45,8 @@ public final class TestWindow implements Host {
     @Override public void cursor(Cursor shape) { }
     @Override public int width() { return width; }
     @Override public int height() { return height; }
-    @Override public int pixelWidth() { return width; }
-    @Override public int pixelHeight() { return height; }
-    @Override public float contentScale() { return 1; }
+    @Override public float contentScale() { return contentScale; }
     @Override public float delta() { return 0; }
-    @Override public int framesPerSecond() { return 0; }
     @Override public void frameCap(int framesPerSecond) { }
 
     @Override

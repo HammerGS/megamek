@@ -80,7 +80,7 @@ class GpuPaperdollsTest {
     }
 
     @Test
-    void everyFileParsesWithoutDesktopOrLibGdxClasses() throws Exception {
+    void everyFileParsesWithoutDesktopOrGraphicsLibraries() throws Exception {
         Class<?> type = Class.forName(GpuPaperdolls.class.getName(), true, new NoDesktop(getClass().getClassLoader()));
         Constructor<?> constructor = type.getDeclaredConstructor(Path.class);
         constructor.setAccessible(true);
@@ -283,7 +283,7 @@ class GpuPaperdollsTest {
     }
 
     /**
-     * Loads GpuPaperdolls and its nested types without desktop or libGDX classes. The test's own loader
+     * Loads GpuPaperdolls and its nested types without desktop or native rendering classes. The test's own loader
      * supplies the remaining dependencies.
      */
     private static final class NoDesktop extends ClassLoader {
@@ -294,7 +294,7 @@ class GpuPaperdollsTest {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (name.startsWith("java.awt.") || name.startsWith("javax.imageio.")
-                  || name.startsWith("org.apache.batik.") || name.startsWith("com.badlogic.gdx.")) {
+                  || name.startsWith("org.apache.batik.") || name.startsWith("org.lwjgl.")) {
                 throw new ClassNotFoundException("Unexpected rendering dependency: " + name);
             }
             String own = GpuPaperdolls.class.getName();

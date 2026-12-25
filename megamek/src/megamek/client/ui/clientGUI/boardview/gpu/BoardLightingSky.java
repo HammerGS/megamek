@@ -1,9 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.planetaryConditions.AtmosphericTaint;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /** Incident sky distribution, independent of the illustrative backdrop and the one shadow-casting light. */
 final class BoardLightingSky {
@@ -48,7 +48,7 @@ final class BoardLightingSky {
             // Taint also colors a moonless sky. This diffuse allowance has no source bearing or shadow direction.
             float[] fill = calibratedDistribution(source,
                   new double[] { source.readability.r, source.readability.g, source.readability.b }, true);
-            for (int i = 0; i < pixels.length; i++) { pixels[i] += fill[i]; }
+            for (int i = 0; i < pixels.length / 2; i++) { pixels[i] += fill[i]; }
         } else {
             // Clear air and vacuum retain their existing uniform allowance exactly.
             for (int i = 0; i < WIDTH * HEIGHT / 2; i++) {
@@ -64,22 +64,22 @@ final class BoardLightingSky {
     }
 
     private static float[] calibratedDistribution(Source source, double[] budget, boolean isotropic) {
-        float[] pixels = new float[WIDTH * HEIGHT * 3];
-        if (source.density > 0 && budget[0] + budget[1] + budget[2] > 0) {
-            float[] clear = distribution(source, 0, isotropic);
-            double[] clearUpward = upward(clear);
-            pixels = source.taint.isBreathable() || source.taintStrength == 0
-                  ? clear : distribution(source, source.taintStrength, isotropic);
-            for (int i = 0; i < pixels.length; i++) {
-                // The isotropic gameplay allowance starts uniform. Apply only the optical change relative to
-                // clear air at this direction; using the clear slab itself would jump at infinitesimal taint.
-                double reference = isotropic ? clear[i] : clearUpward[i % 3];
-                pixels[i] *= (float) (budget[i % 3] / Math.max(1e-12, reference));
-            }
-            double[] tinted = upward(pixels);
-            double gain = luminance(budget) / Math.max(1e-12, luminance(tinted));
-            for (int i = 0; i < pixels.length; i++) { pixels[i] *= (float) gain; }
+        if (source.density <= 0 || budget[0] + budget[1] + budget[2] <= 0) {
+            return new float[WIDTH * HEIGHT * 3];
         }
+        float[] clear = distribution(source, 0, isotropic);
+        double[] clearUpward = isotropic ? null : upward(clear);
+        float[] pixels = source.taint.isBreathable() || source.taintStrength == 0
+              ? clear : distribution(source, source.taintStrength, isotropic);
+        for (int i = 0; i < pixels.length / 2; i++) {
+            // The isotropic gameplay allowance starts uniform. Apply only the optical change relative to
+            // clear air at this direction; using the clear slab itself would jump at infinitesimal taint.
+            double reference = isotropic ? clear[i] : clearUpward[i % 3];
+            pixels[i] *= (float) (budget[i % 3] / Math.max(1e-12, reference));
+        }
+        double[] tinted = upward(pixels);
+        double gain = luminance(budget) / Math.max(1e-12, luminance(tinted));
+        for (int i = 0; i < pixels.length / 2; i++) { pixels[i] *= (float) gain; }
         return pixels;
     }
 

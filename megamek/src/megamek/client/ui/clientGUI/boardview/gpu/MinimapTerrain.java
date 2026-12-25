@@ -5,10 +5,9 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.MathUtils;
 import megamek.common.Hex;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Color;
 
 /**
  * The terrain facts a minimap needs, captured solely from map content, without resolving visual assets. Thumbnails
@@ -87,7 +86,7 @@ record MinimapTerrain(int elevation, int waterDepth, boolean frozen, BoardScene.
         Color colour = new Color(ground());
         if (road) { colour.lerp(ROAD, .4f); }
         if (bridge) { colour.lerp(BRIDGE, .6f); }
-        colour.mul(MathUtils.clamp(1 + ELEVATION_SHADE * elevation, .7f, 1.3f));
+        colour.mul(Math.clamp(1 + ELEVATION_SHADE * elevation, .7f, 1.3f));
         colour.a = 1;
         return Color.rgba8888(colour);
     }

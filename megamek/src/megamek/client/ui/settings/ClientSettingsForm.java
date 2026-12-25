@@ -25,6 +25,7 @@ import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.LabelDisplayStyle;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuGraphicsCard;
 import megamek.client.ui.panels.CommonSettingsPane;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
@@ -88,7 +89,7 @@ public final class ClientSettingsForm extends SettingsForm {
     public static final String FOLDERS = "folders";
     /** The extension of the 3D board's tileset files. */
     static final String TILESET = ".tileset";
-    /** The images the board editor can trace over the board: those libGDX reads. */
+    /** Image formats supported by the board editor trace layer. */
     static final List<String> IMAGE_EXTENSIONS = List.of("png", "jpg", "jpeg", "bmp");
     /** The ProtoMek point codes' first letters, as the client preferences keep them: A, Alpha and alpha. */
     static final List<String> UNIT_START_CHARS = List.of("65", "913", "945");
@@ -212,17 +213,23 @@ public final class ClientSettingsForm extends SettingsForm {
         this(gui, client, () -> { });
     }
 
-    /**
-     * @param gui          the GUI preferences, {@link GUIPreferences#getInstance()} outside the tests
-     * @param client       the client preferences, {@link PreferenceManager#getClientPreferences()} outside the tests
-     * @param bindsChanged runs, on the Swing thread, after a write changed any key binding: outside the tests
-     *                     {@link KeyBindParser#writeKeyBindings()}, which stores them and tells the views
-     */
     public ClientSettingsForm(IPreferenceStore gui, ClientPreferences client, Runnable bindsChanged) {
+        this(gui, client, bindsChanged, List.of());
+    }
+
+    /**
+     * @param gui           the GUI preferences, {@link GUIPreferences#getInstance()} outside the tests
+     * @param client        the client preferences, {@link PreferenceManager#getClientPreferences()} outside the tests
+     * @param bindsChanged  runs, on the Swing thread, after a write changed any key binding: outside the tests
+     *                      {@link KeyBindParser#writeKeyBindings()}, which stores them and tells the views
+     * @param graphicsCards the adapter names from {@link GpuGraphicsCard#selectableCards()}, in enum order
+     */
+    public ClientSettingsForm(IPreferenceStore gui, ClientPreferences client, Runnable bindsChanged,
+          List<String> graphicsCards) {
         this.bindsChanged = bindsChanged;
         userDirOverridden = client.isUserDirOverridden();
         pages.add(audio(gui));
-        pages.add(display(gui, client));
+        pages.add(display(gui, client, graphicsCards));
         pages.add(keyboard(gui));
         BIND_PAGES.forEach(page -> pages.add(binds(page)));
         pages.add(warnings(gui));
@@ -254,7 +261,7 @@ public final class ClientSettingsForm extends SettingsForm {
     /** The form over the player's preferences; Swing thread. */
     public static ClientSettingsForm current() {
         return new ClientSettingsForm(GUIPreferences.getInstance(), PreferenceManager.getClientPreferences(),
-              KeyBindParser::writeKeyBindings);
+              KeyBindParser::writeKeyBindings, GpuGraphicsCard.selectableCards());
     }
 
     /**
@@ -298,12 +305,17 @@ public final class ClientSettingsForm extends SettingsForm {
               searchText(AUDIO, title, Messages.getString("ClientSettings.audio.keywords")));
     }
 
-    private Page display(IPreferenceStore gui, ClientPreferences client) {
+    private Page display(IPreferenceStore gui, ClientPreferences client, List<String> graphicsCards) {
         List<Section> sections = new ArrayList<>();
         sections.add(section(DISPLAY, "scale", "ClientSettings.display.scale",
               percent(gui, GUIPreferences.GUI_SCALE, "ClientSettings.display.guiScale", List.of("70", "240", "10")),
               percent(gui, GUIPreferences.BOARD_UI_SCALE, "ClientSettings.display.hudScale",
                     List.of("50", "100", "5"))));
+        if (graphicsCards.size() == GpuGraphicsCard.values().length) {
+            sections.add(section(DISPLAY, "graphics", "ClientSettings.display.graphics",
+                  row(gui, GUIPreferences.BOARD_VIEW_3D_GRAPHICS_CARD, Kind.CHOICE, "ClientSettings.display.graphics",
+                        Arrays.stream(GpuGraphicsCard.values()).map(Enum::name).toList(), graphicsCards)));
+        }
         List<String> languages = List.of(Messages.getString("CommonSettingsDialog.locale.English"),
               Messages.getString("CommonSettingsDialog.locale.Deutsch"),
               Messages.getString("CommonSettingsDialog.locale.Russian"),
@@ -845,6 +857,9 @@ public final class ClientSettingsForm extends SettingsForm {
 
     @Override
     public String text(String name) {
+        if (GUIPreferences.BOARD_VIEW_3D_GRAPHICS_CARD.equals(name) && values.containsKey(name)) {
+            return GpuGraphicsCard.selection(values.get(name)).name();
+        }
         return values.getOrDefault(name, "");
     }
 
@@ -917,12 +932,15 @@ public final class ClientSettingsForm extends SettingsForm {
 
     /** @return whether the setting differs from its shipped default */
     public boolean customized(String name) {
-        Setting setting = settings.get(name);
-        return setting != null && !Objects.equals(values.get(name), defaultOf(setting));
+        String shipped = defaultText(name);
+        return shipped != null && !Objects.equals(values.get(name), shipped);
     }
 
     @Override
     public @Nullable String defaultText(String name) {
+        if (GUIPreferences.BOARD_VIEW_3D_GRAPHICS_CARD.equals(name)) {
+            return null;
+        }
         Setting setting = settings.get(name);
         return setting == null ? null : defaultOf(setting);
     }
@@ -1003,11 +1021,16 @@ public final class ClientSettingsForm extends SettingsForm {
         pages.forEach(this::defaults);
     }
 
-    /** Resets the page's settings to their shipped defaults, but for a user's folder the launcher sets. */
+    /** As in Tuning, resetting other settings must not clear the player's hardware choice. */
     public void defaults(Page page) {
         page.sections().stream().flatMap(section -> section.rows().stream())
               .filter(row -> !(userDirOverridden && ClientPreferences.USER_DIR.equals(row.name())))
-              .forEach(row -> values.put(row.name(), defaultOf(settings.get(row.name()))));
+              .forEach(row -> {
+                  String shipped = defaultText(row.name());
+                  if (shipped != null) {
+                      values.put(row.name(), shipped);
+                  }
+              });
     }
 
     /**

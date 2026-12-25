@@ -20,6 +20,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.awt.Color;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.util.ArrayList;
@@ -30,11 +31,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.FutureTask;
 import java.util.stream.Collectors;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import megamek.client.Client;
 import megamek.client.event.BoardViewEvent;
 import megamek.client.ui.Messages;
+import megamek.client.ui.SharedUtility;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.TacticalMark.Envelope;
@@ -50,6 +53,9 @@ import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.common.Hex;
 import megamek.common.ManeuverType;
 import megamek.common.Player;
+import megamek.common.actions.AirGroundAttack;
+import megamek.common.bays.ASFBay;
+import megamek.common.bays.SmallCraftBay;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.enums.BasementType;
@@ -65,6 +71,7 @@ import megamek.common.loaders.MekFileParser;
 import megamek.common.moves.MovePath;
 import megamek.common.moves.MoveStep;
 import megamek.common.options.OptionsConstants;
+import megamek.common.rolls.TargetRoll;
 import megamek.common.rules.RulesManager;
 import megamek.common.rules.core.CoreRulesManager;
 import megamek.common.rules.totalwarfare.TWRulesManager;
@@ -226,6 +233,558 @@ class GpuMovePlanTest {
         GpuMovePlan.Traits space = GpuMovePlan.Traits.of(fighter, new MovePath(game, fighter), false, flight);
         assertFalse(space.elevates(), "A space map has no altitude, so no stepper");
         assertFalse(space.altitude(), "Nor an altitude to name Landed");
+    }
+
+    private static Entity spaceFighter(GpuMovementFixture moving, boolean vector) throws Exception {
+        onSwing(() -> {
+            moving.board.game.getBoard().setBoardType(megamek.common.board.BoardType.FAR_SPACE);
+            moving.board.game.getOptions().getOption(OptionsConstants.ADVANCED_AERO_RULES_ADVANCED_MOVEMENT)
+                  .setValue(vector);
+            return null;
+        });
+        Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+        ((IAero) fighter).setCurrentVelocity(5);
+        ((IAero) fighter).setNextVelocity(5);
+        if (vector) {
+            fighter.setVectors(new int[] { 0, 4, 0, 0, 0, 0 });
+        }
+        return select(moving, fighter, 5, new Coords(4, 12));
+    }
+
+    @Test
+    void standardSpaceVelocityStopsAtMaximumThrustAndRejectsUnreachableClicks() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            onSwing(() -> {
+                moving.board.game.getBoard().setBoardType(megamek.common.board.BoardType.FAR_SPACE);
+                return null;
+            });
+            Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Chippewa CHP-W7.blk"))
+                  .getEntity();
+            ((IAero) fighter).setCurrentVelocity(0);
+            ((IAero) fighter).setNextVelocity(0);
+            Coords start = new Coords(4, 12);
+            select(moving, fighter, 5, start);
+            GpuMovePlan plan = plan(moving);
+            for (int thrust = 0; thrust < 8; thrust++) {
+                assertTrue(speedEnabled(moving, MoveCommand.MOVE_ACC), "Thrust spent: " + thrust);
+                moving.command(MoveCommand.MOVE_ACC);
+            }
+            assertFalse(speedEnabled(moving, MoveCommand.MOVE_ACC));
+            moving.command(MoveCommand.MOVE_ACC);
+            GpuFlight full = shown(moving).traits().flight();
+            assertEquals(8, full.thrust());
+            assertEquals(8, full.velocity());
+            assertTrue(full.overThrust());
+            List<MoveStepType> acceleration = stepTypes(moving);
+            megamekClick(moving, start.translated(0, 9));
+            assertEquals(acceleration, stepTypes(moving));
+            megamekClick(moving, start.translated(0, 2).translated(1));
+            assertEquals(acceleration, stepTypes(moving));
+            plan.undo();
+            settle();
+            assertTrue(speedEnabled(moving, MoveCommand.MOVE_ACC));
+            moving.command(MoveCommand.MOVE_ACC);
+            megamekClick(moving, start.translated(0, 8));
+            Snapshot complete = shown(moving);
+            assertTrue(complete.legal());
+            assertEquals(0, complete.traits().flight().left());
+            assertEquals(start.translated(0, 8), complete.destination());
+        }
+    }
+
+    @Test
+    void standardSpaceShilonePreviewsTheLastAffordableTurnAndSeparatesHighGChecks() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            onSwing(() -> {
+                moving.board.game.getBoard().setBoardType(megamek.common.board.BoardType.FAR_SPACE);
+                return null;
+            });
+            Entity fighter = new MekFileParser(new File("testresources/data/mekfiles/Shilone SL-17.blk")).getEntity();
+            ((IAero) fighter).setCurrentVelocity(5);
+            ((IAero) fighter).setNextVelocity(5);
+            fighter.getCrew().setPiloting(4, 0);
+            Coords start = new Coords(4, 15);
+            select(moving, fighter, 5, start);
+            GpuMovePlan plan = plan(moving);
+            var initial = shown(moving).traits().flight();
+            assertEquals(new GpuFlight.Speed(4, 8, 2, 2), initial.space().decelerate());
+            assertEquals(new GpuFlight.Speed(6, 8, 3, 3), initial.space().accelerate());
+            assertTrue(stepTypes(moving).isEmpty());
+            for (int thrust = 1; thrust <= 9; thrust++) {
+                moving.command(MoveCommand.MOVE_ACC);
+                GpuFlight flight = shown(moving).traits().flight();
+                assertEquals(5 + thrust, flight.velocity());
+                if (thrust == 4) {
+                    assertEquals(new GpuFlight.Speed(10, 4, 5, 5), flight.space().accelerate());
+                    assertEquals(4, flight.turnLeft().cost());
+                }
+            }
+            Snapshot full = shown(moving);
+            assertNull(full.traits().flight().space().accelerate());
+            assertEquals(9, full.traits().flight().turnRight().cost());
+            assertEquals(List.of(new GpuFlight.Roll(GpuFlight.Risk.OVER_SI, 5)), full.traits().flight().rolls());
+            assertTrue(full.rolls().stream().anyMatch(r -> r.coords().equals(start)
+                  && r.text().equals("Structural damage 7+\nControl roll 5+ (End Phase)")), full.rolls()::toString);
+            plan.flyOn();
+            Snapshot flown = shown(moving);
+            assertTrue(flown.legal());
+            assertTrue(flown.rolls().stream().anyMatch(r -> r.coords().equals(start)
+                  && r.text().equals("Structural damage 7+")), flown.rolls()::toString);
+            assertTrue(flown.rolls().stream().anyMatch(r -> r.coords().equals(start.translated(0, 14))
+                  && r.text().equals("Control roll 5+ (End Phase)")));
+        }
+    }
+
+    @Test
+    void standardSpaceCountsThrustSpentTurningInTheSameHexAfterFlight() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, false);
+            ((IAero) fighter).setSI(3);
+            GpuMovePlan plan = plan(moving);
+            plan.advanceSpace(false);
+            settle();
+            plan.turn(1);
+            Snapshot once = shown(moving);
+            assertEquals(2, once.cost());
+            assertTrue(once.rolls().stream().noneMatch(r -> r.text().contains("Structural damage")));
+            plan.turn(1);
+            Snapshot twice = shown(moving);
+            assertEquals(4, twice.cost());
+            assertTrue(twice.rolls().stream().anyMatch(r -> r.coords().equals(once.destination())
+                  && r.text().contains("Structural damage")), twice.rolls()::toString);
+        }
+    }
+
+    @Test
+    void standardSpaceNextTurnVelocityAlsoUsesThisTurnsThrust() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, false);
+            GpuMovePlan plan = plan(moving);
+            plan.advanceSpace(false);
+            settle();
+            plan.flyOn();
+            assertTrue(shown(moving).legal());
+            for (int i = 0; i < fighter.getRunMP(); i++) {
+                moving.command(MoveCommand.MOVE_ACCELERATION);
+            }
+            assertFalse(speedEnabled(moving, MoveCommand.MOVE_ACCELERATION));
+            moving.command(MoveCommand.MOVE_ACCELERATION);
+            assertEquals(fighter.getRunMP(), shown(moving).traits().flight().thrust());
+            assertTrue(shown(moving).legal());
+        }
+    }
+
+    private static boolean speedEnabled(GpuMovementFixture moving, MoveCommand command) throws Exception {
+        return onSwing(() -> moving.display.getActionButtons().stream()
+              .filter(button -> command.getCmd().equals(button.getActionCommand())).findFirst().orElseThrow().isEnabled());
+    }
+
+    @Test
+    void groundMapFlightRejectsEarlyAndRepeatedTurns() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            plan.turn(-1);
+            assertTrue(stepTypes(moving).isEmpty());
+
+            flyTo(moving, new Coords(4, 4));
+            GpuFlight flight = shown(moving).traits().flight();
+            plan.turn(1);
+            plan.turn(1);
+            Snapshot turned = shown(moving);
+            assertEquals(1, turned.facing());
+            assertEquals(flight.turnRight().cost(), turned.cost());
+            assertFalse(turned.traits().flight().turnRight().able());
+            plan.undo();
+            assertEquals(0, shown(moving).facing());
+        }
+    }
+
+    @Test
+    void flightRingOnlyOffersReachableHeadingsAtTheCurrentHex() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectFighter(moving, 1, new Coords(4, 12));
+            GpuMovePlan plan = plan(moving);
+            assertTrue(shown(moving).facingCosts().isEmpty());
+            Coords at = new Coords(4, 4);
+            flyTo(moving, at);
+            Snapshot ready = shown(moving);
+            assertEquals(List.of(0, 0, -1, -1, -1, 0), ready.facingCosts());
+            plan.faceFlightAt(fighter.getId(), at, 0, 2);
+            plan.faceFlightAt(fighter.getId(), at.translated(0), 0, 1);
+            plan.faceFlightAt(fighter.getId(), at, 1, 1);
+            plan.faceFlightAt(fighter.getId() + 1, at, 0, 1);
+            assertEquals(ready.route(), shown(moving).route());
+            plan.faceFlightAt(fighter.getId(), at, 0, 5);
+            Snapshot turned = shown(moving);
+            assertEquals(5, turned.facing());
+            assertEquals(0, turned.cost());
+            assertTrue(turned.facingCosts().isEmpty());
+            plan.undo();
+            assertEquals(ready.route(), shown(moving).route());
+        }
+    }
+
+    @Test
+    void standardSpaceFlightTurnsAfterOneHexAndFliesTheRemainingVelocity() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, false);
+            GpuMovePlan plan = plan(moving);
+            GpuFlight flight = shown(moving).traits().flight();
+            assertEquals(5, flight.owed().size());
+            assertEquals(new Coords(4, 7), flight.space().end());
+            assertFalse(flight.turnRight().able());
+            assertTrue(shown(moving).facingCosts().isEmpty());
+            plan.turn(1);
+            assertTrue(stepTypes(moving).isEmpty());
+            plan.advanceSpace(false);
+            flight = shown(moving).traits().flight();
+            assertTrue(flight.turnRight().able());
+            assertEquals(4, flight.togo());
+            Snapshot ready = shown(moving);
+            assertEquals(2, ready.facingCosts().get(1));
+            assertEquals(4, ready.facingCosts().get(2));
+            plan.faceFlightAt(fighter.getId(), ready.destination(), 0, 1);
+            GpuFlight turned = shown(moving).traits().flight();
+            assertEquals(flight.turnRight().cost(), turned.thrust());
+            Coords end = fighter.getPosition().translated(0).translated(1, 4);
+            assertEquals(end, turned.space().end());
+            plan.flyOn();
+            assertEquals(end, shown(moving).destination());
+            assertEquals(0, shown(moving).traits().flight().left());
+            assertTrue(shown(moving).legal());
+            plan.undo();
+            assertEquals(turned, shown(moving).traits().flight());
+        }
+    }
+
+    @Test
+    void vectorRamCanOnlyReachTheProjectedEndAndUndoRestoresDrift() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, true);
+            Coords end = fighter.getPosition().translated(1, 4);
+            addEnemyFighter(moving, 11, end, true);
+            addEnemyFighter(moving, 12, end.translated(1), true);
+            GpuMovePlan plan = plan(moving);
+            plan.ram();
+            var picking = shown(moving).traits().flight().actions().ramming();
+            assertEquals(1, picking.able(), picking.targets().toString());
+            assertEquals(11, picking.targets().getFirst().id());
+            megamekClick(moving, end);
+            assertEquals(11, shown(moving).traits().flight().actions().ramming().armed().id());
+            plan.undo();
+            Snapshot coast = shown(moving);
+            assertTrue(coast.route().isEmpty());
+            assertEquals(end, coast.traits().flight().space().end());
+        }
+    }
+
+    @Test
+    void vectorTrackUsesOnlyConfirmedDriftAndYieldsToTheActivePreview() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, true);
+            GpuMovePlan plan = plan(moving);
+            plan.advanceSpace(true);
+            Coords end = shown(moving).traits().flight().space().end();
+            onSwing(() -> {
+                var view = moving.board.view;
+                var vector = view.getMovementVectors().stream().filter(v -> v.unitId() == fighter.getId())
+                      .findFirst().orElseThrow();
+                assertEquals(fighter.getPosition().translated(1, 4), vector.end());
+                assertEquals(end, vector.end().translated(0));
+                var marks = new BoardTacticalMarks();
+                var active = marks.capture(view, true, fighter.getId(), List.of());
+                var confirmed = marks.capture(view, true, Entity.NONE, List.of());
+                assertTrue(confirmed.duringPlayback(confirmed, true).fills().size()
+                      > active.duringPlayback(active, true).fills().size());
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void vectorTracksKeepTheirOwnerThroughFiringAndFollowTheVisibleBoard() throws Exception {
+        try (GpuBoardFixture board = GpuBoardFixture.create()) {
+            Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+            onSwing(() -> {
+                var view = board.view;
+                var game = board.game;
+                game.getBoard().setBoardType(megamek.common.board.BoardType.FAR_SPACE);
+                game.getOptions().getOption(OptionsConstants.ADVANCED_AERO_RULES_ADVANCED_MOVEMENT).setValue(true);
+                fighter.setId(4);
+                fighter.setOwner(board.player);
+                fighter.setDeployed(true);
+                fighter.setPosition(new Coords(4, 12));
+                fighter.setVectors(new int[] { 0, 4, 0, 0, 0, 0 });
+                fighter.setDone(true);
+                game.addEntity(fighter, false);
+                var marks = new BoardTacticalMarks();
+                for (var phase : List.of(GamePhase.MOVEMENT, GamePhase.MOVEMENT_REPORT, GamePhase.OFFBOARD,
+                      GamePhase.OFFBOARD_REPORT, GamePhase.PRE_FIRING, GamePhase.FIRING)) {
+                    game.setPhase(phase);
+                    var track = view.getMovementVectors().stream().filter(v -> v.unitId() == fighter.getId())
+                          .findFirst().orElseThrow();
+                    assertEquals(fighter.getOwner().getColour().getColour(false), track.color());
+                }
+                var firing = marks.capture(view, false, fighter.getId(), List.of());
+                fighter.setVectors(new int[] { 30, 0, 0, 0, 0, 0 });
+                assertEquals(Color.RED, view.getMovementVectors().stream().filter(v -> v.unitId() == fighter.getId())
+                      .findFirst().orElseThrow().color());
+                fighter.setDestroyed(true);
+                var removed = marks.capture(view, false, fighter.getId(), List.of());
+                assertTrue(firing.duringPlayback(firing, true).fills().size()
+                      > removed.duringPlayback(removed, true).fills().size());
+                fighter.setDestroyed(false);
+                game.setPhase(GamePhase.FIRING_REPORT);
+                assertTrue(view.getMovementVectors().stream().anyMatch(v -> v.unitId() == fighter.getId()));
+                game.setPhase(GamePhase.PHYSICAL);
+                assertTrue(view.getMovementVectors().isEmpty());
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void vectorCoastHasAGhostAndSubmitsSidewaysTravelWithoutAnEdit() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, true);
+            plan(moving);
+            Snapshot coast = shown(moving);
+            assertTrue(coast.route().isEmpty());
+            assertFalse(coast.canUndo());
+            BoardScene scene = onSwing(() -> {
+                moving.board.source.refresh();
+                return moving.board.source.takeFrame().scene();
+            });
+            BoardScene.Unit actor = scene.units().stream().filter(u -> u.id() == fighter.getId()).findFirst().orElseThrow();
+            var route = GpuMoveRoute.build(scene, new BoardSurface.Cache(), coast, actor, Entity.NONE);
+            Coords end = fighter.getPosition().translated(1, 4);
+            assertEquals(end, route.ghost().arrival().coords());
+            assertEquals(0, route.ghost().arrival().facing());
+            assertEquals(1, route.legs().size());
+            scriptTurns(moving, LOCAL, OPPONENT);
+            onSwing(() -> {
+                moving.display.ready();
+                return null;
+            });
+            verify(moving.client).moveEntity(eq(fighter.getId()), argThat(path ->
+                  path.getLastStep().getPosition().equals(end) && path.getFinalFacing() == 0
+                        && path.getHexesMoved() == 4 && path.getMpUsed() == 0));
+        }
+    }
+
+    @Test
+    void vectorThrustCancelsDriftAndSplitPreviewsLeaveNoPassageOnTheUnit() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, true);
+            onSwing(() -> {
+                fighter.setVectors(new int[] { 0, 0, 0, 1, 0, 0 });
+                var path = new MovePath(moving.board.game, fighter);
+                var burn = GpuFlight.thrust(path);
+                var stopped = GpuFlight.of((IAero) fighter, fighter, burn, moving.board.game.getBoard());
+                assertEquals(fighter.getPosition(), stopped.space().end());
+                assertEquals(0, stopped.velocity());
+                assertFalse(stopped.stalls());
+                assertTrue(burn.isMoveLegal());
+                fighter.setVectors(new int[] { 1, 1, 0, 0, 0, 0 });
+                var before = List.copyOf(fighter.getPassedThrough());
+                MovePath preview = SharedUtility.previewVectorMove(path);
+                assertEquals(path.getFinalCoords(), preview.getLastStep().getPosition());
+                assertEquals(0, path.length());
+                assertEquals(before, fighter.getPassedThrough());
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void vectorDragReplacesItsTurnsAndNeverFliesToAnArbitraryHex() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, true);
+            GpuMovePlan plan = plan(moving);
+            Coords end = fighter.getPosition().translated(1, 4);
+            plan.faceToward(end.translated(2), 0);
+            assertEquals(2, shown(moving).facing());
+            plan.faceToward(end.translated(5), 0);
+            assertEquals(1, shown(moving).traits().flight().thrust());
+            assertEquals(List.of(MoveStepType.TURN_LEFT), stepTypes(moving));
+            plan.undo();
+            assertTrue(shown(moving).route().isEmpty());
+        }
+    }
+
+    @Test
+    void vectorWalkOnUsesTheEntryFacingForFreeAndSubmitsTheCombinedMovement() throws Exception {
+        RulesManager rules = Game.rulesManager;
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = new MekFileParser(new File("testresources/data/mekfiles/Shilone SL-17.blk")).getEntity();
+            Coords entry = new Coords(6, 16);
+            Coords coast = entry.translated(1, 4);
+            onSwing(() -> {
+                Game game = moving.board.game;
+                game.initializeRulesManager(OptionsConstants.RULES_CORE);
+                game.getBoard().setBoardType(megamek.common.board.BoardType.FAR_SPACE);
+                game.getOptions().getOption(OptionsConstants.ADVANCED_AERO_RULES_ADVANCED_MOVEMENT).setValue(true);
+                fighter.setId(8);
+                fighter.setOwner(moving.board.player);
+                fighter.setStartingPos(Board.START_S);
+                fighter.setDeployRound(0);
+                ((IAero) fighter).setCurrentVelocity(4);
+                ((IAero) fighter).setNextVelocity(4);
+                game.addEntity(fighter, false);
+                moving.display.selectEntity(fighter.getId());
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            megamekClick(moving, entry);
+            assertTrue(shown(moving).setsUpEntry());
+            assertEquals(4, ((IAero) fighter).getCurrentVelocityActual());
+            assertTrue(fighter.wasNeverDeployed());
+            plan.faceToward(entry, entry.translated(1), 0);
+            assertEquals(coast, shown(moving).traits().flight().space().end());
+            plan.turn(-1);
+            assertEquals(entry.translated(0, 4), shown(moving).traits().flight().space().end());
+            plan.clearOrWithdraw();
+            assertTrue(shown(moving).traits().entering());
+            assertTrue(fighter.wasNeverDeployed());
+            megamekClick(moving, entry);
+            plan.faceToward(entry, entry.translated(1), 0);
+            var placing = shown(moving).traits().flight();
+            assertEquals("4 NE", placing.space().drift());
+            assertEquals(0, placing.thrust());
+            moving.board.source.setEntered(fighter.getId(), true);
+            assertFalse(shown(moving).setsUpEntry());
+            plan.turn(-1);
+            var turned = shown(moving);
+            assertEquals(0, turned.facing());
+            assertEquals(coast, turned.traits().flight().space().end());
+            plan.advanceSpace(true);
+            var flight = shown(moving).traits().flight();
+            assertEquals(2, flight.thrust());
+            assertEquals("1 N + 4 NE", flight.space().drift());
+            assertEquals(coast, flight.space().plan().unpowered());
+            assertEquals(coast.translated(0), flight.space().end());
+            plan.undo();
+            assertFalse(shown(moving).traits().flight().space().changed());
+            plan.undo();
+            assertEquals(1, shown(moving).facing());
+            assertArrayEquals(new int[6], fighter.getVectors());
+            plan.turn(-1);
+            plan.advanceSpace(true);
+            assertEquals(coast.translated(0), shown(moving).destination());
+            scriptTurns(moving, LOCAL, OPPONENT);
+            onSwing(() -> {
+                moving.display.ready();
+                return null;
+            });
+            verify(moving.client).moveEntity(eq(fighter.getId()), argThat(path ->
+                  path.getStep(0).getType() == MoveStepType.DEPLOY && path.getMpUsed() == 2
+                        && path.getLastStep().getPosition().equals(coast.translated(0)) && path.getFinalFacing() == 0));
+        } finally {
+            Game.rulesManager = rules;
+        }
+    }
+
+    @Test
+    void vectorRingRotatesAtTheProjectedEndWithoutChangingMomentumAndUndoesAsOneOrder() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, true);
+            GpuMovePlan plan = plan(moving);
+            Snapshot before = shown(moving);
+            var coast = before.traits().flight().space();
+            assertEquals(List.of(0, 1, 2, 3, 2, 1), before.facingCosts());
+            plan.faceFlightAt(fighter.getId(), fighter.getPosition(), 0, 3);
+            assertTrue(stepTypes(moving).isEmpty());
+            plan.faceFlightAt(fighter.getId(), coast.end(), 0, 3);
+            Snapshot turned = shown(moving);
+            assertEquals(3, turned.facing());
+            assertEquals(3, turned.cost());
+            assertEquals(coast.end(), turned.destination());
+            assertEquals(coast.drift(), turned.traits().flight().space().drift());
+            assertEquals(coast.end().translated(3), turned.traits().flight().space().next());
+            plan.undo();
+            assertTrue(stepTypes(moving).isEmpty());
+            assertEquals(before.traits().flight(), shown(moving).traits().flight());
+        }
+    }
+
+    @Test
+    void vectorRotationAtMaximumThrustKeepsTheLastLegalFacingAndDrift() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            spaceFighter(moving, true);
+            GpuMovePlan plan = plan(moving);
+            int max = shown(moving).traits().flight().max();
+            for (int i = 0; i < max - 1; i++) {
+                plan.turn(1);
+            }
+            Snapshot last = shown(moving);
+            assertEquals(-1, last.facingCosts().get((last.facing() + 2) % 6));
+            plan.faceFlightAt(last.entityId(), last.destination(), 0, (last.facing() + 2) % 6);
+            assertEquals(max - 1, shown(moving).cost());
+            plan.turn(1);
+            Snapshot full = shown(moving);
+            assertEquals(max, full.cost());
+            assertFalse(full.traits().flight().turnRight().able());
+            assertTrue(full.facingCosts().isEmpty());
+            plan.turn(1);
+            Snapshot after = shown(moving);
+            assertTrue(after.legal());
+            assertEquals(full.facing(), after.facing());
+            assertEquals(full.traits().flight(), after.traits().flight());
+        }
+    }
+
+    @Test
+    void vectorFlightRotatesWithoutMovingTheEndAndThrustChangesTheSubmittedDestination() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = spaceFighter(moving, true);
+            GpuMovePlan plan = plan(moving);
+            GpuFlight flight = shown(moving).traits().flight();
+            Coords end = fighter.getPosition().translated(1, 4);
+            assertEquals(end, flight.space().end());
+            assertEquals("4 NE", flight.space().drift());
+            assertEquals(end.translated(0), flight.space().next());
+            assertTrue(flight.owed().isEmpty());
+            assertEquals(0, flight.left());
+            plan.flyOn();
+            assertTrue(stepTypes(moving).isEmpty());
+            plan.turn(1);
+            Snapshot turned = shown(moving);
+            assertEquals(1, turned.facing());
+            assertEquals(end, turned.traits().flight().space().end());
+            Coords next = end.translated(1);
+            assertEquals(next, turned.traits().flight().space().next());
+            plan.advanceSpace(true);
+            Snapshot burned = shown(moving);
+            assertEquals(next, burned.destination());
+            assertEquals(end, burned.traits().flight().space().plan().unpowered());
+            assertEquals(2, burned.traits().flight().thrust());
+            assertEquals("5 NE", burned.traits().flight().space().drift());
+            plan.turn(-1);
+            var rotated = shown(moving).traits().flight().space();
+            assertEquals(end, rotated.plan().unpowered());
+            assertEquals("1 thrust NE", rotated.plan().thrustLabel());
+            plan.advanceSpace(true);
+            var combined = shown(moving).traits().flight().space();
+            assertEquals(end, combined.plan().unpowered());
+            assertEquals("Thrust", combined.plan().thrustLabel());
+            plan.undo();
+            plan.undo();
+            assertArrayEquals(new int[] { 0, 4, 0, 0, 0, 0 }, fighter.getVectors());
+            plan.undo();
+            assertEquals(end, shown(moving).destination());
+            assertEquals(List.of(MoveStepType.TURN_RIGHT), stepTypes(moving));
+            plan.advanceSpace(true);
+            assertEquals(next, shown(moving).destination());
+            scriptTurns(moving, LOCAL, OPPONENT);
+            onSwing(() -> {
+                moving.display.ready();
+                return null;
+            });
+            verify(moving.client).moveEntity(eq(fighter.getId()), argThat(path ->
+                  path.getLastStep().getPosition().equals(next) && path.getFinalFacing() == 1
+                        && path.getHexesMoved() == 5 && path.getMpUsed() == 2));
+        }
     }
 
     private static Snapshot entry(boolean walkedOn, GpuMovePlan.Traits traits) {
@@ -439,6 +998,8 @@ class GpuMovePlanTest {
             // Rough ground at the run MP: turning either way there is beyond it, and so is every re-route.
             plan.planTo(ROUGH, 0, false);
             Snapshot rough = shown(moving);
+            assertEquals(-1, rough.facingCosts().get((rough.facing() + 1) % 6));
+            assertEquals(-1, rough.facingCosts().get((rough.facing() + 5) % 6));
             assertEquals(List.of("11,10 f0 WALK", "11,9 f0 WALK", "11,9 f1 WALK", "12,9 f1 RUN"), route(rough.route()));
             plan.turn(1);
             plan.turn(-1);
@@ -458,6 +1019,7 @@ class GpuMovePlanTest {
             Snapshot through = shown(moving);
             assertEquals(List.of("11,10 f0 WALK", "11,10 f1 WALK", "12,10 f1 RUN"), route(through.route()));
             assertEquals(4, through.cost());
+            assertEquals(4, through.facingCosts().get(0), "Price the cheaper path, not a step added at the end");
             plan.turn(-1);
             Snapshot around = shown(moving);
             // Turning left at the destination would cost 5 MP.
@@ -599,6 +1161,20 @@ class GpuMovePlanTest {
             Snapshot jumped = shown(moving);
             assertEquals(Band.JUMP, jumped.route().getLast().band());
             assertFalse(jumped.canPin());
+            int landing = (jumped.facing() + 3) % 6;
+            assertEquals(jumped.cost(), jumped.facingCosts().get(landing));
+            plan.faceAt(jumped.entityId(), NORTH_2, 0, landing);
+            Snapshot landed = shown(moving);
+            assertEquals(landing, landed.facing());
+            assertEquals(jumped.cost(), landed.cost());
+            assertEquals(NORTH_2, landed.destination());
+            int toward = (landing + 2) % 6;
+            plan.faceToward(NORTH_2.translated(toward, 3), 0);
+            Snapshot aimed = shown(moving);
+            assertEquals(toward, aimed.facing());
+            assertEquals(NORTH_2, aimed.destination());
+            assertEquals(jumped.cost(), aimed.cost());
+            assertEquals(Band.JUMP, aimed.route().getLast().band());
             plan.setMode(Mode.JUMP);
             assertEquals(Mode.AUTO, shown(moving).mode());
         }
@@ -687,6 +1263,47 @@ class GpuMovePlanTest {
                 assertEquals(List.of(), selected.pins());
                 assertFalse(selected.canUndo());
             }
+        }
+    }
+
+    @Test
+    void standFacingIsFreeAndAbsoluteAndDoesNotCommitTheMove() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            onSwing(() -> {
+                moving.board.game.getOptions()
+                      .getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_CAREFUL_STAND).setValue(true);
+                moving.unit.setProne(true);
+                moving.display.selectEntity(moving.unit.getId());
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            plan.toggleStand();
+            Snapshot stood = shown(moving);
+            assertEquals(moving.unit.getPosition(), stood.destination());
+            assertEquals(java.util.Collections.nCopies(6, stood.cost()), stood.facingCosts());
+            plan.faceAt(stood.entityId(), stood.destination(), 0, 3);
+            Snapshot turned = shown(moving);
+            assertEquals(3, turned.facing());
+            assertEquals(stood.cost(), turned.cost());
+            assertEquals(stood.rolls(), turned.rolls());
+            assertTrue(moving.unit.isProne());
+            assertEquals(0, moving.unit.getFacing());
+            plan.faceAt(stood.entityId(), stood.destination(), 0, 1);
+            assertEquals(List.of(MoveStepType.GET_UP, MoveStepType.TURN_RIGHT), stepTypes(moving));
+            plan.undo();
+            assertEquals(turned.route(), shown(moving).route());
+            plan.undo();
+            assertEquals(stood.route(), shown(moving).route());
+            plan.standCarefully(true);
+            Snapshot careful = shown(moving);
+            assertEquals(java.util.Collections.nCopies(6, careful.cost()), careful.facingCosts());
+            plan.faceAt(careful.entityId(), careful.destination(), 0, 1);
+            assertEquals(1, shown(moving).facing());
+            plan.standCarefully(false);
+            plan.planTo(NORTH_EAST, 0, false);
+            assertEquals(NORTH_EAST, shown(moving).destination());
+            assertEquals(MoveStepType.GET_UP, stepTypes(moving).getFirst());
+            assertEquals(MoveStepType.TURN_RIGHT, stepTypes(moving).get(1));
         }
     }
 
@@ -1068,6 +1685,10 @@ class GpuMovePlanTest {
             plan.turn(-1);
             assertEquals((split.facing() + 1) % 6, shown(moving).facing(), "A turn back replaces one");
             assertEquals(length + 5, onSwing(() -> moving.display.getPlannedMovement().length()));
+            assertEquals(java.util.Collections.nCopies(6, used), split.facingCosts());
+            plan.faceFlightAt(split.entityId(), split.destination(), 0, (split.facing() + 3) % 6);
+            assertEquals((split.facing() + 3) % 6, shown(moving).facing());
+            assertEquals(used, shown(moving).cost());
 
             plan.undo();
             assertEquals(length, onSwing(() -> moving.display.getPlannedMovement().length()), "One Undo takes it back");
@@ -1127,12 +1748,22 @@ class GpuMovePlanTest {
             assertEquals(start.translated(0), strip.hexes().getFirst(), "Straight ahead, north");
             assertEquals(start.translated(0, 5), strip.hexes().getLast());
 
+            plan.previewFlight(shown(moving).entityId(), MoveStepType.LAND);
+            var preview = shown(moving).traits().flight().actions().landing();
+            assertEquals(MoveStepType.LAND, preview.preview());
+            assertNull(preview.armed());
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+            plan.previewFlight(shown(moving).entityId(), null);
+            assertNull(shown(moving).traits().flight().actions().landing().preview());
+
             plan.land(false);
             GpuMovePlan.Snapshot armed = shown(moving);
             assertEquals(MoveStepType.LAND, armed.traits().flight().actions().landing().armed());
             assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()));
             String named = Messages.getString("GpuBoard.hud.roll.land", 5);
             assertTrue(armed.rolls().stream().anyMatch(roll -> roll.text().startsWith(named)), "The plate names it");
+            assertTrue(armed.rolls().stream().noneMatch(roll -> roll.text().contains("End Phase")),
+                  "The landing control roll resolves during movement");
             // MegaMek keeps the airborne sentinel elevation (999) on the LAND step; the route sets down on the hex.
             assertTrue(armed.route().getLast().level() < 5, "The route ends on the ground, not 999 levels up");
 
@@ -1142,6 +1773,17 @@ class GpuMovePlanTest {
             plan.undo();
             assertNull(shown(moving).traits().flight().actions().landing().armed(), "One Undo disarms it");
             assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+
+            plan.land(false);
+            int actor = shown(moving).entityId();
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+            doReturn(JOptionPane.YES_OPTION).when(moving.gui).askYesNo(anyString(), anyString(), any());
+            scriptTurns(moving, LOCAL, OPPONENT);
+            onSwing(() -> {
+                moving.display.ready();
+                return null;
+            });
+            verify(moving.client).moveEntity(eq(actor), argThat(path -> path.contains(MoveStepType.LAND)));
         }
     }
 
@@ -1168,36 +1810,60 @@ class GpuMovePlanTest {
             assertEquals(start.translated(0, 4), strip.blocked());
             assertEquals(4, strip.distance());
 
+            plan.previewFlight(shown(moving).entityId(), MoveStepType.LAND);
+            assertEquals(MoveStepType.LAND, shown(moving).traits().flight().actions().landing().preview());
             plan.land(false);
             assertNull(shown(moving).traits().flight().actions().landing().armed());
             assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
         }
     }
 
+    @Test
+    void ramOddsIncludePilotResolveEvenForAnAutomaticHit() {
+        Coords hex = new Coords(4, 4);
+        assertEquals(8.3, new GpuFlightActions.Ram(11, "Stuka", hex, 0, TargetRoll.AUTOMATIC_SUCCESS,
+              32, 48, null).odds());
+        assertEquals(0.2, new GpuFlightActions.Ram(11, "Stuka", hex, 0, 12, 32, 48, null).odds());
+        assertEquals(0, new GpuFlightActions.Ram(11, "Stuka", hex, 0, 7, 0, 0, "Out of reach").odds());
+    }
+
     /**
-     * Ram (mock 7): the map picks the target. An enemy fighter 2 hexes ahead that moved can be rammed, one that has
-     * not moved yet can't, and each gets its plate; a click on the near one arms the ram, and one Undo flies on instead.
+     * A fighter at the end of the flight can be rammed. A pending one and one reached too early cannot.
      */
     @Test
     void aRamPicksItsTargetOnTheMapAndOneUndoDisarmsIt() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
-            Entity fighter = selectAirborneFighter(moving);
-            Coords near = fighter.getPosition().translated(0, 2);
+            Entity fighter = selectRammer(moving);
+            Coords near = fighter.getPosition().translated(0, 16);
             addEnemyFighter(moving, 11, near, true);
             addEnemyFighter(moving, 12, fighter.getPosition().translated(0, 4), false);
+            addEnemyFighter(moving, 13, fighter.getPosition().translated(0, 2), true);
             GpuMovePlan plan = plan(moving);
 
             plan.ram();
             GpuFlightActions.Ramming picking = shown(moving).traits().flight().actions().ramming();
             assertTrue(picking.picking());
-            assertEquals(2, picking.targets().size());
-            assertEquals(1, picking.able(), "Only the one that moved");
+            assertEquals(3, picking.targets().size());
+            assertEquals(1, picking.able());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.ramPending"),
+                  picking.targets().stream().filter(t -> t.id() == 12).findFirst().orElseThrow().why());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.ramTooSoon"),
+                  picking.targets().stream().filter(t -> t.id() == 13).findFirst().orElseThrow().why());
             GpuFlightActions.Ram target = picking.targets().getFirst();
             assertEquals(11, target.id(), "Able targets first");
             assertTrue(target.deals() > 0 && target.takes() > 0);
             assertNotNull(picking.targets().getLast().why());
-            assertEquals(2, shown(moving).rolls().size(), "A plate on each");
+            assertEquals(3, shown(moving).rolls().size(), "A plate on each");
+            var plate = shown(moving).rolls().stream().filter(r -> r.coords().equals(near)).findFirst().orElseThrow();
+            assertTrue(plate.text().contains("Ram " + target.odds() + "%"));
+            assertTrue(plate.checks().getFirst().needs().contains("Pilot resolve 11+ (8.3%)"));
+            assertTrue(plate.checks().getFirst().needs().contains("To hit " + target.target() + "+"));
 
+            moving.board.source.hover(near, 0);
+            Snapshot preview = shown(moving);
+            assertEquals(target, preview.traits().flight().actions().ramming().preview());
+            assertEquals(near, preview.route().getLast().coords());
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
             megamekClick(moving, near);
             GpuFlightActions.Ramming armed = shown(moving).traits().flight().actions().ramming();
             assertFalse(armed.picking());
@@ -1210,6 +1876,134 @@ class GpuMovePlanTest {
             assertNull(undone.armed(), "One Undo disarms it");
             assertFalse(undone.picking());
             assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+        }
+    }
+
+    @Test
+    void aNameplatePreviewsAndArmsOneAircraftInAStackWithoutPickingAHex() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectRammer(moving);
+            Coords end = fighter.getPosition().translated(0, 16);
+            addEnemyFighter(moving, 11, end, true);
+            addEnemyFighter(moving, 12, end, true);
+            flyTo(moving, fighter.getPosition().translated(0, 1));
+            GpuMovePlan plan = plan(moving);
+            Snapshot original = shown(moving);
+            var rams = original.traits().flight().actions().ramming();
+            assertEquals(2, rams.able());
+            assertFalse(rams.picking());
+            assertTrue(original.rolls().isEmpty());
+            var attack = rams.nameplates(fighter.getId()).choices().stream().filter(a -> a.target() == 12)
+                  .findFirst().orElseThrow();
+            plan.showAttack(attack, false);
+            Snapshot preview = shown(moving);
+            assertEquals(end, preview.route().getLast().coords());
+            assertEquals(12, preview.traits().flight().actions().ramming().preview().id());
+            assertEquals(1, onSwing(() -> moving.display.getPlannedMovement().length()));
+            plan.leaveAttack(attack);
+            assertEquals(original.route(), shown(moving).route());
+            plan.showAttack(attack, true);
+            assertEquals(12, shown(moving).traits().flight().actions().ramming().armed().id());
+            verify(moving.gui, never()).input(anyString(), anyString(), anyInt(), any(Object[].class), any());
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+            plan.undo();
+            assertEquals(original.route(), shown(moving).route());
+            onSwing(() -> {
+                moving.board.game.getEntity(12).setAltitude(4);
+                moving.board.source.refresh();
+                return null;
+            });
+            assertEquals(1, shown(moving).traits().flight().actions().ramming().able());
+            plan.showAttack(attack, true);
+            assertNull(shown(moving).traits().flight().actions().ramming().armed());
+            verify(moving.gui).addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.attack.changed"));
+        }
+    }
+
+    @Test
+    void aBlockedRamExplainsWhyWithoutEnteringThePicker() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectRammer(moving);
+            addEnemyFighter(moving, 11, fighter.getPosition().translated(0, 2), true);
+            GpuMovePlan plan = plan(moving);
+            plan.ram();
+            var rams = shown(moving).traits().flight().actions().ramming();
+            assertFalse(rams.picking());
+            assertTrue(rams.nameplates(fighter.getId()).choices().isEmpty());
+            plan.previewFlight(fighter.getId(), MoveStepType.RAM);
+            assertEquals(1, shown(moving).rolls().size());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.ramTooSoon"), rams.targets().getFirst().why());
+        }
+    }
+
+    @Test
+    void ramPreviewAndConfirmationRespectAltitudeAndVisibility() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectRammer(moving);
+            Coords near = fighter.getPosition().translated(0, 16);
+            addEnemyFighter(moving, 11, near, true);
+            addEnemyFighter(moving, 12, near, true);
+            addEnemyFighter(moving, 13, near, true);
+            onSwing(() -> {
+                moving.board.game.getEntity(12).setAltitude(4);
+                moving.board.game.getEntity(13).setHidden(true);
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            plan.previewFlight(fighter.getId(), MoveStepType.RAM);
+            Snapshot preview = shown(moving);
+            assertFalse(preview.traits().flight().actions().ramming().picking());
+            assertEquals(1, preview.rolls().size());
+            plan.previewFlight(fighter.getId(), null);
+            assertTrue(shown(moving).rolls().isEmpty());
+            plan.ram();
+            var picking = shown(moving).traits().flight().actions().ramming();
+            assertEquals(2, picking.targets().size());
+            assertEquals(1, picking.able());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.ramAltitude", 4, 5),
+                  picking.targets().getLast().why());
+            megamekClick(moving, near);
+            assertEquals(11, shown(moving).traits().flight().actions().ramming().armed().id());
+            onSwing(() -> {
+                moving.board.game.getEntity(11).setAltitude(3);
+                moving.display.ready();
+                return null;
+            });
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+            verify(moving.gui).addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.attack.changed"));
+        }
+    }
+
+    @Test
+    void aStackedRamChoosesTheExactCraftBeforeConfirming() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity fighter = selectRammer(moving);
+            Coords near = fighter.getPosition().translated(0, 16);
+            addEnemyFighter(moving, 11, near, true);
+            addEnemyFighter(moving, 12, near, true);
+            doReturn(null).doAnswer(invocation -> {
+                Object[] rows = invocation.getArgument(3);
+                return rows[1];
+            }).when(moving.gui).input(anyString(), anyString(), anyInt(), any(Object[].class), any());
+            plan(moving).ram();
+            var picking = shown(moving).traits().flight().actions().ramming();
+            assertEquals(2, picking.able());
+            int chosen = picking.targets().get(1).id();
+            megamekClick(moving, near);
+            assertTrue(shown(moving).traits().flight().actions().ramming().picking());
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+            megamekClick(moving, near);
+            assertEquals(chosen, shown(moving).traits().flight().actions().ramming().armed().id());
+            assertTrue(onSwing(() -> moving.display.getButDone().isEnabled()));
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+            scriptTurns(moving, LOCAL, OPPONENT);
+            onSwing(() -> {
+                moving.display.ready();
+                return null;
+            });
+            verify(moving.client).moveEntity(eq(fighter.getId()), argThat(path ->
+                  path.getLastStep().getType() == MoveStepType.RAM
+                        && path.getLastStep().getTarget(moving.board.game).getId() == chosen));
         }
     }
 
@@ -1244,11 +2038,80 @@ class GpuMovePlanTest {
         }
     }
 
+    @Test
+    void launchRollsShareOneCardAtArrivalAndClearAtSafeCapacity() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity carrier = selectCarrier(moving, 21, 22, 23, 24, 25, 26);
+            Coords end = carrier.getPosition().translated(0, 1);
+            flyTo(moving, end);
+            GpuMovePlan plan = plan(moving);
+            int bay = shown(moving).traits().flight().actions().launching().bays().getFirst().index();
+            plan.launch(Map.of(bay, List.of(21, 22, 23, 24, 25, 26)), Map.of());
+            Snapshot launched = shown(moving);
+            var plates = launched.rolls().stream().filter(r -> end.equals(r.coords())).toList();
+            assertEquals(1, plates.size());
+            var check = plates.getFirst().checks().getFirst();
+            assertTrue(check.reason().contains("1 in 36"));
+            assertTrue(check.needs().contains("10 damage"));
+            var rolling = launched.traits().flight().actions().launching().rolling();
+            assertEquals(6, rolling.size());
+            assertEquals(6, check.modifiers().size());
+            for (int i = 0; i < rolling.size(); i++) {
+                var row = check.modifiers().get(i);
+                var craft = rolling.get(i).craft();
+                var roll = rolling.get(i).roll();
+                assertTrue(row.startsWith(craft.name() + " #" + craft.id() + "\t"));
+                assertTrue(row.contains(roll.label()) && row.contains(roll.odds() + "%"));
+            }
+            plan.launch(Map.of(bay, List.of(21, 22, 23, 24)), Map.of());
+            assertTrue(shown(moving).rolls().stream().noneMatch(r -> r.title().equals(plates.getFirst().title())));
+        }
+    }
+
+    @Test
+    void aSmallCraftTakesPassengersOnlyWhenItsLaunchIsConfirmed() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity carrier = selectCarrier(moving);
+            File file = new File("testresources/megamek/common/units/Mowang Courier (Clandestine).blk");
+            Entity craft = new MekFileParser(file).getEntity();
+            onSwing(() -> {
+                carrier.setNPassenger(5);
+                carrier.addTransporter(new SmallCraftBay(1, 1, 55));
+                craft.setId(21);
+                craft.setOwner(moving.board.player);
+                moving.board.game.addEntity(craft, false);
+                carrier.load(craft, false);
+                craft.setTransportId(carrier.getId());
+                moving.board.source.refresh();
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            int bay = carrier.getFighterBays().size() - 1;
+            plan.launch(Map.of(bay, List.of(21)), Map.of());
+            assertEquals(1, shown(moving).traits().flight().actions().launching().planned());
+            String title = Messages.getString("MovementDisplay.FillSmallCraftPassengerDialog.Title");
+            verify(moving.gui, never()).doYesNoDialog(eq(title), anyString());
+            doReturn(JOptionPane.YES_OPTION).when(moving.gui).askYesNo(anyString(), anyString(), any());
+            doReturn(true).when(moving.gui).doYesNoDialog(eq(title), anyString());
+            scriptTurns(moving, LOCAL, OPPONENT);
+            onSwing(() -> {
+                moving.display.ready();
+                return null;
+            });
+            verify(moving.gui).doYesNoDialog(eq(title), anyString());
+            assertEquals(0, carrier.getNPassenger());
+            verify(moving.client).sendUpdateEntity(craft);
+            verify(moving.client).moveEntity(eq(carrier.getId()), argThat(path -> path.contains(MoveStepType.LAUNCH)));
+        }
+    }
+
     /** The server spreads 5 craft over 2 doors 3 and 2, so the 3 through the first door roll at +1 (TW p. 86). */
     @Test
     void craftBeyondTwoPerDoorRollWithTheExcess() {
         GpuFlightActions.Bay bay = new GpuFlightActions.Bay(0, 1, false, 2, 4, List.of());
         assertArrayEquals(new int[] { 1, 1, 1, 0, 0 }, bay.modifiers(5));
+        var threeDoors = new GpuFlightActions.Bay(0, 1, false, 3, 6, List.of());
+        assertArrayEquals(new int[] { 1, 1, 1, 1, 1, 1, 0, 0 }, threeDoors.modifiers(8));
         assertArrayEquals(new int[] { 0, 0, 0, 0 }, bay.modifiers(4));
     }
 
@@ -1256,8 +2119,8 @@ class GpuMovePlanTest {
     @Test
     void leavingARamWhilePickingKeepsTheFlight() throws Exception {
         try (GpuMovementFixture moving = GpuMovementFixture.create()) {
-            Entity fighter = selectAirborneFighter(moving);
-            addEnemyFighter(moving, 11, fighter.getPosition().translated(0, 2), true);
+            Entity fighter = selectRammer(moving);
+            addEnemyFighter(moving, 11, fighter.getPosition().translated(0, 16), true);
             flyTo(moving, fighter.getPosition().translated(0, 1));
             GpuMovePlan plan = plan(moving);
             int flown = onSwing(() -> moving.display.getPlannedMovement().length());
@@ -1326,6 +2189,147 @@ class GpuMovePlanTest {
             plan.undo();
             assertEquals(end, shown(moving).route().getLast().coords(), "One undo takes the run and its turn back");
             assertEquals(facing, shown(moving).facing());
+        }
+    }
+
+    @Test
+    void eachFlightClickUndoesItsWholeLegIncludingTheTurn() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            Snapshot start = shown(moving);
+            Coords first = new Coords(4, 4);
+            megamekClick(moving, first);
+            Snapshot straight = shown(moving);
+            assertEquals(8, straight.traits().flight().flown());
+
+            Coords second = first.translated(1, 3);
+            megamekClick(moving, second);
+            Snapshot turned = shown(moving);
+            assertEquals(second, turned.route().getLast().coords());
+            assertEquals(1, turned.facing());
+            megamekClick(moving, second);
+
+            plan.undo();
+            Snapshot back = shown(moving);
+            assertEquals(straight.route(), back.route());
+            assertEquals(straight.facing(), back.facing());
+            assertEquals(straight.traits().flight().togo(), back.traits().flight().togo());
+            plan.undo();
+            Snapshot home = shown(moving);
+            assertEquals(start.route(), home.route());
+            assertFalse(home.canUndo());
+        }
+    }
+
+    @Test
+    void groundAttackPinsOnlyFlownHexesAndUndoLeavesTheFlight() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            megamekClick(moving, new Coords(4, 6));
+            Snapshot plotted = shown(moving);
+            assertTrue(plotted.traits().flight().actions().ground());
+            plan.groundRun();
+            assertFalse(shown(moving).traits().flight().actions().run().pinned());
+            plan.groundMode(AirGroundAttack.Kind.STRAFE);
+            var high = shown(moving).traits().flight().actions().run();
+            assertTrue(high.warning());
+            assertFalse(high.ready());
+            megamekClick(moving, new Coords(4, 10));
+            Snapshot preview = shown(moving);
+            var pinned = preview.traits().flight().actions().run();
+            assertTrue(pinned.pinned());
+            assertEquals("Ranged Attack Phase", pinned.attackPhase());
+            assertEquals(new Coords(4, 10), pinned.preview().hexes().getFirst());
+            assertEquals(5, pinned.preview().hexes().size());
+            assertEquals(List.of("0 enemy / 0 friendly"), preview.rolls().stream()
+                  .filter(roll -> pinned.preview().hexes().contains(roll.coords())).map(GpuMovePlan.Roll::text).toList());
+            plan.editGroundRun(GpuGroundRun.Edit.SHORTER);
+            assertEquals(4, shown(moving).traits().flight().actions().run().preview().hexes().size());
+            megamekClick(moving, new Coords(3, 6));
+            assertEquals(new Coords(4, 10), shown(moving).traits().flight().actions().run().preview().hexes().getFirst());
+            plan.undo();
+            assertNull(shown(moving).traits().flight().actions().run());
+            assertEquals(plotted.route(), shown(moving).route());
+            plan.undo();
+            assertFalse(shown(moving).canUndo());
+        }
+    }
+
+    @Test
+    void groundAttackFootprintOutlastsTheEditorButNotFiring() throws Exception {
+        try (GpuBoardFixture board = GpuBoardFixture.create()) {
+            onSwing(() -> {
+                var fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+                fighter.setOwner(board.player);
+                fighter.setId(2);
+                fighter.setDeployed(true);
+                fighter.setPosition(new Coords(4, 6));
+                fighter.setAltitude(3);
+                board.game.addEntity(fighter, false);
+                var marks = new BoardTacticalMarks();
+                var view = board.view;
+                board.entity.setPosition(new Coords(4, 9));
+                var before = marks.capture(view, true);
+                board.game.getOptions().getOption(OptionsConstants.RULES_SYSTEM).setValue(OptionsConstants.RULES_TW);
+                fighter.getPassedThrough().addAll(List.of(new Coords(4, 10), new Coords(4, 9), new Coords(4, 8),
+                      new Coords(4, 7), fighter.getPosition()));
+                view.addFlyOverPath(fighter);
+                var flown = marks.capture(view, true);
+                var ribbon = flown.fills().stream().filter(fill -> !before.fills().contains(fill)).toList();
+                assertFalse(ribbon.isEmpty());
+                fighter.setGroundAttack(new AirGroundAttack.Footprint(AirGroundAttack.Kind.STRAFE,
+                      List.of(new Coords(4, 10), new Coords(4, 9))));
+                var declared = marks.capture(view, true);
+                assertEquals(1, declared.runs().size());
+                assertEquals("Weapon Attack Phase", declared.runs().getFirst().attackPhase());
+                assertEquals(fighter.getGroundAttack(), declared.runs().getFirst().area());
+                assertEquals(1, declared.runs().getFirst().friends());
+                var runs = declared.fills().stream().filter(fill -> !flown.fills().contains(fill)).toList();
+                assertEquals(2, runs.size());
+                var moving = before.duringPlayback(declared, true);
+                assertTrue(moving.fills().containsAll(ribbon));
+                assertTrue(moving.fills().containsAll(runs));
+                assertEquals(declared.runs(), moving.runs());
+                assertTrue(declared.duringPlayback(before, true).runs().isEmpty());
+                board.game.setPhase(GamePhase.FIRING);
+                assertTrue(marks.capture(view, true).fills().containsAll(runs));
+                Player enemy = new Player(42, "Red");
+                enemy.setTeam(2);
+                board.game.addPlayer(enemy.getId(), enemy);
+                fighter.setOwner(enemy);
+                board.game.getOptions().getOption(OptionsConstants.ADVANCED_DOUBLE_BLIND).setValue(true);
+                board.game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_SENSORS).setValue(true);
+                assertTrue(marks.capture(view, true).runs().isEmpty());
+                fighter.addBeenDetectedBy(board.player);
+                assertTrue(marks.capture(view, true).runs().isEmpty());
+                fighter.addBeenSeenBy(board.player);
+                assertEquals(1, marks.capture(view, true).runs().size());
+                board.game.setPhase(GamePhase.PHYSICAL);
+                assertTrue(marks.capture(view, true).fills().stream().noneMatch(runs::contains));
+                assertTrue(marks.capture(view, true).runs().isEmpty());
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void aFlightClickSurvivesARejectedClickAndUndoingFlyOn() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            selectAirborneFighter(moving);
+            GpuMovePlan plan = plan(moving);
+            megamekClick(moving, new Coords(4, 9));
+            Snapshot clicked = shown(moving);
+            assertEquals(3, clicked.traits().flight().flown());
+            megamekClick(moving, new Coords(4, 12));
+            assertEquals(clicked.route(), shown(moving).route());
+            plan.flyOn();
+            assertEquals(8, shown(moving).traits().flight().flown());
+            plan.undo();
+            assertEquals(clicked.route(), shown(moving).route());
+            plan.undo();
+            assertFalse(shown(moving).canUndo());
         }
     }
 
@@ -1968,11 +2972,19 @@ class GpuMovePlanTest {
 
     /** An airborne Cheetah F-11 of the local player at (4, 12), velocity 3 at altitude 5, selected in the display. */
     private static Entity selectAirborneFighter(GpuMovementFixture moving) throws Exception {
+        return selectFighter(moving, 3, new Coords(4, 12));
+    }
+
+    private static Entity selectRammer(GpuMovementFixture moving) throws Exception {
+        return selectFighter(moving, 1, new Coords(4, 16));
+    }
+
+    private static Entity selectFighter(GpuMovementFixture moving, int velocity, Coords start) throws Exception {
         Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
-        ((IAero) fighter).setCurrentVelocity(3);
-        ((IAero) fighter).setNextVelocity(3);
+        ((IAero) fighter).setCurrentVelocity(velocity);
+        ((IAero) fighter).setNextVelocity(velocity);
         fighter.setAltitude(5);
-        return select(moving, fighter, 5, new Coords(4, 12));
+        return select(moving, fighter, 5, start);
     }
 
     /**
@@ -2011,6 +3023,10 @@ class GpuMovePlanTest {
         ((IAero) union).setCurrentVelocity(0);
         ((IAero) union).setNextVelocity(0);
         union.setAltitude(5);
+        if (craft.length > 2) {
+            union.removeTransporter(union.getFighterBays().getFirst());
+            union.addTransporter(new ASFBay(craft.length, 2, 3));
+        }
         List<Entity> fighters = new ArrayList<>();
         File cheetah = new File("testresources/megamek/common/units/Cheetah F-11.blk");
         for (int i = 0; i < craft.length; i++) {
@@ -2036,6 +3052,13 @@ class GpuMovePlanTest {
      */
     private static void addEnemyFighter(GpuMovementFixture moving, int id, Coords hex, boolean done) throws Exception {
         Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk")).getEntity();
+        ((IAero) enemy).setCurrentVelocity(2);
+        enemy.setAltitude(5);
+        addEnemy(moving, enemy, id, hex, done);
+    }
+
+    private static void addEnemy(GpuMovementFixture moving, Entity enemy, int id, Coords hex, boolean done)
+          throws Exception {
         onSwing(() -> {
             Game game = moving.board.game;
             if (game.getPlayer(OPPONENT) == null) {
@@ -2045,8 +3068,6 @@ class GpuMovePlanTest {
             }
             enemy.setId(id);
             enemy.setOwner(game.getPlayer(OPPONENT));
-            ((IAero) enemy).setCurrentVelocity(2);
-            enemy.setAltitude(5);
             enemy.setPosition(hex);
             enemy.setFacing(3);
             enemy.setDeployed(true);
@@ -2055,6 +3076,139 @@ class GpuMovePlanTest {
             moving.board.source.refresh();
             return null;
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void nameplateAttackPreviewsPlansThenConfirmsOnce(boolean dfa) throws Exception {
+        RulesManager rules = Game.rulesManager;
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Game.rulesManager = new TWRulesManager();
+            Entity target = new MekFileParser(new File("testresources/megamek/common/units/Sagittaire SGT-14D.mtf"))
+                  .getEntity();
+            addEnemy(moving, target, 11, NORTH_3, true);
+            GpuMovePlan plan = plan(moving);
+            var options = shown(moving).attacks().choices();
+            assertEquals(2, options.size(), options::toString);
+            var attack = options.stream().filter(choice -> choice.dfa() == dfa).findFirst().orElseThrow();
+            assertEquals(11, attack.target());
+            assertEquals(dfa ? 29 : 19, attack.deals());
+            assertEquals(dfa ? 19 : 10, attack.takes());
+            assertEquals(dfa, !attack.landing().isEmpty());
+            assertEquals(dfa ? "8+" : "6+", attack.roll());
+            assertEquals(dfa ? 42 : 72, attack.odds());
+            if (dfa) {
+                assertEquals("10+", attack.landing());
+                assertEquals(17, attack.landingOdds());
+            }
+            plan.showAttack(attack, false);
+            Snapshot peek = shown(moving);
+            assertEquals(NORTH_3, peek.hover().getLast().coords());
+            assertTrue(peek.route().isEmpty());
+            plan.leaveAttack(attack);
+            assertNull(shown(moving).attacks().shown());
+            plan.showAttack(attack, true);
+            Snapshot armed = shown(moving);
+            assertTrue(armed.attacks().planned());
+            assertEquals(peek.hover(), armed.route());
+            assertEquals(0, onSwing(() -> moving.display.getPlannedMovement().length()));
+            assertTrue(armed.canUndo());
+            plan.undo();
+            assertTrue(shown(moving).route().isEmpty());
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+            plan.showAttack(options.stream().filter(choice -> choice.dfa() != dfa).findFirst().orElseThrow(), true);
+            assertEquals(!dfa, shown(moving).attacks().shown().dfa());
+            plan.showAttack(attack, true);
+            assertEquals(attack, shown(moving).attacks().shown());
+            plan.confirmAttack(attack);
+            plan.confirmAttack(attack);
+            settle();
+            verify(moving.client).moveEntity(eq(moving.unit.getId()), argThat(path ->
+                  path.getLastStep().getType() == attack.type()
+                        && path.getLastStep().getTarget(moving.board.game) == target));
+        } finally {
+            Game.rulesManager = rules;
+        }
+    }
+
+    @Test
+    void undoAttackRestoresTheDraftAndItsWaypoint() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Sagittaire SGT-14D.mtf"))
+                  .getEntity();
+            enemy.setShutDown(true);
+            addEnemy(moving, enemy, 11, NORTH_3, false);
+            GpuMovePlan plan = plan(moving);
+            plan.planTo(NORTH_1, 0, true);
+            Snapshot draft = shown(moving);
+            assertFalse(draft.pins().isEmpty());
+            assertEquals(1, draft.attacks().choices().size(), "A shutdown enemy can be charged before its turn");
+            var charge = draft.attacks().choices().getFirst();
+            assertFalse(charge.dfa());
+            plan.showAttack(charge, true);
+            assertEquals(NORTH_3, shown(moving).destination());
+            plan.planTo(NORTH_2, 0, false);
+            plan.confirmAt(NORTH_1, 0);
+            assertTrue(shown(moving).attacks().planned());
+            plan.undo();
+            Snapshot restored = shown(moving);
+            assertEquals(draft.route(), restored.route());
+            assertEquals(draft.pins(), restored.pins());
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+        }
+    }
+
+    @Test
+    void switchingUnitsDropsTheAttackAndRejectsQueuedClicks() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Sagittaire SGT-14D.mtf"))
+                  .getEntity();
+            addEnemy(moving, enemy, 11, NORTH_3, true);
+            GpuMovePlan plan = plan(moving);
+            var attack = shown(moving).attacks().choices().getFirst();
+            plan.showAttack(attack, true);
+            assertTrue(shown(moving).attacks().planned());
+            onSwing(() -> {
+                moving.display.selectEntity(moving.board.entity.getId());
+                moving.board.source.refresh();
+                plan.showAttack(attack, true);
+                plan.confirmAttack(attack);
+                return null;
+            });
+            Snapshot selected = shown(moving);
+            assertEquals(moving.board.entity.getId(), selected.entityId());
+            assertNull(selected.attacks().shown());
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+        }
+    }
+
+    @Test
+    void attackRequiresAnEligibleTargetEvenAtConfirmation() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity enemy = new MekFileParser(new File("testresources/megamek/common/units/Sagittaire SGT-14D.mtf"))
+                  .getEntity();
+            addEnemy(moving, enemy, 11, NORTH_4, false);
+            GpuMovePlan plan = plan(moving);
+            assertTrue(shown(moving).attacks().choices().isEmpty());
+            onSwing(() -> {
+                enemy.setDone(true);
+                moving.board.source.refresh();
+                return null;
+            });
+            var choices = shown(moving).attacks().choices();
+            assertEquals(1, choices.size(), "Within run but outside jump range");
+            var charge = choices.getFirst();
+            assertFalse(charge.dfa());
+            plan.showAttack(charge, true);
+            assertTrue(shown(moving).attacks().planned());
+            onSwing(() -> {
+                enemy.setPosition(NORTH_5);
+                plan.confirmAttack(charge);
+                return null;
+            });
+            assertNull(shown(moving).attacks().shown());
+            verify(moving.client, never()).moveEntity(anyInt(), any(MovePath.class));
+        }
     }
 
     /** A Bulldog with a 10-ton infantry compartment and foot platoon 8 aboard, selected in the display at TANK. */

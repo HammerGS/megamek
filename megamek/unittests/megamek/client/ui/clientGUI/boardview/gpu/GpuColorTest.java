@@ -4,8 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 
-import com.badlogic.gdx.graphics.Color;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
 
 class GpuColorTest {
     @Test

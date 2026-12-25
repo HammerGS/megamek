@@ -108,9 +108,10 @@ class ConfigurationTests {
     final void testSetDataDir() {
         Configuration.setDataDir(new File("mydata"));
         assertEquals("mydata", Configuration.dataDir().toString());
-        // Should rest to default.
+        assertEquals(new File("mydata", "fonts"), Configuration.fontsDir());
         Configuration.setDataDir(null);
         assertEquals("data", Configuration.dataDir().toString());
+        assertEquals(new File("data", "fonts"), Configuration.fontsDir());
     }
 
     /**

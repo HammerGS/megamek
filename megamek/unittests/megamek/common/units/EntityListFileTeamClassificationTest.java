@@ -32,6 +32,7 @@
  */
 package megamek.common.units;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -116,6 +117,20 @@ class EntityListFileTeamClassificationTest {
     // endregion
 
     // region saveTo section placement
+
+    @Test
+    void victoryRecordRetainsSurvivorsAndSalvageWhenTheGameResetsDuringFileSelection() throws Exception {
+        Game game = gameWith(unit(SURVIVOR_UNIT, localPlayer), unit(ENEMY_UNIT, enemy));
+        Client client = mock(Client.class);
+        when(client.getGame()).thenReturn(game);
+        when(client.getLocalPlayer()).thenReturn(localPlayer);
+        String expected = writeMul(game, false);
+        String record = EntityListFile.victoryRecord(client);
+        game.reset();
+        assertEquals(expected, record);
+        assertTrue(sectionOf(record, "survivors").contains("Atlas"));
+        assertTrue(sectionOf(record, "salvage").contains("Archer"));
+    }
 
     @Test
     void teamAsLivingPutsTheAiTeammateInSurvivorsAndEnemyInSalvage() throws Exception {

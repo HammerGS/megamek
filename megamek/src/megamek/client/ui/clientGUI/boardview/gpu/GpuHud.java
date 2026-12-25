@@ -12,24 +12,24 @@ import java.util.Set;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiModal;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The battle HUD on the render thread (rebuild plan C.4): its Stage, the layout metrics and layers, the
@@ -108,7 +108,7 @@ final class GpuHud implements GpuBoardHud {
      * The board view's facts of one frame, by unit id: the view mode and whether the playback still animates; each
      * drawn unit's screen rectangle and label anchor (head) in stage units, y up, left out while its head lies behind
      * the camera; each drawn unit's animated board position in world units; the hovered hex and unit; the height of the ring the view draws on a building
-     * floor under the pointer, NaN while the pointer is on the hovered hex's ground (GpuBattleView.hoverTop); and the
+     * floor under the pointer, NaN while the pointer is on the hovered hex's ground; and the
      * anchor of each fire target that is no unit, its hex's centre, as a unit's head is its anchor.
      */
     record HudView(boolean tactical, boolean playbackBusy, Map<Integer, Rectangle> unitRects,
@@ -243,6 +243,10 @@ final class GpuHud implements GpuBoardHud {
     private final List<Container<Actor>> panelSlots = new ArrayList<>();
     /** Keys whose press the HUD consumed, so their release is consumed as well. */
     private final Set<Integer> consumedKeys = new HashSet<>();
+    /** Immutable snapshot collections whose icons the atlas currently holds. */
+    private List<GpuBattleStatus.UnitStatus> maskPresented, maskUnits;
+    private Map<Integer, BoardScene.Pixels> maskReports;
+    private List<GpuToasts.Toast> maskToasts;
     private Metrics metrics;
     private float scale = 1;
     private Inputs inputs;
@@ -273,6 +277,7 @@ final class GpuHud implements GpuBoardHud {
                 Actor focus = getKeyboardFocus();
                 var point = screenToStageCoordinates(new Vector2(screenX, screenY));
                 Actor target = hit(point.x, point.y, true);
+                dock.drawer().dismissMenuOutside(target);
                 if (focus != null && (target == null || !target.isDescendantOf(focus))) {
                     setKeyboardFocus(null);
                 }
@@ -297,7 +302,7 @@ final class GpuHud implements GpuBoardHud {
         waypoint = new GpuWaypointPopover(kit, source);
         nameplates = new GpuNameplates(kit, source, state);
         deployHeight = new GpuDeployHeight(source);
-        GpuDeployConfirm deployConfirm = new GpuDeployConfirm(kit, source, state, nameplates, deployHeight);
+        GpuDeployConfirm deployConfirm = new GpuDeployConfirm(kit, source, state, nameplates, deployHeight, camera);
         GpuMoveConfirm moveConfirm = new GpuMoveConfirm(kit, source, state, camera, nameplates, deployHeight);
         targetCards = new GpuTargetCards(kit, source, state, contextMenu);
         losPanel = new GpuLosPanel(kit.ui, stage, source, camera);
@@ -340,7 +345,7 @@ final class GpuHud implements GpuBoardHud {
         arrivalCues = new GpuArrivalCues(kit, source, state);
         incomingCues = new GpuIncomingCues(kit, source, state);
         boardTags = new GpuBoardTags(kit, "board-tags");
-        routeRolls = new GpuBoardTags(kit, "route-rolls");
+        routeRolls = new GpuBoardTags(kit, "route-rolls", moveConfirm);
         GpuAimDialog aim = new GpuAimDialog(kit, source, state, paperdolls);
         List<Component> parts = new ArrayList<>(List.of(nameplates, deployConfirm, moveConfirm, boardLabels,
               targetCards, losPanel,
@@ -361,7 +366,7 @@ final class GpuHud implements GpuBoardHud {
               // The edges' incoming marks lie on the board, under every unit's label and the move and deploy controls.
               slot(labels, incomingCues.boardActor()),
               slot(labels, nameplates.actor()), slot(labels, boardLabels.actor()), slot(labels, targetCards.actor()), slot(labels, losPanel.actor()),
-              // A planned route's rolls over the units' labels, which crowd its hexes in the Tactical View.
+              // Place movement checks after the nameplates so they can avoid this frame's labels.
               slot(labels, routeRolls.actor()),
               slot(labels, deployConfirm.actor()), slot(labels, moveConfirm.actor()),
               slot(popover, hexTip.actor()), slot(popover, incomingCues.actor()), slot(popover, arrivalCues.actor()),
@@ -400,7 +405,7 @@ final class GpuHud implements GpuBoardHud {
         drawerSlot = panel(chatLayer, dock.drawer().actor()).fill();
         overviewSlot = panel(overviewLayer, overview.actor()).fill();
         helpSlot = panel(centeredDialogs, help.actor()).fillX();
-        menuSlot = panel(centeredDialogs, menu.actor()).fillX();
+        menuSlot = slot(centeredDialogs, menu.actor()).fillX();
         playersSlot = panel(centeredDialogs, players.actor()).fillX();
         toastSlot = slot(toastLayer, toasts.actor()).bottom();
         // The modal's window-sized root is its scrim: every press around the dialog lands on it.
@@ -461,7 +466,7 @@ final class GpuHud implements GpuBoardHud {
     }
 
     @Override
-    public megamek.client.ui.gdx.UiKit uiKit() { return kit.ui; }
+    public megamek.client.ui.toolkit.UiKit uiKit() { return kit.ui; }
 
     @Override
     public void resize(int width, int height, float displayScale) {
@@ -496,9 +501,11 @@ final class GpuHud implements GpuBoardHud {
             source.setPeekUnit(peek);
         }
         state.peekRecord = source.peekRecord();
+        state.facingPreview = null;
         for (Component component : components) {
             component.update(inputs);
         }
+        state.shiftFacing = null;
         // The leaders run to the cards where the cards placed themselves in this frame (G9).
         boardLabels.cards(targetCards.placed());
         layout();
@@ -507,7 +514,7 @@ final class GpuHud implements GpuBoardHud {
         facing.update(inputs.frame());
     }
 
-    /** Whether the player pans, orbits or turns the camera this frame; GpuBattleView reports it before the update. */
+    /** Whether the player pans, orbits or turns the camera this frame; reported before the update. */
     @Override
     public void cameraGesture(boolean moving) {
         cameraMoving = moving;
@@ -642,7 +649,7 @@ final class GpuHud implements GpuBoardHud {
     }
 
     /**
-     * Whether a left press on {@code coords} starts the turning drag of a placement or a move: in the local deployment
+     * Outside the ground ring, whether a left press on {@code coords} starts a turning drag: in the local deployment
      * turn, on the hex where the acting unit was just placed; in the local movement turn, on the end of the planned
      * route, or on the unit while it has none (a walk-on unit on its entry hex included). Outside the planner (a
      * flight, a landed aerospace unit, another gear) it turns while MegaMek's Turn is enabled. A release without a drag
@@ -673,16 +680,22 @@ final class GpuHud implements GpuBoardHud {
             // A spheroid in atmosphere turns free in place though MegaMek disables its Turn.
             boolean turnsFree = flight != null && (flight.turnLeft().free() || flight.turnRight().free());
             if (!plan.active() || !plan.facingMatters()
-                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene) || turnsFree)) {
+                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene) || turnsFree
+                        || flight != null && flight.vector())) {
                 return false;
             }
-            if (flight != null) {
+            if (flight != null && !plan.setsUpEntry()) {
                 if (flight.owed().stream().anyMatch(owed -> owed.mark() != GpuFlight.Mark.NONE
                       && owed.boardId() == scene.boardId() && coords.equals(owed.coords()))) {
                     return true;
                 }
                 if (!turning && !flight.turnLeft().able() && !flight.turnRight().able()) {
                     return false;
+                }
+                if (flight.vector()) {
+                    var actor = GpuHudState.unit(status, plan.entityId());
+                    return actor != null && actor.boardId() == scene.boardId()
+                          && (coords.equals(actor.position()) || coords.equals(flight.space().end()));
                 }
             }
             if (plan.destination() != null) {
@@ -787,18 +800,33 @@ final class GpuHud implements GpuBoardHud {
     /** Draws the HUD over the board. The kit's sprite masks follow the units, reports and toasts of the snapshots. */
     @Override
     public void draw() {
-        Set<BoardScene.Pixels> sprites = new HashSet<>();
-        if (inputs != null) {
-            state.presentedUnits().stream().map(GpuBattleStatus.UnitStatus::icon).forEach(sprites::add);
-            inputs.frame().status().units().stream().map(GpuBattleStatus.UnitStatus::icon).forEach(sprites::add);
-            sprites.addAll(inputs.frame().reports().icons().values());
-            inputs.frame().panels().toasts().toasts().stream().map(GpuToasts.Toast::icon).forEach(sprites::add);
-            sprites.remove(null);
-        }
-        kit.update(sprites);
-        GpuHost.windowViewport(stage);
+        if (inputs != null) { updateMasks(); }
         stage.act(Math.min(stage.host().delta(), .1f));
         stage.draw();
+    }
+
+    /** Skip icon collection entirely while the HUD redraws the same snapshots. */
+    private void updateMasks() {
+        var presented = state.presentedUnits();
+        var units = inputs.frame().status().units();
+        var reports = inputs.frame().reports().icons();
+        var toasts = inputs.frame().panels().toasts().toasts();
+        if (presented == maskPresented && units == maskUnits && reports == maskReports && toasts == maskToasts) {
+            return;
+        }
+        Set<BoardScene.Pixels> sprites = new HashSet<>();
+        for (var unit : presented) { sprites.add(unit.icon()); }
+        if (units != presented) {
+            for (var unit : units) { sprites.add(unit.icon()); }
+        }
+        sprites.addAll(reports.values());
+        for (var toast : toasts) { sprites.add(toast.icon()); }
+        sprites.remove(null);
+        kit.update(sprites);
+        maskPresented = presented;
+        maskUnits = units;
+        maskReports = reports;
+        maskToasts = toasts;
     }
 
     /** True over a HUD widget, and everywhere while a dialog is pending (its scrim takes every press). */
@@ -845,7 +873,7 @@ final class GpuHud implements GpuBoardHud {
     }
 
     /**
-     * A key press (C.4), with its libGDX code and its AWT code and modifiers. Returns true when the HUD consumed it;
+     * A key press (C.4), with its widget code and its AWT code and modifiers. Returns true when the HUD consumed it;
      * the board view then neither moves the camera nor forwards it to Swing. The order: a pending dialog takes every
      * key; the CANCEL bind runs the Esc chain; a focused text field takes every other key; a focused grip or menu gets
      * the key first; then the hotkeys.
@@ -997,7 +1025,7 @@ final class GpuHud implements GpuBoardHud {
               && !focus.isDescendantOf(dock.drawer().actor())
               && !focus.isDescendantOf(recordSheet.overlay())) {
             stage.setKeyboardFocus(null);
-        } else if (contextMenu.back() || waypoint.back() || dock.drawer().close()) {
+        } else if (contextMenu.back() || waypoint.back() || dock.drawer().back()) {
             return true;
         } else if (picking(inputs)) {
             // A pick runs beside an open sheet (the bot sheet's strategic hexes): Esc cancels it before the sheet.
@@ -1030,6 +1058,9 @@ final class GpuHud implements GpuBoardHud {
             return true;
         } else if (dock.releaseChosen()) {
             return true;
+        } else if (inputs.frame().panels().move().traits().flight() != null
+              && inputs.frame().panels().move().traits().flight().actions().run() != null) {
+            source.moves().leaveGroundRun();
         } else if (ramming(inputs)) {
             // A flight's ram: Esc leaves the pick, or disarms the ram, where CANCEL would clear the whole flight.
             source.moves().leaveRam();
@@ -1077,7 +1108,7 @@ final class GpuHud implements GpuBoardHud {
 
     /**
      * The local movement turn of a unit the HUD plans for. Other movement (aerospace, vector movement, charge or DFA
-     * gears; plan A.7 G20) keeps MegaMek's own keys, CANCEL and board tool. The hint line and the hex menu read it too.
+     * gears; plan A.7 G20) keeps MegaMek's own keys except for the flight dock's turns and Undo.
      */
     static boolean planning(Inputs inputs) {
         return GpuBoardClicks.planning(inputs.frame());
@@ -1107,6 +1138,10 @@ final class GpuHud implements GpuBoardHud {
         GamePhase phase = status.phase();
         boolean moving = planning(inputs);
         boolean locked = state.turnLocked(status);
+        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
+        boolean flying = status.myTurn() && phase.isMovement() && !locked && move.active()
+              && move.traits().flight() != null;
+        boolean flightUndo = flying && move.cancellable() && move.canUndo();
         boolean firing = status.myTurn() && phase.isFiring() && !locked;
         GpuMovePlan.Mode mode = binds.contains(KeyCommandBind.MOVE_MODE_WALK) ? GpuMovePlan.Mode.WALK
               : binds.contains(KeyCommandBind.MOVE_MODE_RUN) ? GpuMovePlan.Mode.RUN
@@ -1169,7 +1204,8 @@ final class GpuHud implements GpuBoardHud {
             return false;
         } else if (moving && mode != null) {
             source.moves().setMode(mode);
-        } else if (moving && (binds.contains(KeyCommandBind.TURN_LEFT) || binds.contains(KeyCommandBind.TURN_RIGHT))) {
+        } else if ((moving || flying)
+              && (binds.contains(KeyCommandBind.TURN_LEFT) || binds.contains(KeyCommandBind.TURN_RIGHT))) {
             source.moves().turn(binds.contains(KeyCommandBind.TURN_LEFT) ? -1 : 1);
         } else if (status.myTurn() && phase.isDeployment() && !locked && deployTurns()
               && (binds.contains(KeyCommandBind.TURN_LEFT) || binds.contains(KeyCommandBind.TURN_RIGHT))) {
@@ -1178,7 +1214,7 @@ final class GpuHud implements GpuBoardHud {
         } else if (firing
               && (binds.contains(KeyCommandBind.TWIST_LEFT) || binds.contains(KeyCommandBind.TWIST_RIGHT))) {
             dock.twist(binds.contains(KeyCommandBind.TWIST_LEFT) ? -1 : 1);
-        } else if (moving && binds.contains(KeyCommandBind.UNDO_LAST_STEP)) {
+        } else if ((moving || flightUndo) && binds.contains(KeyCommandBind.UNDO_LAST_STEP)) {
             source.moves().undo();
         } else if (firing && binds.contains(KeyCommandBind.UNDO_LAST_STEP)) {
             source.fire().removeLast();
@@ -1220,13 +1256,14 @@ final class GpuHud implements GpuBoardHud {
     }
 
     /**
-     * A press on the board, outside every panel; GpuBattleView calls it on every board pointer-down, before a drag
+     * A press on the board, outside every panel; the input handler calls it on every board pointer-down, before a drag
      * pans or orbits. As a press outside them in the prototype, it ends a keyboard focus and closes the open menu.
      */
     @Override
     public void boardPress() {
         facing.cancel();
         if (inputs != null && inputs.dialog() == null) {
+            dock.drawer().dismissMenuOutside(null);
             stage.setKeyboardFocus(null);
             contextMenu.cancel();
             waypoint.cancel();
@@ -1271,6 +1308,9 @@ final class GpuHud implements GpuBoardHud {
                       .filter(row -> row.id() == flag.botId()).findFirst().orElseThrow();
                 waypoint.open(flag, bot.phaseLines(), point.x, point.y);
             } else if (!laysMine(coords, modifiers)) {
+                if (state.facingPreview != null && (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0) {
+                    state.shiftFacing = coords;
+                }
                 clicks.leftClick(inputs.frame(), coords, clicked, modifiers, pointedZ, doubleClick);
             }
         }
@@ -1363,6 +1403,7 @@ final class GpuHud implements GpuBoardHud {
         boolean initiative = GpuInitiativeCard.showing(shownStatus);
         unitSlot.setVisible(!covered && !staging);
         otherUnitSlot.setVisible(!covered && !staging);
+        phaseSlot.setActor(dock.phaseHeading(phaseHeader.actor()));
         phaseSlot.setVisible(!initiative);
         conditionsSlot.setVisible(!initiative);
         // In deployment the dock carries Deploy, Clear and the placed unit's height, with the same pair over the
@@ -1505,7 +1546,7 @@ final class GpuHud implements GpuBoardHud {
         float pickWidth = Math.min(pickSlot.getPrefWidth(), dockWidth);
         place(pickSlot, dockSlot.getX() + (dockWidth - pickWidth) / 2, dockTop - STACK - pickHeight,
               pickWidth, pickHeight);
-        // The More panel, sized to its commands: right of the dock, up to the window edge, or up to the right column
+        // Movement's menu always opens above More. Other panels open right of the dock, up to the right column
         // while one of its panels reaches down beside the dock. It takes the columns that room holds, no more than the
         // dock's height needs, and grows upward from the dock's bottom when they need more rows. Without room for one
         // column there, it lies above the dock, at most the dock's width and right-aligned under More, only as tall as
@@ -1519,7 +1560,8 @@ final class GpuHud implements GpuBoardHud {
               || shown(otherUnitSlot);
         float drawerX = dockSlot.getX() + dockSlot.getWidth() + STACK;
         float drawerRight = rightColumn ? bandRight + gap : width - gap;
-        int besideColumns = Math.min(drawer.columnsFor(drawerRight - drawerX), drawer.columnsAt(dockHeight));
+        int besideColumns = drawer.isMenu() ? 0
+              : Math.min(drawer.columnsFor(drawerRight - drawerX), drawer.columnsAt(dockHeight));
         // A short drawer can fit below the minimap, but a taller one must fit to its left or above the dock.
         if (besideColumns > 0 && shown(minimapSlot)
               && overlapsHorizontally(minimapSlot, drawerX, drawer.widthFor(besideColumns))
@@ -1534,11 +1576,13 @@ final class GpuHud implements GpuBoardHud {
                   drawerHeight);
         } else {
             float room = Math.max(0, dockTop - STACK - gap);
-            int columns = Math.max(1, Math.min(drawer.columnsFor(dockWidth),
-                  drawer.columnsAt(Math.min(dockHeight, room))));
+            float right = dockSlot.getRight();
+            int columns = drawer.isMenu()
+                  ? Math.min(drawer.columnsFor(right - gap), drawer.columnsAt(room))
+                  : Math.max(1, Math.min(drawer.columnsFor(dockWidth), drawer.columnsAt(Math.min(dockHeight, room))));
             float aboveHeight = Math.min(drawer.height(columns), room);
             float aboveWidth = drawer.widthFor(columns);
-            place(drawerSlot, dockSlot.getX() + dockSlot.getWidth() - aboveWidth, dockTop - STACK - aboveHeight,
+            place(drawerSlot, right - aboveWidth, dockTop - STACK - aboveHeight,
                   aboveWidth, aboveHeight);
         }
 
@@ -1592,12 +1636,15 @@ final class GpuHud implements GpuBoardHud {
         float overviewBottom = Math.max(RIGHT_BOTTOM, gap + dockHeight + STACK);
         place(overviewSlot, gap, SECOND_ROW, width - 2 * gap, height - SECOND_ROW - overviewBottom);
         float dialogWidth = Math.min(UiKit.DIALOG_WIDTH, width - 2 * gap);
-        // The game menu is the lobby's, a column of buttons as wide as its dialog there
-        float menuWidth = Math.min(DesignTokens.shipped().size().get("dialog.sm"), width - 2 * gap);
         for (Container<Actor> dialog : List.of(helpSlot, menuSlot, playersSlot)) {
-            float dialogHeight = Math.min(height(dialog), height - UiKit.DIALOG_MARGIN);
-            float shownWidth = dialog == menuSlot ? menuWidth : dialogWidth;
+            float margin = dialog == menuSlot ? 2 * gap : UiKit.DIALOG_MARGIN;
+            float dialogHeight = Math.min(height(dialog), height - margin);
+            float shownWidth = dialog == menuSlot ? width - 2 * gap : dialogWidth;
             place(dialog, (width - shownWidth) / 2, (height - dialogHeight) / 2, shownWidth, dialogHeight);
+        }
+        // Reveal the new column before the modal drops focus from hidden controls.
+        if (menuSlot.isVisible()) {
+            menuSlot.validate();
         }
         float toastWidth = Math.min(GpuToastStack.MAX_WIDTH, width - 2 * gap);
         // Toasts stand above the dock, which grows with its rows and notes

@@ -61,13 +61,14 @@ import megamek.client.lobby.VictoryConditionsForm;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.audio.SoundType;
 import megamek.client.ui.entityreadout.EntityReadout;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiCollapsible;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTestStage;
-import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.settings.ClientSettingsForm;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiCollapsible;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiTestStage;
+import megamek.client.ui.toolkit.UiTextField;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actor;
@@ -76,6 +77,7 @@ import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
 import megamek.common.OffBoardDirection;
@@ -444,7 +446,11 @@ class LobbyDialogsViewTest {
             ui.type("X");
             assertNull(ui.stage.getRoot().findActor("bot-flag-pirate"), "the expert settings start folded away");
             ui.click(((UiCollapsible) find(ui, "bot-advanced")).header());
+            Label retreatHint = find(ui, "bot-retreat-hint");
+            String withdrawal = retreatHint.getText().toString();
             press(ui, "bot-flag-pirate");
+            assertTrue(retreatHint.isVisible(), "Pirate must not hide the bot's withdrawal instructions");
+            assertEquals(withdrawal, retreatHint.getText().toString());
 
             press(ui, "bot-targets-open");
             assertNull(ui.stage.getRoot().findActor("bot-name"), "the targets page replaces the main page");
@@ -470,6 +476,7 @@ class LobbyDialogsViewTest {
             assertEquals(9, behavior.getBraveryIndex());
             assertEquals(5, behavior.getHyperAggressionIndex());
             assertTrue(behavior.iAmAPirate());
+            assertTrue(behavior.isForcedWithdrawal());
             assertEquals(Set.of(1, 2), behavior.getPriorityUnitTargets(), "the lance's tick chose its units");
             assertEquals(Set.of(new Coords(2, 3).toString()), behavior.getStrategicBuildingTargets());
 
@@ -890,6 +897,86 @@ class LobbyDialogsViewTest {
     }
 
     // ---- The client settings ----
+
+    @Test
+    void displayMarksLineUpWithTheControlsRatherThanTheirLabels() {
+        for (float scale : new float[] { 1f, 1.5f }) {
+            dialogs((ui, dialogs) -> {
+                ui.stage.resize(1920, 1080, 1 / scale);
+                String graphics = GUIPreferences.BOARD_VIEW_3D_GRAPHICS_CARD;
+                PreferenceStore store = new PreferenceStore();
+                store.setValue(graphics, GpuGraphicsCard.DISCRETE.name());
+                store.setValue(GUIPreferences.BOARD_UI_SCALE, 1f);
+                ClientSettingsForm form = new ClientSettingsForm(store, new ClientPreferences(new PreferenceStore()),
+                      () -> { }, List.of("Integrated", "Discrete"));
+                form.text(graphics, GpuGraphicsCard.INTEGRATED.name());
+                form.text(ClientPreferences.LOCALE, "es");
+                form.text(GUIPreferences.BOARD_UI_SCALE, "85");
+                form.bool(GUIPreferences.REDUCE_MOTION, true);
+                dialogs.clientSettings(form, ClientSettingsForm.DISPLAY, host(ClientSettingsView.Host.class));
+                for (String key : List.of(graphics, ClientPreferences.LOCALE, GUIPreferences.BOARD_UI_SCALE,
+                      GUIPreferences.REDUCE_MOTION)) {
+                    Actor input = find(ui, "client-setting-" + key);
+                    Actor dot = find(ui, input.getName() + "-changed");
+                    assertTrue(dot.isVisible(), key);
+                    assertEquals(centerY(input), centerY(dot), 0.5f, key);
+                }
+                assertRestartBounds(ui, graphics, "client-graphics-restart");
+                assertRestartBounds(ui, ClientPreferences.LOCALE, "client-restart");
+            });
+        }
+    }
+
+    private static void assertRestartBounds(UiTestStage ui, String key, String name) {
+        Actor input = find(ui, "client-setting-" + key);
+        Table badge = find(ui, name);
+        assertTrue(badge.isVisible(), name);
+        assertEquals(UiTestStage.bounds(input).y, UiTestStage.bounds(badge).y, name);
+        assertEquals(input.getHeight(), badge.getHeight(), name);
+        for (Actor part : badge.getChildren()) {
+            assertEquals(centerY(input), centerY(part), 0.5f, name);
+        }
+    }
+
+    private static float centerY(Actor actor) {
+        return UiTestStage.bounds(actor).y + actor.getHeight() / 2;
+    }
+
+    @Test
+    void displayShowsAdapterNamesButSavesTheStartupChoiceOnlyOnOk() {
+        dialogs((ui, dialogs) -> {
+            String key = GUIPreferences.BOARD_VIEW_3D_GRAPHICS_CARD;
+            PreferenceStore store = new PreferenceStore();
+            store.setValue(key, GpuGraphicsCard.DISCRETE.name());
+            ClientPreferences client = new ClientPreferences(new PreferenceStore());
+            List<String> names = List.of("Intel(R) Graphics", "NVIDIA GeForce RTX 5090");
+            ClientSettingsView.Host host = host(ClientSettingsView.Host.class);
+            dialogs.clientSettings(new ClientSettingsForm(store, client, () -> { }, names),
+                  ClientSettingsForm.DISPLAY, host);
+            UiSelect adapter = press(ui, "client-setting-" + key);
+            float width = adapter.getWidth();
+            assertEquals(names.size(), adapter.count(), "only the detected adapters are selectable");
+            assertEquals(names.getLast(), adapter.getSelected());
+            ui.key(Keys.UP);
+            ui.key(Keys.ENTER);
+            assertEquals(names.getFirst(), adapter.getSelected());
+            assertTrue(find(ui, "client-graphics-restart").isVisible());
+            assertEquals(width, adapter.getWidth(), "showing the badge does not resize the selector");
+            assertFalse(find(ui, "client-restart").isVisible(), "language did not change");
+            press(ui, "client-cancel");
+            assertEquals(GpuGraphicsCard.DISCRETE.name(), store.getString(key));
+            verify(host, never()).save();
+
+            dialogs.clientSettings(new ClientSettingsForm(store, client, () -> { }, names),
+                  ClientSettingsForm.DISPLAY, host);
+            press(ui, "client-setting-" + key);
+            ui.key(Keys.UP);
+            ui.key(Keys.ENTER);
+            press(ui, "client-ok");
+            assertEquals(GpuGraphicsCard.INTEGRATED.name(), store.getString(key));
+            verify(host).save();
+        });
+    }
 
     @Test
     void theClientSettingsApplyAtOnceCancelPutsThemBackAndOkStoresThem() {

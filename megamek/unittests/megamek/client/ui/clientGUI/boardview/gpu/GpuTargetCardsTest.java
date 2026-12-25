@@ -22,25 +22,25 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiTestStage;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiTestStage;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
 import megamek.common.units.Targetable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The target cards at the unit rectangles and heads the tests give them: what the cards of two and of three targets
@@ -265,9 +265,13 @@ class GpuTargetCardsTest {
             Rectangle moved = layer.cards.placed().get(TargetKey.unit(BATTLEMASTER));
             assertFalse(GpuHudTestStage.overlap(moved, panel, 0), moved + " keeps clear of the panel " + panel);
 
+            layer.update(hud, twoTargets(), GpuHud.HudView.EMPTY, List.of());
+            assertTrue(layer.cards.placed().isEmpty(), "Off-screen cards reserve no space");
+            assertFalse(layer.card(TIMBER_WOLF).isVisible());
             heads.remove(BATTLEMASTER);
             layer.update(hud, twoTargets(), new GpuHud.HudView(false, false, units, heads, Map.of(), null, Entity.NONE),
                   List.of());
+            assertTrue(layer.card(TIMBER_WOLF).isVisible());
             assertFalse(layer.card(BATTLEMASTER).isVisible(), "a target behind the camera has no card");
             assertEquals(List.of(TargetKey.unit(TIMBER_WOLF)), List.copyOf(layer.cards.placed().keySet()));
 

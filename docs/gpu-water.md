@@ -14,14 +14,13 @@ All Java classes below are in `client/ui/clientGUI/boardview/gpu`.
 | `BoardSurface` | Constructs the shore, bed, sloping streams and boundaries used by rendering and support queries. |
 | `BoardRelief` | Supplies the adjoining land/cliff geometry and shared corner positions. |
 | `BoardRiver`, `BoardFlow` | Derive connected stream paths and continuous visual current directions. |
-| `GpuWaterShader.Field` | Packs depth, shore distance, flow and agitation into a chunk-owned texture. |
+| `WaterField` | Packs depth, shore distance and current on a shared lattice and locates the lines where water breaks. |
 | `GpuWaterfall` | Builds falling sheets, their receiving-pool contacts and spray geometry. |
 | `GpuOcean` | Evolves the shared wind-wave cascades on the GPU. |
-| `GpuWaterWaves` | Resamples level water on a world-aligned lattice by LOD, without changing the canonical bed or picking surface. |
+| `GpuWaterWaves` | Samples pools and descents on a world-aligned lattice by LOD, preserving the canonical bed and picking surface. |
 | `GpuWaterExposure` | Derives a coarse directional wind-fetch map; water running off the board edge continues beyond it. |
-| `GpuWaterPages` | Shares field atlases and indexed meshes across fixed spatial pages. |
-| `GpuWaders`, `GpuWaterImpacts` | Add posed-unit water contacts, wakes and entry spray. |
-| `GpuTerrain` | Prepares and owns meshes/fields, assembles water programs and orders their rendering. |
+| `VulkanWater` | Assembles the field atlas, indexed water meshes, falling sheets and spray instances. |
+| `GpuWaders`, `VulkanWake`, `VulkanSplashes` | Add posed-unit water contacts, wakes and entry spray. |
 
 Change a bank silhouette in `BoardSurface`/`BoardRelief`; change color,
 transparency or foam in the water shaders. Changing shader depth cannot fix
@@ -109,7 +108,8 @@ Open-water banks grade down across their existing rows instead of keeping a flat
 shelf with a narrow drop at the water. Mouth stubs use the same grade on both
 sides of each hex seam. This changes vertex heights without adding rows or shore
 searches. Frozen-water banks use the same grade while their ice surface and
-support contour remain fixed; molten banks retain their former profile.
+support contour remain fixed. Level molten banks keep a flat shelf down to a narrow
+lip; beside a short descent lava uses the water's graded bank.
 
 `terrain-sculpt.frag` uses its existing broad/fine material fields to vary the
 soil/gravel margin above the waterline, with a narrower damp strip inside it.
@@ -141,12 +141,9 @@ Still, open clear water deposits fine sand along low natural shores. The
 On a DESERT shore the sand picks up a warmer ochre tint in proportion to
 the desert cover. The hardpan remains visible inland. The same rules for
 currents and lake size keep river and pond banks free of beach sand.
-On mapped SAND near the water, low ridges curve roughly parallel to the bank.
-The shader blends offsets to nearby shore segments before shaping the relief.
-This leaves the grain fixed in world space as the direction changes around
-a bend. Ridges die away at the wet edge and give way to the wind ripples
-inland. Their contrast fades with pixel size. A same-level river or pond can
-guide existing SAND without depositing a beach over its gravel. Where
+Mapped SAND beside such a shore lies smooth under the wash and gives way to
+the wind ripples inland. Beside a river or a pond the ripples run to the bank.
+No ridges follow the shoreline: parallel to a hex edge they read as raked. Where
 a river meets a beach, both banks and the shallow bed use distance from the
 same shoreline, with the tallest pebbles showing through the sand first.
 The sandy shelf gives way to gravel 0.25 to 0.6 levels below the waterline.
@@ -157,7 +154,7 @@ water the low parts of the margin collect some loose sand, using the bank's
 existing variation. Grass patches exposed through the dune continue over
 the rim. Level SAND still extends into the shallows.
 
-`GpuTerrain.beachShore` supplies the water level of each shore edge.
+`VulkanScene.beachEdges` supplies the water level of each shore edge.
 `terrain-beach.glsl` uses the rendered height and slope to taper sand at the
 foot of a rise, within the first quarter level. The meadow map uses the same
 dry margin so grass can grow above the beach. The sculpt shader blends the
@@ -272,22 +269,57 @@ For drops of one or two levels, `BoardSurface` projects each sample along the
 line between the two pool centres. The bed and surface follow the same eased
 profile through the mouth. Its exact shared heights take precedence at bends and
 forks. Each spoke stays between the centre and rim heights so that a neighbouring
-chute cannot raise a ridge across a level spillway. A natural bank at either
-pool's height or between them also meets halfway
-down. `BoardRelief` uses the same longitudinal profile for the hillside and eases
-it back to the dry plateau over twelve metres. The shoulder widens with the drop.
-Each grade fades out along the shared edge to preserve the inland corner where
-three surfaces meet. Where the dry outline admits
-a centre fan, the mesh samples the slope in rings along the fan's spokes. This
-keeps each edge shared and avoids thin folds in the turf. The open banks meet
-the same waterline, with occasional rock clusters rooted in the sloping bed.
-Built banks, sheer cliffs, falls and molten channels retain separate rim geometry.
+chute cannot raise a ridge across a level spillway. On gentle grades the dry
+bank meets the river halfway down and eases back to the plateau over twelve
+metres. Lava channels share this bank. Built banks, sheer cliffs and falls retain
+separate rim geometry.
+
+For a two-level natural rapid, `BoardSurface.StreamSlope` places two lips in
+each half of the descent, separated by short shelves. Each lip bends across
+the current. Its position is constant along a given line of flow so the
+profile stays downhill. The bed, water, rocks, standing foam and spray use
+the same profile. Both halves still meet at the shared mouth.
+
+On the high side, a wide feeder narrows between the resistant shoulders
+before the first drop. The inset fades at the opposite end of the bank.
+Two chutes sharing a bank each shape their own half. The river scours
+the bed just inside the waterline, leaving the shared outline fixed.
+
+In jointed rock the channel cuts into the dry plateau. `BoardRelief` leaves
+uneven shoulders and continues the local bedding through the sides of the
+cut. Near the water the crest and foot of each cliff column line up across
+the slope. The face can project out over a softer bed without crossing the
+next column. Close up, extra interior rows resolve the ledges and short
+diagonals keep the faces aligned with their shading normals. Corner rows,
+the shore and the mouth keep their shared samples when adjacent chunks draw
+at different detail levels. Fallen blocks sit on the lower shelves of the
+cliff and along the pool. The central two fifths of the hex width remain
+available for the stream.
+
+The cut uses the neighbouring cliff's projected bedding. The area of each
+triangle on the three projection planes limits their weights, so a rounded
+normal at the rim cannot stretch the cap across an upright wall. The
+colour and normal maps resolve the same fine chips at close range.
 
 The terrain shader needs a local water height even at dry vertices outside
 the channel. On a descent the nearest segment of the waterline supplies that
 height. The wet margin fades inland and the encoded water height on exposed
-ground never exceeds the ground itself. The submerged bed and rock projections
-still use the full column.
+ground never exceeds the ground itself. Exposed strips of bed between the
+stepped water samples keep the same damp margin as the bank. Where a steep
+current scours the bed, less pale gravel shows through. The submerged bed
+and rock projections still use the full column.
+
+At a shared mouth both meshes use the tangent of the same downhill profile.
+The three-way corners stay level. Travelling crests move down
+the grade while smaller standing waves break over the bed. Both run on the
+gravity-scaled water clock. Looking upstream from the lower pool, the bed can
+sit above the camera. Projecting the eye ray onto the undisturbed water normal
+keeps the bed submerged even there.
+
+At water level the screen-space refraction search can fall short of the bed
+and stretch an image of the submerged bank across the pool. Where the
+sample is much shallower than the local column, the shader fades that image
+into scattered light. Surface contacts and steep drops keep their detail.
 
 Speed increases with the height lost. Whitewater builds below the lip and decays
 into the receiving pool. A fixed noise sample on agitated pixels anchors the
@@ -296,10 +328,40 @@ that trail through constrictions. Each phase forms its own foam before the
 phases crossfade. Two finer samples from the same mipmapped texture, one per
 phase on flowing or agitated pixels, break up the foam and scatter the highlights.
 The moving phases pick up fresh texture at zero weight as the cycle repeats.
-A level reach marked as rapids can
-still churn without a net downstream direction when there is no inferred outlet.
+On a descent the foam travels across the shelf and down the face. Both
+phases use the undisturbed elevation as well as horizontal travel, including
+when filtering their texture footprints. The flow blends fixed channel
+bearings where it bends. In steep gaps narrower than a current sample,
+the downhill slope restores surface motion lost to the neighbouring rock.
+Raised crests break into whitecaps and the suspended air softens the light
+from the bed.
+A level reach marked as rapids can still churn without a net downstream
+direction when there is no inferred outlet.
 
-`GpuWaterShader.Pools` estimates a waterfall's supply once per terrain build.
+On a two-level descent with a natural high bank and at least one level of
+source depth, `BoardRelief` seats staggered groups of local rock in the bed.
+Only the buried part extends to the deep floor. The exposed crowns stay low
+and clear of the unit anchors. Paved channels, flooded fields and frozen
+surfaces keep their existing profiles.
+
+`WaterField` uses the rock faces that intersect the water to split the
+current. It leaves enough pressure in the approach to divert the two jets
+around each block. A standing crest forms on the uphill face and the jets
+leave streaks of foam as they rejoin. Spray starts on the wet side of that
+same contour. Direct hits throw droplets up and to both sides, while glancing
+hits skim along the rock. The slope of the local waterline controls how far
+the wet sheen reaches up the rock.
+
+Where the bed levels out, the incoming jet forms a hydraulic jump. Its width
+follows the mouth and the upstream depth. The receiving pool owns one line
+of turbulence and spray per inlet. It uses the same foam, waves and instanced
+spray as a waterfall. Smaller bursts upstream launch relative to the local
+grade, so the droplets follow the slope as they fall. On the 32x17 Kozice
+Valley board, water descends from 0913 to 0812 between the sandstone banks
+of 0912 and 0813. `BoardWaterSlopeTest` checks the four distinct drops,
+spray origins, currents on both sides of the boulders and shared geometry.
+
+`WaterField.Pools` estimates a waterfall's supply once per terrain build.
 The current at the lip, the connected currents feeding it and their upstream
 depths determine the effective width and speed. At a fork each outlet takes
 a share based on its width and the incoming flow directed toward it. Equal
@@ -398,18 +460,15 @@ with a constant fragment.
 
 ## Color, waves and interaction
 
-`water-surface.frag` handles open water. `water-optics.glsl` supplies the common
-depth-dependent absorption/scattering used by the surface and submerged ground,
-while `water-lighting.glsl` supplies reflection and light response.
-`water-interactions.glsl` and `water-pool.glsl` add local contacts and pool motion.
-`water-fall.frag`, `water-spray.frag` and `water-cut.frag` handle their named forms;
-`water-beyond.frag` stands for the water beyond the board edge.
+`water.frag` shades open water, cuts and falling sheets. `water-motion.glsl`
+displaces the surface, `water-river.glsl` carries foam and ripples with the
+current and `water-sheet.glsl` shapes free falls. The spray pass uses
+`water-spray.glsl` for flight and `water-spray.frag` for shading.
 
-Clear, Mars, volcanic and hazardous water use palettes selected by
-`GpuWaterShader`. Compatible neighboring water at the same level blends optical
-inputs; ice and magma do not become ordinary water through that blend.
-`USE_PROCEDURAL_WATER` selects depth-derived appearance; the authored animation
-path is retained through `GpuLiquidShader`.
+`WaterField.palette` selects clear, Mars, volcanic or hazardous water.
+`water-optics.glsl` supplies the absorption and scattering shared with
+submerged ground. Compatible neighbouring water at the same level blends
+optical inputs. Ice and magma retain their own materials.
 
 Water retains its original added optical tint over the first 0.05 depth levels
 and minimum surface opacity over the first 0.1 levels. Depth-zero water has only
@@ -570,7 +629,7 @@ network, its strands thicker towards a patch's core, and the water under it
 lightens towards its shallows' colour (the body's shallow-to-deep blend eases back
 by up to 35 %). Beside every bank the shear draws a little foam into thin broken
 lines that follow the bank. The open channel carries no bank foam. A bridge pier standing
-in running water is a bank in the field (`GpuWaterShader.Pool`, the shaft's outline
+in running water is a bank in the field (`WaterField.Pool`, the shaft's outline
 from `BoardBridgeFooting.pierShaft`), so the current foams round it as round a
 rock. In still water piers stay out of the field, whose waves die at every bank.
 
@@ -594,7 +653,7 @@ would send every lake pixel down the running-water branches. Large
 clear/silty patches are not used to indicate flow, and the coarse churn and
 broken foam patches belong to rapids, descending water and falls.
 
-`GpuWaterShader.surfaceCurrents` derives the renderer's current map from `BoardFlow`
+`WaterField.surfaceCurrents` derives the renderer's current map from `BoardFlow`
 once per terrain update. It extends small motion into connected still water with
 a smooth four-hex fade, before the existing field kernel interpolates between
 centres. The tail cannot cross land, ice, lava or a surface-height change, and
@@ -672,7 +731,7 @@ tactical overlays and weather never see the moving waves. This OpenGL pass refle
 sky and cloud lighting only.
 
 Unit contacts follow the animated model, not just the unit's hex center.
-`GpuWaders` supplies waterline interaction for posed units; `GpuWaterImpacts`
+`GpuWaders` supplies waterline interaction for posed units. `VulkanSplashes`
 observes falls and attached-suit releases to emit bounded spray and foam. Frozen
 and molten terrain are excluded from ordinary water-entry effects.
 
@@ -685,32 +744,21 @@ Shallow exposed bars, descending streams, ice and molten terrain retain their
 complete bed. Normals are computed from the canonical bed before material splits,
 so changing render detail does not create lighting seams.
 
-Each chunk owns its water field. Reused meshes in a replacement chunk must bind
-the replacement field through `GpuWaterShader.withField`; retaining the retired
-chunk's texture causes stale flow or disposed-resource errors. Water and lava
-have separate fields. Terrain changes require geometry/field invalidation;
-wind and time normally update uniforms and the wave texture.
-
-Compatible procedural surfaces share a world-aligned field atlas within each
-4×4-chunk page. A page borrows source fields, retains compact source pixels for
-repacking, and owns its copied mesh and atlas. It drops atlas CPU pixels after
-upload. Lava does not retain these pixels. Authored GIF water, waterfall sheets,
-spray, board-edge sections and local landing impacts keep their own materials.
-
-Pages include invisible source chunks. Camera movement selects existing index
-ranges and does not repack fields or rebuild geometry. Replacing a source chunk
-through edits or LOD invalidates its page. At most one page is built per frame;
-the original meshes draw while others await preparation. Partially visible
-pages preserve chunk culling and may require several contiguous draw ranges.
+Each cached `VulkanWater.Section` keeps the field samples, pool meshes and
+falling sheets for its terrain chunk. Each patch owns its spray seeds so
+reusing a section also restores the spray at the foot of each slope.
+`VulkanWater.pack` joins the fields into an atlas and resolves patch
+coordinates against that layout. Pools draw before the falling sheets.
+Water and lava have separate fields.
 
 Level pools are resampled on a world-aligned triangular lattice, 3/6/12 metres
 at full/medium/coarse LOD, retaining every boundary sample so neighbours share
 their edges. Concave bays keep only triangles inside their outline and fall back
-to the canonical faces if the triangulation does not follow it. Sloping surfaces
-retain their canonical triangulation (648 triangles a hex) at full and medium
-LOD; coarser, they keep every outline point at its own height and take the 6 m
-lattice at the descent's height there (about 100 triangles a hex). Distant convex pools remove redundant
-collinear boundary samples after displacement has faded; an open hex then needs
+to the canonical faces if the triangulation does not follow it. Slopes keep
+every outline point at its own height. They sample the canonical profile
+on a 1.05 m lattice at full detail, keep the original rings at medium detail
+and use a 6 m lattice at coarser levels. Distant convex pools remove redundant
+collinear boundary samples after displacement has faded. An open hex then needs
 four triangles. The fade honours configured
 LOD thresholds and hysteresis. Shared indexed vertices reduce vertex traffic,
-and water shading uses each pixel's projected scale rather than a page centre.
+and water shading uses each pixel's projected scale.

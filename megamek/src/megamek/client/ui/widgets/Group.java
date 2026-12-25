@@ -5,13 +5,16 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /** Ordered children. The last child is drawn last and tested first for input. */
 public class Group extends Actor {
+    private static final Actor[] EMPTY = new Actor[0];
     private final List<Actor> children = new ArrayList<>();
     private final List<Actor> view = Collections.unmodifiableList(children);
     private final Vector2 point = new Vector2();
-    private List<Actor> snapshot;
+    private Actor[] snapshot;
     private Rectangle cullingArea;
     private boolean transform = true;
     private Affine previous;
@@ -26,10 +29,10 @@ public class Group extends Actor {
     public void setTransform(boolean value) { transform = value; }
 
     // Stage, update and paint callbacks may change the tree. Share a single stable
-    // traversal order until membership or z-order actually changes.
-    private List<Actor> order() {
+    // array until membership or z-order changes, avoiding an iterator per group per pass.
+    private Actor[] order() {
         if (snapshot == null) {
-            snapshot = List.copyOf(children);
+            snapshot = children.toArray(EMPTY);
         }
         return snapshot;
     }
@@ -104,12 +107,12 @@ public class Group extends Actor {
     }
 
     boolean reorder(Actor actor, int index) {
-        int at = children.indexOf(actor);
         int next = Math.clamp(index, 0, children.size() - 1);
-        if (at == next) {
+        // The HUD presents every label in order each frame. Only search for a child that moved.
+        if (children.get(next) == actor) {
             return false;
         }
-        children.remove(at);
+        children.remove(actor);
         children.add(next, actor);
         snapshot = null;
         return true;
@@ -139,8 +142,8 @@ public class Group extends Actor {
             return null;
         }
         var nodes = order();
-        for (int i = nodes.size() - 1; i >= 0; i--) {
-            Actor node = nodes.get(i);
+        for (int i = nodes.length - 1; i >= 0; i--) {
+            Actor node = nodes[i];
             if (node.isVisible()) {
                 node.parentToLocal(point.set(x, y));
                 Actor target = node.hit(point.x, point.y, touchableOnly);

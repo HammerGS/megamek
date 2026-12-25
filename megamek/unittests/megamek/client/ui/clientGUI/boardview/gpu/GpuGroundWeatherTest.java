@@ -9,9 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 class GpuGroundWeatherTest {
     @Test
@@ -146,6 +146,34 @@ class GpuGroundWeatherTest {
 
     private static Vector2 signed(Vector2 wrapped) {
         return new Vector2(wrapped.x > 128 ? wrapped.x - 256 : wrapped.x, wrapped.y > 128 ? wrapped.y - 256 : wrapped.y);
+    }
+
+    @Test
+    void precipitationTracksTheViewportAndIncludesTheFullLayerAtTheHorizon() {
+        var board = weatherScene(new int[12][12]);
+        var volume = new GpuWeatherParticles.Volume();
+        var camera = Camera.orthographic(100, 80);
+        camera.position.set(150, -200, 1000);
+        camera.far = 2000;
+        camera.update();
+        assertTrue(volume.update(camera, board, BoardAtmosphere.Effects.NONE, 0));
+        assertEquals(100, volume.origin.x, .001f);
+        assertEquals(-240, volume.origin.y, .001f);
+        assertEquals(100, volume.extent.x, .001f);
+        assertEquals(80, volume.extent.y, .001f);
+        assertEquals(12 * BoardGeometry.level(), volume.extent.z, .001f);
+
+        camera.position.x += 40;
+        camera.update();
+        assertTrue(volume.update(camera, board, BoardAtmosphere.Effects.NONE, 0));
+        assertEquals(140, volume.origin.x, .001f);
+        camera.direction.set(1, 0, 0);
+        camera.update();
+        assertTrue(volume.update(camera, board, BoardAtmosphere.Effects.NONE, 0));
+        assertEquals(-BoardGeometry.width(), volume.origin.x, .001f);
+        assertEquals(-(board.height() + 1) * BoardGeometry.height(), volume.origin.y, .001f);
+        assertEquals((board.width() + 1) * BoardGeometry.width() * .75f, volume.origin.x + volume.extent.x, .001f);
+        assertEquals(BoardGeometry.height(), volume.origin.y + volume.extent.y, .001f);
     }
 
     @Test

@@ -1,30 +1,32 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.List;
 import java.util.function.IntConsumer;
 
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The board chip that deployment ({@link GpuDeployConfirm}) and movement ({@link GpuMoveConfirm}) stand on the unit
  * they act on, so both read and act the same way. The chip ({@link Chip}) is one row: its main button says what it
  * sends (Deploy, Move · Run 4/5, Hold) and, on a second line, what the unit ends with (its height, TMM, heat); a unit
  * with a choice of heights gets lower and higher as the chip's ends, and a unit that can be taken back a ✕. Above the
- * chip stands the unit's setup tag ({@link GpuSetupTag}); the column keeps inside the window as one piece. A unit
- * whose facing matters gets quiet turn arrows at its sides ({@link TurnArrows}), below the chip.
+ * chip stands the unit's setup tag ({@link GpuSetupTag}); the column keeps inside the window as one piece.
+ * Specialized placements outside {@link GpuFacingRing} use {@link TurnArrows}.
  */
 final class GpuBoardChip {
     /** The column's distance above the unit, and from the window's edges. */
@@ -234,6 +236,14 @@ final class GpuBoardChip {
             button.setVisible(false);
             parent.addActor(button);
             return button;
+        }
+
+        void addBounds(List<Rectangle> occupied) {
+            for (Actor arrow : List.of(left, right)) {
+                if (arrow.isVisible()) {
+                    occupied.add(new Rectangle(arrow.getX(), arrow.getY(), arrow.getWidth(), arrow.getHeight()));
+                }
+            }
         }
 
         void hide() {

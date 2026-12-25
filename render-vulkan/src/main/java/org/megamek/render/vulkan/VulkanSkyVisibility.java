@@ -17,6 +17,7 @@ public final class VulkanSkyVisibility implements AutoCloseable {
     private final VulkanImage volume;
     private final int width, height, layers;
     private long sampler;
+    private Search pending;
 
     /** Fully exposed sky for scenes without a height field. */
     public VulkanSkyVisibility(VulkanDevice gpu) {
@@ -48,12 +49,15 @@ public final class VulkanSkyVisibility implements AutoCloseable {
         this.height = flat ? 1 : height;
         this.layers = flat ? 1 : layers;
         volume = VulkanImage.volume(gpu, this.width, this.height, this.layers);
-        try (var stack = MemoryStack.stackPush(); var commands = new VulkanCommands(gpu)) {
+        try (var stack = MemoryStack.stackPush()) {
             if (flat) {
-                clear(stack, commands.begin());
-                commands.submit();
+                try (var commands = new VulkanCommands(gpu)) {
+                    clear(stack, commands.begin());
+                    commands.submit();
+                }
             } else {
-                search(stack, gpu, commands, cache, shader, z, layer, peak, heights, floors, rays);
+                pending = new Search();
+                pending.start(stack, gpu, cache, shader, z, layer, peak, heights, floors, rays);
             }
             int clamp = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
             var result = stack.mallocLong(1);
@@ -67,7 +71,20 @@ public final class VulkanSkyVisibility implements AutoCloseable {
         }
     }
 
-    long view() { return volume.view(); }
+    // Let terrain texture preparation and pipeline creation run while the GPU traces the horizon.
+    // Retire the temporary resources before the first binding, readback or abandoned installation.
+    private void finishSearch() {
+        if (pending != null) {
+            var search = pending;
+            pending = null;
+            search.close();
+        }
+    }
+
+    long view() {
+        finishSearch();
+        return volume.view();
+    }
     long sampler() { return sampler; }
 
     private VkImageMemoryBarrier.Buffer barrier(MemoryStack stack) {
@@ -94,15 +111,22 @@ public final class VulkanSkyVisibility implements AutoCloseable {
         readable(cmd, image, VK_PIPELINE_STAGE_TRANSFER_BIT);
     }
 
-    private void search(MemoryStack stack, VulkanDevice gpu, VulkanCommands commands, long cache, ByteBuffer shader,
-          float z, float layer, float peak, float[] heights, float[] floors, float[] rays) {
-        int words = Math.addExact(Math.multiplyExact(2, heights.length), rays.length);
-        int bytes = Math.multiplyExact(words, Float.BYTES);
-        int usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        // The input is small but repeatedly read. Stage one contiguous block in device-local memory.
-        try (var input = new VulkanBuffer(gpu, bytes, usage, false); var pass = new Search();
-              var uploads = new VulkanUploads(gpu, commands, bytes)) {
-            pass.prepare(stack, cache, shader, input);
+    private final class Search implements AutoCloseable {
+        private long descriptors, pool, set, layout, pipeline;
+        private VulkanCommands commands;
+        private VulkanBuffer input;
+        private VulkanUploads uploads;
+
+        void start(MemoryStack stack, VulkanDevice gpu, long cache, ByteBuffer shader, float z, float layer, float peak,
+              float[] heights, float[] floors, float[] rays) {
+            int words = Math.addExact(Math.multiplyExact(2, heights.length), rays.length);
+            int bytes = Math.multiplyExact(words, Float.BYTES);
+            int usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            // The input is small but repeatedly read. Stage one contiguous block in device-local memory.
+            commands = new VulkanCommands(gpu);
+            input = new VulkanBuffer(gpu, bytes, usage, false);
+            uploads = new VulkanUploads(gpu, commands, bytes);
+            prepare(stack, cache, shader);
             uploads.begin();
             uploads.copyTo(input, 0, words, (target, start, count) -> {
                 var values = target.asFloatBuffer();
@@ -116,23 +140,17 @@ public final class VulkanSkyVisibility implements AutoCloseable {
                   .dstAccessMask(VK_ACCESS_SHADER_WRITE_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                   0, null, null, image);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pass.pipeline);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pass.layout, 0, stack.longs(pass.set), null);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, stack.longs(set), null);
             var parameters = stack.malloc(PARAMETERS).putFloat(z).putFloat(layer).putFloat(peak)
                   .putInt(rays.length / (3 * DIRECTIONS)).flip();
-            vkCmdPushConstants(cmd, pass.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, parameters);
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, parameters);
             vkCmdDispatch(cmd, (width + 7) / 8, (height + 7) / 8, (layers + 3) / 4);
             readable(cmd, image, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
-            // The upload slot's close waits for its fence before the pass and its input are released.
             uploads.submit();
         }
-    }
 
-    /** Only the volume and its sampler survive installation. */
-    private final class Search implements AutoCloseable {
-        private long descriptors, pool, set, layout, pipeline;
-
-        private void prepare(MemoryStack stack, long cache, ByteBuffer shader, VulkanBuffer input) {
+        private void prepare(MemoryStack stack, long cache, ByteBuffer shader) {
             var result = stack.mallocLong(1);
             var bindings = VkDescriptorSetLayoutBinding.calloc(2, stack);
             var sizes = VkDescriptorPoolSize.calloc(2, stack);
@@ -170,15 +188,21 @@ public final class VulkanSkyVisibility implements AutoCloseable {
 
         @Override
         public void close() {
-            vkDestroyPipeline(device, pipeline, null);
-            vkDestroyPipelineLayout(device, layout, null);
-            vkDestroyDescriptorPool(device, pool, null);
-            vkDestroyDescriptorSetLayout(device, descriptors, null);
+            // Retire the submission before releasing either the compute pass or its buffers.
+            try (var buffer = input; var slot = commands) {
+                if (uploads != null) { uploads.close(); }
+            } finally {
+                vkDestroyPipeline(device, pipeline, null);
+                vkDestroyPipelineLayout(device, layout, null);
+                vkDestroyDescriptorPool(device, pool, null);
+                vkDestroyDescriptorSetLayout(device, descriptors, null);
+            }
         }
     }
 
     /** Copy tightly packed RGBA8 slices. The caller synchronizes the destination before host access. */
     public void readback(VkCommandBuffer cmd, VulkanBuffer destination) {
+        finishSearch();
         if (destination.size() < 4L * width * height * layers) {
             throw new IllegalArgumentException("Sky readback buffer too small");
         }
@@ -201,8 +225,12 @@ public final class VulkanSkyVisibility implements AutoCloseable {
 
     @Override
     public void close() {
-        vkDestroySampler(device, sampler, null);
-        sampler = 0;
-        volume.close();
+        try {
+            finishSearch();
+        } finally {
+            vkDestroySampler(device, sampler, null);
+            sampler = 0;
+            volume.close();
+        }
     }
 }

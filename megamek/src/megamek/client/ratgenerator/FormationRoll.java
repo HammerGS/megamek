@@ -14,7 +14,7 @@ import megamek.common.units.EntityMovementMode;
 import megamek.common.units.UnitType;
 
 /**
- * Builds one formation and its additional units, free of any toolkit so the Swing Formation Builder tab and the libGDX
+ * Builds one formation and its additional units, free of any toolkit so the Swing Formation Builder tab and the Vulkan
  * lobby's formation form roll the same way: the formation's parameters, mechanized battle armor riding its omni units,
  * an air lance of one chassis, or units of another type.
  */

@@ -14,10 +14,35 @@ layout(location=0) out vec4 outColor;
 #define specularAntialiasingFlag
 MODEL_LIGHTING
 
+// A long marking still fills a square array layer. An isotropic mip chosen across the strip
+// blurs the paint along its length. Integrate along the major axis of the pixel footprint,
+// keeping the clamped sampler so a tap past the edge never reads the far end of the stamp.
+vec4 marking(vec3 uv) {
+    vec2 dx = dFdx(uv.xy), dy = dFdy(uv.xy);
+    float a = dot(dx, dx), b = dot(dx, dy), c = dot(dy, dy);
+    float span = length(vec2(a - c, 2.0 * b));
+    float major = sqrt(0.5 * (a + c + span));
+    float size = float(textureSize(sampler2DArray(albedoMap, edgeFilter), 0).x);
+    float minor = sqrt(max(1.0 / (size * size), 0.5 * (a + c - span)));
+    if (major <= 1.1 * minor) {
+        return textureGrad(sampler2DArray(albedoMap, edgeFilter), uv, dx, dy);
+    }
+    int count = int(min(ceil(major / minor), 8.0));
+    vec2 axis = normalize(a >= c ? vec2(span + a - c, 2.0 * b) : vec2(2.0 * b, span + c - a));
+    vec2 stepUV = (dx * axis.x + dy * axis.y) / float(count);
+    float lod = log2(size * max(minor, major / float(count)));
+    vec4 total = vec4(0.0);
+    for (int i = 0; i < count; i++) {
+        vec2 pos = uv.xy + stepUV * (float(i) + 0.5 - 0.5 * float(count));
+        vec4 tap = textureLod(sampler2DArray(albedoMap, edgeFilter), vec3(pos, uv.z), lod);
+        total += vec4(tap.rgb * tap.a, tap.a);
+    }
+    return vec4(total.rgb / max(0.00001, total.a), total.a / float(count));
+}
+
 void main() {
     // Negative cutoffs identify paint (-1) and its optional world-mapped road fill (-2).
     bool clampLayer = fract(surface.w) >= .5;
-    bool edge = clampLayer || surface.z == -1.0;
     vec3 uv = vec3(texCoord, surface.w - (clampLayer ? .5 : 0.0));
     vec4 base;
     vec2 finish;
@@ -28,12 +53,15 @@ void main() {
         base = textureGrad(sampler2DArray(albedoMap, meshFilter), uv, dFdx(texCoord) * span, dFdy(texCoord) * span);
         base.a = tint.a;
         finish = vec2(1.0);
+    } else if (surface.z == -1.0) {
+        base = marking(uv) * tint;
+        finish = texture(sampler2DArray(finishMap, edgeFilter), uv).rg;
     } else {
-        base = edge ? texture(sampler2DArray(albedoMap, edgeFilter), uv)
-                    : texture(sampler2DArray(albedoMap, meshFilter), uv);
+        base = clampLayer ? texture(sampler2DArray(albedoMap, edgeFilter), uv)
+                          : texture(sampler2DArray(albedoMap, meshFilter), uv);
         base *= tint;
-        finish = edge ? texture(sampler2DArray(finishMap, edgeFilter), uv).rg
-                      : texture(sampler2DArray(finishMap, meshFilter), uv).rg;
+        finish = clampLayer ? texture(sampler2DArray(finishMap, edgeFilter), uv).rg
+                            : texture(sampler2DArray(finishMap, meshFilter), uv).rg;
     }
     vec3 V = towardEye(world);
     vec3 face = visibleFace(dFdx(world), dFdy(world), V);

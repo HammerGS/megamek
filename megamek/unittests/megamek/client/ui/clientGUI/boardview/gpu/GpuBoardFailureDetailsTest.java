@@ -32,7 +32,7 @@ class GpuBoardFailureDetailsTest {
         root.setStackTrace(new StackTraceElement[] {
               new StackTraceElement("java.util.HashMap", "get", "HashMap.java", 10),
               new StackTraceElement("megamek.client.ui.clientGUI.boardview.gpu.GpuUnitIcons", "draw", "x.java", 1234),
-              new StackTraceElement("megamek.client.ui.clientGUI.boardview.gpu.GpuBattleView", "render", "y.java", 5)
+              new StackTraceElement("megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardLoop", "render", "y.java", 5)
         });
 
         String details = GpuBoardWindow.failureDetails(new IllegalStateException("wrapped", root));
@@ -42,14 +42,14 @@ class GpuBoardFailureDetailsTest {
 
     @Test
     void onlyGraphicsStackFailuresSuggestAnotherCard() {
-        RuntimeException gl = new RuntimeException("shader");
-        gl.setStackTrace(new StackTraceElement[] {
-              new StackTraceElement("org.lwjgl.opengl.GL20", "glLinkProgram", "GL20.java", 1) });
+        RuntimeException driver = new RuntimeException("shader");
+        driver.setStackTrace(new StackTraceElement[] {
+              new StackTraceElement("org.megamek.render.vulkan.VulkanDevice", "open", "VulkanDevice.java", 1) });
         RuntimeException ours = new NullPointerException();
         ours.setStackTrace(new StackTraceElement[] {
               new StackTraceElement("megamek.client.ui.clientGUI.boardview.gpu.GpuUnitIcons", "draw", "x.java", 1) });
 
-        assertTrue(GpuBoardWindow.graphicsFailure(new IllegalStateException(gl)));
+        assertTrue(GpuBoardWindow.graphicsFailure(new IllegalStateException(driver)));
         assertTrue(GpuBoardWindow.graphicsFailure(new UnsatisfiedLinkError("lwjgl")));
         assertFalse(GpuBoardWindow.graphicsFailure(ours));
     }

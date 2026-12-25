@@ -156,6 +156,15 @@ public final class UnitStatusWords {
             words.add(word(Severity.WARNING, "SHUTDOWN"));
         }
 
+        // A self-destruct, told to everyone once the End Phase announces it and before that only to its owner
+        if (entity.getSelfDestructInitiated() || (entity.getSelfDestructing() && isOwnedBy(entity, localPlayer))) {
+            words.add(word(Severity.WARNING, "SELFDESTRUCT"));
+        }
+
+        if (entity.isPendingAbandon()) {
+            words.add(word(Severity.CAUTION, "ABANDONING"));
+        }
+
         // Prone, Hull down, Stuck, Immobile, Jammed
         if (entity.isProne()) {
             words.add(word(Severity.CAUTION, "PRONE"));

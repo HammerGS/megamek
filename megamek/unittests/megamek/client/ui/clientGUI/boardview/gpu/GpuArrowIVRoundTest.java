@@ -42,7 +42,7 @@ class GpuArrowIVRoundTest {
         var shot = GroundDamagePlaybackTest.shot(weaponName, true, round);
         shot.seconds = shot.contactSeconds;
         var effects = new GpuAttackEffects();
-        effects.update(List.of(shot), null, Map.of());
+        effects.update(List.of(shot), Map.of());
         // The flight is captured when the effects are prepared, as the ground-mark pass does every frame.
         effects.groundImpacts(List.of(), ignored -> { });
         List<GpuMissileEffects.Launch> launches = effects.missileLaunches(shot);

@@ -5,9 +5,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Stationary ice grown over the shared waterfall crest: connected rounded deposits and closed edges. */
 final class GpuFrozenWaterfall {

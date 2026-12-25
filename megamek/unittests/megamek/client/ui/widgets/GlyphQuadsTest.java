@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
 import org.mockito.ArgumentCaptor;
 
 class GlyphQuadsTest {

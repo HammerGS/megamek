@@ -106,7 +106,7 @@ import megamek.logging.MMLogger;
 import megamek.server.victory.VictoryResult;
 
 /**
- * The libGDX lobby's tools and prompts on the Swing thread (L17): the native {@link LobbyAsks} that
+ * The native lobby's tools and prompts on the Swing thread (L17): the native {@link LobbyAsks} that
  * {@link LobbyCommands} asks through, the victory conditions, the random army, skills and names, Load List with the
  * system's file dialog, the unit readout and the bot's help. Each reads its form here, opens its view on the GPU thread
  * through {@link LobbyNativeDialogs}, and applies what the view hands back here again.
@@ -249,7 +249,7 @@ final class GpuLobbyTools {
         this.window = window;
     }
 
-    /** The prompts {@link LobbyCommands} asks through while the libGDX lobby shows. */
+    /** The prompts {@link LobbyCommands} asks through while the native lobby shows. */
     LobbyAsks asks() {
         return asks;
     }

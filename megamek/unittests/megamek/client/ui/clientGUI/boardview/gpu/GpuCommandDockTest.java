@@ -12,37 +12,44 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import megamek.client.lobby.AutoResolveRun.Outcome;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiTestStage;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Slider;
 import megamek.common.ManeuverType;
 import megamek.common.ResolvedAttack;
+import megamek.common.actions.AirGroundAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
@@ -53,6 +60,7 @@ import megamek.common.units.Mek;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.megamek.render.math.Rectangle;
 
 /**
  * The battle HUD's command dock on its own: the controls each phase and turn shows, the commands they post, its
@@ -76,7 +84,6 @@ class GpuCommandDockTest {
     private static final String REROLL = "reportRerollInitiative";
     private static final int[][] SIZES = { { 900, 600 }, { 1280, 720 }, { 1920, 1080 } };
     /** The dock's own entries of More in a movement plan. */
-    private static final List<String> TURNS = List.of("dock.turnLeft", "dock.turnRight");
     /** The board the scripted playback plays on: one hex, as the playback only needs the scene's board. */
     private static final BoardScene SCENE = UnitPlaybackFixture.scene(IntStream.concat(
           IntStream.rangeClosed(ATLAS, BATTLEMASTER), IntStream.of(ENEMY_LOCUST))
@@ -134,6 +141,76 @@ class GpuCommandDockTest {
     }
 
     @Test
+    void victoryKeepsExportsThroughReviewAndOnlyTheLobbyButtonAcknowledgesIt() {
+        GpuHudTestStage.run(hud -> {
+            var saves = new ArrayList<CompletableFuture<File>>();
+            source.results = new GpuBattleResults.Model(Outcome.VICTORY, "Team 1 won.",
+                  () -> CompletableFuture.completedFuture(new File("team.mul")), () -> {
+                      var save = new CompletableFuture<File>();
+                      saves.add(save);
+                      return save;
+                  }, true);
+            Case victory = playback(GamePhase.VICTORY, round(), (history, round) -> { });
+            Dock dock = dock(hud, victory);
+            for (int[] size : SIZES) {
+                hud.size(size[0], size[1]);
+                show(hud, dock, victory);
+            }
+            assertEquals(1, saves.size());
+            assertTrue(button(dock, "results-gif").isDisabled());
+            assertTrue(button(dock, "dock-main").isDisabled());
+            saves.getFirst().complete(null);
+            show(hud, dock, victory);
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.gif")), caption(dock, "results-gif"));
+            press(hud, dock, victory, "results-gif");
+            saves.getLast().completeExceptionally(new IOException("No space"));
+            show(hud, dock, victory);
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.retryGif")), caption(dock, "results-gif"));
+            press(hud, dock, victory, "results-gif", "results-units");
+            saves.getLast().complete(new File("summary.gif"));
+            show(hud, dock, victory);
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.gifSaved")), caption(dock, "results-gif"));
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.mulSaved")), caption(dock, "results-units"));
+            hud.stage.act(3.1f);
+            for (int[] size : SIZES) {
+                hud.size(size[0], size[1]);
+                show(hud, dock, victory);
+                show(hud, dock, victory);
+                for (String id : List.of("results-gif", "results-units")) {
+                    Label label = button(dock, id).getLabel();
+                    assertTrue(label.getWidth() >= label.getPrefWidth() - .5f, id + " clipped at " + size[0]);
+                }
+            }
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.gif")), caption(dock, "results-gif"));
+            dock.dock().main();
+            assertTrue(ran.isEmpty());
+            press(hud, dock, victory, "dock-main");
+            assertEquals(List.of(DONE), ran);
+        });
+    }
+
+    @Test
+    void waitingForOtherPlayersStillAllowsSavingUnitsWithoutRecordedHistory() {
+        GpuHudTestStage.run(hud -> {
+            source.results = new GpuBattleResults.Model(Outcome.DRAW, "Draw",
+                  () -> CompletableFuture.completedFuture(new File("team.mul")), null, false);
+            var local = new GpuPlayers.PlayerRow(1, "Local", 1, 0, true, true, false, false, false, false,
+                  false, false, false);
+            var base = playback(GamePhase.VICTORY, round(), (history, round) -> { });
+            var p = base.panels();
+            var waiting = new Case(base.status(), new GpuHudData(p.phase(), p.move(), p.fire(), p.physical(),
+                  p.record(), p.preview(), p.chat(), p.toasts(), p.los(), new GpuPlayers.Snapshot(List.of(local))),
+                  base.commands());
+            Dock dock = dock(hud, waiting);
+            show(hud, dock, waiting);
+            assertTrue(button(dock, "results-gif").isDisabled());
+            assertFalse(button(dock, "results-units").isDisabled());
+            assertTrue(button(dock, "dock-main").isDisabled());
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.waiting")), caption(dock, "dock-main"));
+        });
+    }
+
+    @Test
     void everyVariantKeepsItsRowsInsideTheDockAtEveryWindowSize() {
         GpuHudTestStage.run(hud -> {
             // Each frame shown is checked: the dock inside the window, no row or label running out of it.
@@ -167,16 +244,14 @@ class GpuCommandDockTest {
             show(hud, dock, plan);
             assertEquals(List.of("2 / 3 MP", " \u00B7 walk auto \u00B7 facing N \u00B7 heat +1"),
                   List.of(label(dock, "dock-foot-bold"), label(dock, "dock-foot")));
-            assertEquals(TURNS, usable(dock), "Go Prone is the context slot's, and Hull Down is unavailable");
+            assertTrue(usable(dock).isEmpty(), "Turning is on the board and Go Prone is in the context slot");
             press(hud, dock, plan, "dock-mode-walk", "dock-mode-back", "dock-undo", "dock-waypoint",
-                  "dock-clear-route", "dock-main", "dock-more");
-            hud.click(dock.drawer().findActor("dock-more-dock.turnLeft"));
+                  "dock-clear-route", "dock-main");
             verify(moves).setMode(GpuMovePlan.Mode.WALK);
             verify(moves).setMode(GpuMovePlan.Mode.BACK);
             verify(moves).undo();
             verify(moves).pinDestination();
             verify(moves).clearOrWithdraw();
-            verify(moves).turn(-1);
             assertEquals(List.of(DONE), ran);
             assertNull(dock.find("dock-secondary"), "a plan off a flee hex has no second button");
 
@@ -207,7 +282,7 @@ class GpuCommandDockTest {
             ran.clear();
             GpuStandUp.Roll normal = new GpuStandUp.Roll(2, 7, List.of("Base\t5", "Prone\t+2"));
             GpuStandUp.Roll careful = new GpuStandUp.Roll(3, 5, List.of("Base\t5", "Careful stand\t-2"));
-            Case down = prone(new GpuStandUp(false, false, false, normal, null, true, null), true);
+            Case down = prone(new GpuStandUp(false, false, false, normal, null, true, null, false), true);
             show(hud, dock, down);
             assertNull(dock.find("dock-stand-careful"), "no careful choice without TacOps careful standing");
             assertTrue(button(dock, "dock-mode-jump").isDisabled());
@@ -217,14 +292,19 @@ class GpuCommandDockTest {
             verify(moves).toggleStand();
             assertEquals(List.of(), ran);
             // TacOps careful standing offers both stands; a Mek that can't stand has the slot and its gaits disabled.
-            Case choosing = prone(new GpuStandUp(false, false, false, normal, careful, true, null), true);
+            Case choosing = prone(new GpuStandUp(false, false, false, normal, careful, true, null, false), true);
             show(hud, dock, choosing);
             assertTrue(button(dock, "dock-stand-normal").isChecked());
             press(hud, dock, choosing, "dock-stand-careful");
             verify(moves).standCarefully(true);
-            show(hud, dock, prone(new GpuStandUp(false, false, false, normal, null, true, "it is stuck"), false));
+            show(hud, dock, prone(new GpuStandUp(false, false, false, normal, null, true,
+                  Messages.getString("GpuBoard.hud.stand.why.stuck"), false), false));
+            assertEquals("Stuck: can't stand, but can turn in place.", label(dock, "dock-stand-note"));
             assertTrue(button(dock, "dock-context").isDisabled());
             assertTrue(button(dock, "dock-mode-walk").isDisabled());
+            show(hud, dock, prone(new GpuStandUp(false, false, false, normal, null, false,
+                  Messages.getString("GpuBoard.hud.stand.why.shutDown"), true), false));
+            assertEquals("Shutdown: can't stand or turn.", label(dock, "dock-stand-note"));
 
             // A cleared selection or the forces overview leaves the dock no order to give.
             show(hud, dock, plan);
@@ -373,7 +453,275 @@ class GpuCommandDockTest {
             assertTrue(button(dock, "dock-go-down").isDisabled());
             press(hud, dock, vtol, "dock-go-up");
             assertEquals(List.of("moveRaiseElevation"), ran);
-            assertEquals(List.of("dock.turnLeft", "dock.turnRight", "moveFlee"), usable(dock));
+            assertEquals(List.of("moveFlee"), usable(dock));
+        });
+    }
+
+    @Test
+    void spaceFlightEntryShowsFreeFacingAndInitialVelocityBeforeTheThrustControls() {
+        GpuHudTestStage.run(hud -> {
+            var entry = new Coords(12, 27);
+            var end = entry.translated(1, 4);
+            var vector = new GpuFlight.VectorPlan(entry, end, false, true, -1);
+            var space = new GpuFlight.Space(end, false, "4 NE", vector, end.translated(1), false, null, null);
+            var flight = GpuHudFixtures.with(new GpuFlight(4, 4, 0, 0, 6, 9, 0), Map.of("space", space));
+            var commands = List.of(command(DONE, "Move", true), command(SKIP, "Skip", true));
+            var move = GpuHudFixtures.with(flight(flight, commands, false).panels().move(),
+                  Map.of("facing", 1, "walkedOn", true));
+            var entryCase = withPlan(move, commands);
+            when(source.walkOnEntry()).thenReturn(
+                  new GpuBoardSource.WalkOnEntry(ATLAS, GpuBoardSource.EntryStage.SETTING_UP, true));
+            var sinks = new GpuDeploySetup.Tile("sinks", "Heat sinks", List.of("0", "1"), 1, 1,
+                  GpuDeploySetup.Kind.STEP, 0, "Heat sinks switched on");
+            when(source.setupChoice()).thenReturn(new GpuDeploySetup.Choice(ATLAS, List.of(sinks), 0, List.of(), ""));
+            var dock = dock(hud, entryCase);
+            for (int width : List.of(900, 1280, 1920)) {
+                hud.size(width, width == 900 ? 600 : 720);
+                show(hud, dock, entryCase);
+                assertEquals("4 NE", label(dock, "dock-space-velocity"));
+                assertEquals("1328", label(dock, "dock-space-thrust"));
+                assertEquals("1726", label(dock, "dock-space-end"));
+                assertEquals("FACE N", caption(dock, "dock-turn-left"));
+                assertEquals("INITIAL VELOCITY 4", label(dock, "dock-initial-velocity"));
+                assertEquals(List.of(sinks), dock.dock().more().setup());
+                assertNull(dock.find("dock-space-advance"));
+                Label label = dock.find("dock-initial-velocity");
+                assertTrue(label.getPrefWidth() <= label.getWidth() + .5f, "Velocity clipped at " + width);
+            }
+            press(hud, dock, entryCase, "dock-turn-left", "dock-main");
+            verify(moves).turn(-1);
+            verify(source).setEntered(ATLAS, true);
+            when(source.walkOnEntry()).thenReturn(
+                  new GpuBoardSource.WalkOnEntry(ATLAS, GpuBoardSource.EntryStage.ENTERED, true));
+            var drift = GpuHudFixtures.with(vector, Map.of("placing", false));
+            var coast = GpuHudFixtures.with(flight, Map.of("space", GpuHudFixtures.with(space, Map.of("plan", drift))));
+            var traits = GpuHudFixtures.with(move.traits(), Map.of("flight", coast));
+            var entered = withPlan(GpuHudFixtures.with(move, Map.of("traits", traits)), commands);
+            show(hud, dock, entered);
+            assertNull(dock.find("dock-initial-velocity"));
+            assertEquals("THRUST NE", caption(dock, "dock-space-advance"));
+            press(hud, dock, entered, "dock-main");
+            assertEquals(List.of(DONE), ran);
+        });
+    }
+
+    @Test
+    void spaceFlightShowsTheResultOfOneStepWithoutMixingDriftAndVelocity() {
+        GpuHudTestStage.run(hud -> {
+            var turn = new GpuFlight.Turn(true, 1, null, null);
+            var end = new Coords(5, 5);
+            var next = end.translated(0);
+            for (boolean vector : List.of(true, false)) {
+                var commands = new ArrayList<>(List.of(command(DONE, "Move", true)));
+                for (MoveCommand cmd : vector ? List.of(MoveCommand.MOVE_TURN_LEFT, MoveCommand.MOVE_TURN_RIGHT,
+                      MoveCommand.MOVE_THRUST) : List.of(MoveCommand.MOVE_TURN, MoveCommand.MOVE_ACC, MoveCommand.MOVE_DEC,
+                      MoveCommand.MOVE_ACCELERATION, MoveCommand.MOVE_DECELERATION)) {
+                    commands.add(command(cmd.getCmd(), cmd.name(), true));
+                }
+                commands.add(command("MoveEvadeAero", "Evade", true));
+                commands.add(command("MoveLand", "Land", false));
+                commands.add(command("MoveRam", "Ram", true));
+                var target = new GpuFlightActions.Ram(11, "Lucifer", end, 0, 8, 42, 9, null);
+                var actions = new GpuFlightActions(List.of(), ManeuverType.MAN_NONE,
+                      new GpuFlightActions.Evade(false, 2, 3, false, null),
+                      new GpuFlightActions.Landing(0, true, false, false, false), false, 0)
+                      .withRams(new GpuFlightActions.Ramming(false, List.of(target), null));
+                int left = vector ? 0 : 4;
+                var space = new GpuFlight.Space(end, false, vector ? "1 N + 4 NE" : null, null, next, false,
+                      vector ? null : new GpuFlight.Speed(4, 6, 2, 2), vector ? null : new GpuFlight.Speed(6, 6, 3, 3));
+                var flight = new GpuFlight(5, 5, left, 1, 5, 8, left, 1, vector ? 0 : 1, turn, turn,
+                      java.util.Collections.nCopies(left, new GpuFlight.Owed(end, 0, 0, GpuFlight.Mark.THRUST)), null,
+                      List.of(), -1, -1, actions, null, space);
+                Case shown = flight(flight, commands, true);
+                Dock dock = dock(hud, shown);
+                for (int[] size : new int[][] { { 900, 600 }, { 1280, 720 } }) {
+                    hud.size(size[0], size[1]);
+                    show(hud, dock, shown);
+                    assertEquals(vector ? "1 N + 4 NE" : "5", label(dock, "dock-space-velocity"));
+                    assertEquals(vector ? "" : "4 hexes left", label(dock, "dock-space-travel"));
+                    assertEquals("1 / 8", label(dock, "dock-space-thrust"));
+                    assertEquals("(Safe: 5)", label(dock, "dock-space-safe"));
+                    assertEquals(vector ? "Rotate: 1 thrust" : "Turn: 1 thrust", label(dock, "dock-space-turn-cost"));
+                    assertEquals("0606", label(dock, "dock-space-end"));
+                    assertEquals(vector, !button(dock, "dock-main").isDisabled());
+                    assertNull(dock.find("dock-velocity"));
+                    assertNull(dock.find("dock-elevation"));
+                    assertNull(dock.find("dock-land"));
+                    List<String> controls = new ArrayList<>(List.of("dock-turn-left", "dock-space-advance",
+                          "dock-turn-right", "dock-main", "dock-evade"));
+                    if (vector) {
+                        assertNull(dock.find("dock-accelerate"));
+                        controls.add("dock-ram");
+                    } else {
+                        assertEquals("MOVE 1 HEX", caption(dock, "dock-space-advance"));
+                        assertEquals("MOVE 4 \u2191", caption(dock, "dock-secondary"));
+                        assertNull(dock.find("dock-ram"));
+                        assertEquals(List.of("MoveAccNext", "MoveDecNext", "MoveRam"), usable(dock));
+                        controls.addAll(List.of("dock-decelerate", "dock-accelerate"));
+                    }
+                    for (String id : controls) {
+                        Label label = button(dock, id).getLabel();
+                        assertTrue(label.getPrefWidth() <= label.getWidth() + .5f, id + " clipped at " + size[0]);
+                    }
+                }
+                press(hud, dock, shown, "dock-space-advance");
+                verify(moves).advanceSpace(vector);
+                if (!vector) {
+                    press(hud, dock, shown, "dock-accelerate", "dock-decelerate");
+                    assertEquals(List.of("MoveAccelerate", "MoveDecelerate"), ran);
+                    dock.dock().more().items().stream().filter(c -> c.id().equals("MoveRam")).findFirst()
+                          .orElseThrow().action().run();
+                    verify(moves).ram();
+                    var spent = new GpuFlight(5, 5, left, 8, 5, 8, left, 1, 1, turn, turn, flight.owed(), null,
+                          List.of(), -1, -1, actions, null, space);
+                    show(hud, dock, flight(spent, commands, true));
+                    assertTrue(button(dock, "dock-accelerate").isDisabled());
+                    assertTrue(button(dock, "dock-decelerate").isDisabled());
+                    assertFalse(button(dock, "dock-space-advance").isDisabled());
+                    record Progress(int moved, int left, String text) { }
+                    for (var progress : List.of(new Progress(0, 1, "Must move 1 hex"), new Progress(1, 1, "1 hex left"),
+                          new Progress(1, 0, "Movement complete"), new Progress(0, 0, "Stationary"))) {
+                        var current = GpuHudFixtures.with(flight, Map.of("velocity", progress.left() + progress.moved(),
+                              "left", progress.left(), "togo", progress.left(), "flown", progress.moved(),
+                              "owed", flight.owed().subList(0, progress.left())));
+                        show(hud, dock, flight(current, commands, true));
+                        assertEquals(progress.text(), label(dock, "dock-space-travel"));
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
+    void spaceFlightShowsTheCostBeforeAccelerationAndTheConsequencesAtMaximumThrust() {
+        GpuHudTestStage.run(hud -> {
+            var end = new Coords(12, 4);
+            var next = new Coords(12, 17);
+            var commands = List.of(command(DONE, "Move", false), command("MoveAccelerate", "Accelerate", true),
+                  command("MoveDecelerate", "Decelerate", false), command(MoveCommand.MOVE_TURN.getCmd(), "Turn", true),
+                  command("MoveEvadeAero", "Evade", true), command("MoveRam", "Ram", false));
+            var actions = new GpuFlightActions(List.of(), ManeuverType.MAN_NONE,
+                  new GpuFlightActions.Evade(false, 2, 3, false, null), GpuFlightActions.Landing.NONE, false, 0);
+            var first = new GpuFlight.Turn(false, 4, "Move one hex before turning.", "Move 1 hex");
+            var space = new GpuFlight.Space(end, false, null, null, next, false, null,
+                  new GpuFlight.Speed(10, 4, 5, 5));
+            var owed = new GpuFlight.Owed(next, 0, 0, GpuFlight.Mark.NONE);
+            var before = new GpuFlight(5, 9, 9, 4, 6, 9, 9, 1, 0, first, first,
+                  java.util.Collections.nCopies(9, owed), null, List.of(), -1, -1, actions, null, space);
+            var blocked = new GpuFlight.Turn(false, 9, "Turning costs 9 thrust; 0 left.", "Needs 9 thrust");
+            var last = new GpuFlight(5, 13, 13, 8, 6, 9, 13, 1, 0, blocked, blocked,
+                  java.util.Collections.nCopies(13, owed), null, List.of(), -1, -1, actions, null,
+                  new GpuFlight.Space(end, false, null, null, next, false, null, new GpuFlight.Speed(14, 0, 9, 9)));
+            var full = new GpuFlight(5, 14, 14, 9, 6, 9, 14, 1, 0, blocked, blocked,
+                  java.util.Collections.nCopies(14, owed), null, List.of(new GpuFlight.Roll(GpuFlight.Risk.OVER_SI, 5)),
+                  -1, -1, actions, null, new GpuFlight.Space(end, false, null, null, next, false, null, null));
+            var check = new GpuMovePlan.Check("High G", List.of(), "7+", "Structural damage 7+");
+            var plate = new GpuMovePlan.Roll(next, 0, "", "", List.of(check));
+            Case changing = flight(before, commands, true);
+            var spent = withPlan(GpuHudFixtures.with(flight(full, commands, true).panels().move(),
+                  Map.of("rolls", List.of(plate))), commands);
+            Dock dock = dock(hud, changing);
+            for (int[] size : SIZES) {
+                hud.size(size[0], size[1]);
+                show(hud, dock, changing);
+                UiButton accel = button(dock, "dock-accelerate");
+                assertEquals("Move one hex before turning.", label(dock, "dock-stand-note"));
+                assertEquals("Turn: 4 thrust", label(dock, "dock-space-turn-cost"));
+                assertEquals(UiTheme.ACCENT, dock.find("dock-space-turn-cost").getColor());
+                float y = bounds(accel).y;
+                hud.move(accel);
+                show(hud, dock, changing);
+                String preview = label(dock, "dock-stand-note");
+                assertTrue(preview.contains("Velocity 9 \u2192 10") && preview.contains("4 thrust left")
+                      && preview.contains("5 thrust") && preview.contains("can't turn"), preview);
+                assertEquals("Turn: 4 thrust", label(dock, "dock-space-turn-cost"));
+                assertEquals(y, bounds(accel).y, .5f);
+                show(hud, dock, flight(last, commands, true));
+                assertTrue(label(dock, "dock-stand-note").contains("Velocity 13 \u2192 14 · 0 thrust left · Overthrust"));
+                assertEquals(y, bounds(accel).y, .5f);
+                show(hud, dock, spent);
+                assertEquals(y, bounds(accel).y, .5f);
+                assertEquals("5 \u2192 14", label(dock, "dock-space-velocity"));
+                assertEquals("Must move 14 hexes", label(dock, "dock-space-travel"));
+                assertEquals("9 / 9", label(dock, "dock-space-thrust"));
+                assertEquals("(Safe: 6)", label(dock, "dock-space-safe"));
+                assertEquals("Turn: 9 thrust", label(dock, "dock-space-turn-cost"));
+                assertEquals(UiTheme.AMBER, dock.find("dock-space-turn-cost").getColor());
+                assertEquals("Overthrust", label(dock, "dock-span"));
+                assertNotNull(dock.find("dock-clear-route"));
+                assertNotNull(dock.find("dock-more"));
+                for (String id : List.of("dock-space-velocity", "dock-space-thrust", "dock-space-travel",
+                      "dock-space-safe", "dock-space-turn-cost", "dock-space-end", "dock-span")) {
+                    Label value = dock.find(id);
+                    assertTrue(value.getPrefWidth() <= value.getWidth() + .5f, id + " clipped at " + size[0]);
+                }
+                var velocity = bounds(dock.find("dock-space-velocity"));
+                var thrust = bounds(dock.find("dock-space-thrust"));
+                var safe = bounds(dock.find("dock-space-safe"));
+                var cost = bounds(dock.find("dock-space-turn-cost"));
+                assertEquals(velocity.y, thrust.y, .5f);
+                assertTrue(velocity.x + velocity.width < thrust.x);
+                assertTrue(safe.x > thrust.x + thrust.width && safe.y >= thrust.y && safe.y < thrust.y + thrust.height);
+                assertEquals(thrust.x, cost.x, 1);
+                assertTrue(cost.y + cost.height <= thrust.y);
+                String warning = label(dock, "dock-stand-note");
+                assertTrue(warning.contains("must move straight") && warning.contains("Structural damage 7+")
+                      && warning.contains("Control roll 5+ (End Phase)"), warning);
+                var damaged = GpuHudFixtures.with(before, Map.of("turnRight", new GpuFlight.Turn(false, 6,
+                      "Turning costs 6 thrust; 5 left.", "Needs 6 thrust")));
+                show(hud, dock, flight(damaged, commands, true));
+                assertEquals("Left: 4", label(dock, "dock-space-turn-cost"));
+                assertEquals("Right: 6", label(dock, "dock-space-right-cost"));
+                assertEquals(UiTheme.ACCENT, dock.find("dock-space-turn-cost").getColor());
+                assertEquals(UiTheme.AMBER, dock.find("dock-space-right-cost").getColor());
+                assertEquals(y, bounds(accel).y, .5f);
+                hud.move(dock.find("dock-space-thrust"));
+            }
+        });
+    }
+
+    @Test
+    void groundAttackUsesThePinnedOrderInsteadOfOrdinaryMoveOrFlyOn() {
+        GpuHudTestStage.run(hud -> {
+            var commands = List.of(command(DONE, "Move", true));
+            var turn = new GpuFlight.Turn(true, 1, null, null);
+            var actions = GpuFlightActions.NONE.withGround(null);
+            var flight = new GpuFlight(1, 1, 0, 0, 5, 8, 0, 16, 16, turn, turn, List.of(), null, List.of(), 40, 0,
+                  actions);
+            Case normal = flight(flight, commands, true);
+            Dock dock = dock(hud, normal);
+            show(hud, dock, normal);
+            press(hud, dock, normal, "dock-ground-run");
+            verify(moves).groundRun();
+            var attack = new AirGroundAttack(AirGroundAttack.Kind.STRAFE, 0, List.of(new Coords(4, 5)),
+                  -1, -1, List.of(0, 1), List.of());
+            var run = new GpuGroundRun.View(attack.kind(), 5, 5, "0506", 0, "Large Laser", "1 / 2", true, 2,
+                  "2 weapons \u00b7 16 heat", "ALT 3", "Friendly at risk: Wolverine in 0506. Shift or shorten the run.",
+                  true, "", Set.of(new Coords(4, 5)), attack, true, true, "Weapon Attack Phase");
+            Case editing = flight(flight.withActions(actions.withGround(run)), commands, true);
+            for (int[] size : new int[][] { { 900, 600 }, { 1280, 720 } }) {
+                hud.size(size[0], size[1]);
+                show(hud, dock, editing);
+                assertNull(dock.find("dock-accelerate"));
+                assertTrue(button(dock, "dock-run-longer").isDisabled());
+                assertFalse(button(dock, "dock-main").isDisabled());
+                Label foot = dock.find("dock-foot");
+                assertTrue(foot.getText().toString().contains(run.attackPhase()));
+                assertTrue(foot.getPrefWidth() <= foot.getWidth() + .5f, "Attack phase clipped at " + size[0]);
+                for (String id : List.of("dock-run-strafe", "dock-run-strike", "dock-run-altitude", "dock-run-dive",
+                      "dock-run-toggle", "dock-main", "dock-secondary")) {
+                    Label label = button(dock, id).getLabel();
+                    assertTrue(label.getPrefWidth() <= label.getWidth() + .5f, id + " clipped at " + size[0]);
+                }
+            }
+            press(hud, dock, editing, "dock-run-strike", "dock-run-shorter", "dock-run-toggle", "dock-main",
+                  "dock-secondary");
+            verify(moves).groundMode(AirGroundAttack.Kind.STRIKE);
+            verify(moves).editGroundRun(GpuGroundRun.Edit.SHORTER);
+            verify(moves).editGroundRun(GpuGroundRun.Edit.TOGGLE);
+            verify(moves).confirmGroundRun(run);
+            verify(moves).leaveGroundRun();
+            assertTrue(ran.isEmpty());
         });
     }
 
@@ -394,7 +742,7 @@ class GpuCommandDockTest {
                   new GpuFlight.Owed(new Coords(4, 2), 0, 0, GpuFlight.Mark.FREE),
                   new GpuFlight.Owed(new Coords(4, 1), 0, 0, GpuFlight.Mark.THRUST));
             GpuFlight.Turn left = new GpuFlight.Turn(true, 1, null, null);
-            GpuFlight.Turn right = new GpuFlight.Turn(false, 0, "Fly 2 more hexes straight before turning again.",
+            GpuFlight.Turn right = new GpuFlight.Turn(false, 0, "Move 2 more hexes straight ahead before turning again.",
                   "In 2 hexes");
             GpuFlightActions.Evade evadable = new GpuFlightActions.Evade(false, 2, 3, false, null);
             List<GpuFlightActions.Maneuver> maneuvers = List.of(
@@ -421,7 +769,7 @@ class GpuCommandDockTest {
                 }
             }
             assertNull(dock.find("dock-mode-walk"), "a flight has no gaits");
-            assertEquals(List.of("dock-decelerate", "dock-turn-right", "dock-land"),
+            assertEquals(List.of("dock-decelerate", "dock-turn-right", "dock-land", "dock-ram"),
                   row.stream().filter(name -> button(dock, name).isDisabled()).toList());
             assertTrue(button(dock, "dock-main").isDisabled(), "a fighter flies its whole velocity first");
             assertEquals(List.of("MoveAccNext", "MoveOff"), usable(dock));
@@ -431,7 +779,7 @@ class GpuCommandDockTest {
             verify(moves).turn(-1);
             verify(moves).flyOn();
             verify(moves).evade(true);
-            verify(moves).ram();
+            verify(moves, never()).ram();
 
             // Maneuver opens its picker in the drawer: a closed maneuver plots nothing, an open one plots and closes
             // the drawer.
@@ -454,6 +802,18 @@ class GpuCommandDockTest {
                   GpuFlightActions.Approach.NONE, null);
             Case strip = flight(unmoved(left, right, owed, landing.apply(low)), landable, true);
             show(hud, dock, strip);
+            var hover = inOrder(moves);
+            hud.move(button(dock, "dock-land"));
+            hover.verify(moves).previewFlight(ATLAS, MoveStepType.LAND);
+            hud.move(button(dock, "dock-ram"));
+            hover.verify(moves).previewFlight(ATLAS, null);
+            hover.verify(moves).previewFlight(ATLAS, MoveStepType.RAM);
+            float before = GpuHudTestStage.bounds(button(dock, "dock-land")).y;
+            show(hud, dock, flight(unmoved(left, right, owed, landing.apply(low).previewLanding(MoveStepType.LAND)),
+                  landable, true));
+            assertEquals(before, GpuHudTestStage.bounds(button(dock, "dock-land")).y, .5f);
+            assertEquals(Messages.getString("GpuBoard.hud.flight.runway", 5),
+                  ((Label) dock.find("dock-flown")).getText().toString());
             press(hud, dock, strip, "dock-land");
             verify(moves).land(false);
             // With nothing plotted the main button holds the fighter through MegaMek's Skip, with no second button;
@@ -470,19 +830,21 @@ class GpuCommandDockTest {
             assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.confirmMove")),
                   caption(dock, "dock-main"));
 
-            // An armed landing presses Land, holds the flight's other controls and Fly on, and lands through the
-            // main button, as a second click on Land does.
+            // Only Confirm submits. Clicking the selected action again cancels, as for Ram.
             Case armed = flight(unmoved(left, right, owed, landing.apply(new GpuFlightActions.Landing(1, true, false,
                   false, false, clear, GpuFlightActions.Approach.NONE, MoveStepType.LAND))), commands, true);
-            show(hud, dock, armed);
+            showFlightConfirmation(hud, dock, armed, "CONFIRM LANDING");
             assertTrue(button(dock, "dock-land").isChecked());
             assertNull(dock.find("dock-secondary"));
             for (String held : List.of("dock-accelerate", "dock-turn-left", "dock-evade")) {
                 assertTrue(button(dock, held).isDisabled(), held + " waits while it lands");
             }
             ran.clear();
-            press(hud, dock, armed, "dock-land", "dock-main");
-            assertEquals(List.of(DONE, DONE), ran);
+            press(hud, dock, armed, "dock-land");
+            verify(moves).undo();
+            assertTrue(ran.isEmpty());
+            press(hud, dock, armed, "dock-main");
+            assertEquals(List.of(DONE), ran);
             // A VSTOL lands on a strip or vertically: one Land slot opens the choice in the drawer, and a choice arms
             // it and closes the drawer.
             List<BoardScene.Command> vstolCommands = new ArrayList<>(landable);
@@ -504,6 +866,15 @@ class GpuCommandDockTest {
                   null);
             GpuFlightActions.Ram sparrow = new GpuFlightActions.Ram(12, "Sparrowhawk", new Coords(6, 1), 0,
                   TargetRoll.IMPOSSIBLE, 0, 0, "Target must be done with movement");
+            show(hud, dock, flight(unmoved(left, right, owed, ram.apply(new GpuFlightActions.Ramming(false,
+                  List.of(sparrow), null))), commands, true));
+            assertTrue(button(dock, "dock-ram").isDisabled());
+            float ramX = GpuHudTestStage.bounds(button(dock, "dock-ram")).x;
+            show(hud, dock, flight(unmoved(left, right, owed, ram.apply(new GpuFlightActions.Ramming(false,
+                  List.of(lucifer, sparrow), null))), commands, true));
+            assertEquals(ramX, GpuHudTestStage.bounds(button(dock, "dock-ram")).x, .5f);
+            hud.click(button(dock, "dock-ram"));
+            verify(moves).ram();
             show(hud, dock, flight(unmoved(left, right, owed, ram.apply(new GpuFlightActions.Ramming(true,
                   List.of(lucifer, sparrow), null))), commands, true));
             assertTrue(button(dock, "dock-ram").isChecked() && !button(dock, "dock-ram").isDisabled(),
@@ -511,7 +882,7 @@ class GpuCommandDockTest {
             assertTrue(button(dock, "dock-main").isDisabled());
             Case ramming = flight(unmoved(left, right, List.of(), ram.apply(new GpuFlightActions.Ramming(false,
                   List.of(), lucifer))), commands, true);
-            show(hud, dock, ramming);
+            showFlightConfirmation(hud, dock, ramming, "CONFIRM RAM · 3.5%");
             ran.clear();
             press(hud, dock, ramming, "dock-main");
             assertEquals(List.of(DONE), ran);
@@ -526,7 +897,7 @@ class GpuCommandDockTest {
 
             // A carrier's Launch opens its form in the drawer, a row per craft, a bay without doors disabled; Launch
             // there sends every craft ticked by default.
-            GpuFlightActions.Bay fighters = new GpuFlightActions.Bay(0, 1, false, 2, 4, List.of(
+            GpuFlightActions.Bay fighters = new GpuFlightActions.Bay(0, 1, false, 1, 2, List.of(
                   new GpuFlightActions.Craft(21, "Lucifer LCF-R16", 5, true),
                   new GpuFlightActions.Craft(22, "Lucifer LCF-R16", 5, true),
                   new GpuFlightActions.Craft(23, "Sparrowhawk SPR-H5", 5, true)));
@@ -540,8 +911,15 @@ class GpuCommandDockTest {
                   command("moveNext", "Next Unit", true), command("MoveLaunch", "Launch", true),
                   command(DONE, "Move", true)), true);
             show(hud, dock, carrier);
+            assertTrue(UiTestStage.texts(dock.root()).contains("3 control rolls · Door damage: 1 in 36 per check"));
             press(hud, dock, carrier, "dock-launch");
             assertTrue(dock.drawer().<UiButton>findActor("dock-launch-craft-41").isDisabled(), "no doors left");
+            Label risk = dock.drawer().findActor("dock-launch-risk-1");
+            assertTrue(risk.getText().toString().contains("1 in 36"));
+            assertTrue(risk.getPrefWidth() <= risk.getWidth() + .5f, "Door damage warning must fit");
+            hud.click(dock.drawer().findActor("dock-launch-craft-23"));
+            assertFalse(risk.getText().toString().contains("1 in 36"));
+            hud.click(dock.drawer().findActor("dock-launch-craft-23"));
             hud.click(dock.drawer().findActor("dock-launch-go"));
             verify(moves).launch(Map.of(0, List.of(21, 22, 23)), Map.of());
 
@@ -774,7 +1152,7 @@ class GpuCommandDockTest {
             assertNull(dock.find("dock-stop"));
 
             // A phase without its own dock shows MegaMek's first available commands in its order and Done under
-            // MegaMek's label; the rest wait in More, where Turn left and right replace the click-to-face Turn.
+            // MegaMek's label; the rest wait in More. A ground unit faces on the board instead.
             ran.clear();
             Case deploy = deployment();
             show(hud, dock, deploy);
@@ -783,8 +1161,8 @@ class GpuCommandDockTest {
             assertEquals("DEPLOY", caption(dock, "dock-main"));
             press(hud, dock, deploy, "dock-command-deployUnload", "dock-main");
             assertEquals(List.of("deployUnload", DONE), ran);
-            assertTrue(usable(dock).containsAll(List.of("dock.turnLeft", "dock.turnRight", "deployRemove")),
-                  usable(dock).toString());
+            assertTrue(usable(dock).contains("deployRemove"));
+            assertFalse(usable(dock).contains("dock.turnLeft") || usable(dock).contains("dock.turnRight"));
             assertFalse(usable(dock).contains("deployTurn"));
             // A Done that also skips shows once.
             show(hud, dock, withInfo(nonPlanner(), DONE, DONE));
@@ -1038,7 +1416,7 @@ class GpuCommandDockTest {
         return withPlan(new GpuMovePlan.Snapshot(true, false, false, ATLAS, GpuMovePlan.Mode.OTHER, false, "",
               List.of(), List.of(), List.of(), null, 0, 1, 5, EntityMovementType.MOVE_NONE, "", false, 0, 0, true,
               List.of(), plotted, false, true, Map.of(), Set.of(), 0, true, false,
-              new GpuMovePlan.Traits(false, false, true, 5, false, flight)), commands);
+              new GpuMovePlan.Traits(false, false, flight.space() == null, flight.space() == null ? 5 : 0, false, flight)), commands);
     }
 
     /** A fighter at velocity 3 that has yet to fly its 48 hexes, with these turns, owed hexes and actions. */
@@ -1384,6 +1762,16 @@ class GpuCommandDockTest {
             return source.takeFrame();
         });
         return new Case(status, frame.panels(), frame.scene().commands());
+    }
+
+    private static void showFlightConfirmation(GpuHudTestStage hud, Dock dock, Case flight, String action) {
+        for (int[] size : new int[][] { { 900, 600 }, { 1280, 720 } }) {
+            hud.size(size[0], size[1]);
+            show(hud, dock, flight);
+            Label confirm = button(dock, "dock-main").getLabel();
+            assertTrue(caption(dock, "dock-main").startsWith(action));
+            assertTrue(confirm.getPrefWidth() <= confirm.getWidth() + .5f, action + " at " + size[0]);
+        }
     }
 
     /**

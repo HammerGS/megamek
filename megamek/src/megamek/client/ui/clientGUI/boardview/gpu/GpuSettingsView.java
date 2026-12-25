@@ -11,23 +11,23 @@ import java.util.function.Consumer;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiColorPicker;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiFormField;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiList;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiSliderInput;
-import megamek.client.ui.gdx.UiTextField;
-import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.settings.SettingsForm;
 import megamek.client.ui.settings.SettingsForm.Kind;
 import megamek.client.ui.settings.SettingsForm.Page;
 import megamek.client.ui.settings.SettingsForm.Row;
 import megamek.client.ui.settings.SettingsForm.Section;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiColorPicker;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiFormField;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiList;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiSliderInput;
+import megamek.client.ui.toolkit.UiTextField;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Button;
@@ -529,6 +529,12 @@ final class GpuSettingsView {
         Table line = new Table();
         line.left().top();
         String name = flavor.rowPrefix() + row.name();
+        Table marks = new Table();
+        flavor.marks(row, marks);
+        Image changed = new Image(kit.skin.getDrawable("token-dot"));
+        changed.setName(name + "-changed");
+        kit.tip(changed, true).setText(Messages.getString("Lobby.gameOptions.changedMark"));
+        marks.add(changed).padLeft(space("sm"));
         Actor input;
         UiFormField field = null;
         Label reading = null;
@@ -552,8 +558,7 @@ final class GpuSettingsView {
                 UiKit.onChange(select, () -> changed(row, () -> form.text(row.name(),
                       row.values().get(select.getSelectedIndex()))));
                 input = select;
-                field = kit.formField(row.label(), select);
-                line.add(field).width(fieldWidth).left();
+                field = kit.formField(row.label(), select, marks);
             }
             case SLIDER -> {
                 Slider slider = new Slider(row.min(), row.max(), row.step(), kit.tokenSliderStyle());
@@ -587,8 +592,7 @@ final class GpuSettingsView {
                 bar.add(slider).growX().minWidth(0);
                 bar.add(reading).width(READING_WIDTH).padLeft(space("sm"));
                 input = slider;
-                field = kit.formField(row.label(), bar);
-                line.add(field).growX().minWidth(0);
+                field = kit.formField(row.label(), bar, marks);
             }
             case FILE, FOLDER -> {
                 UiTextField path = kit.input(form.text(row.name()), true);
@@ -605,8 +609,7 @@ final class GpuSettingsView {
                 pick.add(path).growX().minWidth(0);
                 pick.add(picker).padLeft(space("xs"));
                 input = path;
-                field = kit.formField(row.label(), pick);
-                line.add(field).growX().minWidth(0);
+                field = kit.formField(row.label(), pick, marks);
             }
             default -> {
                 UiTextField text = kit.input(form.text(row.name()), true);
@@ -618,20 +621,17 @@ final class GpuSettingsView {
                 }
                 UiKit.onChange(text, () -> changed(row, () -> form.text(row.name(), text.getText())));
                 input = text;
-                field = kit.formField(row.label(), text);
-                line.add(field).width(fieldWidth).left();
+                field = kit.formField(row.label(), text, marks);
             }
             case ORDER -> {
                 order = new OrderControl(row, name);
                 input = order.list;
-                field = kit.formField(row.label(), order.list);
-                line.add(field).growX().minWidth(0);
+                field = kit.formField(row.label(), order.list, marks);
             }
             case LINES -> {
                 lines = new LinesControl(row, name);
                 input = lines.root;
-                field = kit.formField(row.label(), lines.root);
-                line.add(field).growX().minWidth(0);
+                field = kit.formField(row.label(), lines.root, marks);
             }
             case KEY -> {
                 key = keyControl(row, name);
@@ -643,17 +643,13 @@ final class GpuSettingsView {
             }
         }
         input.setName(name);
-        Table marks = new Table();
-        flavor.marks(row, marks);
-        Image changed = new Image(kit.skin.getDrawable("token-dot"));
-        changed.setName(name + "-changed");
-        kit.tip(changed, true).setText(Messages.getString("Lobby.gameOptions.changedMark"));
-        marks.add(changed).padLeft(space("sm"));
-        // Beside a field's input rather than its label
-        line.add(marks).left().top().padTop(field == null ? size("control.sm") / 2 - changed.getPrefHeight() / 2
-              : size("control.sm") / 2 + space("xs"));
-        if (!List.of(Kind.SLIDER, Kind.FILE, Kind.FOLDER, Kind.KEY, Kind.ORDER, Kind.LINES).contains(row.kind())) {
-            line.add().expandX();
+        if (field == null) {
+            line.add(marks).left();
+        } else {
+            Cell<UiFormField> cell = line.add(field).growX().minWidth(0).left();
+            if (field.input() instanceof UiSelect || field.input() instanceof UiTextField) {
+                cell.maxWidth(fieldWidth + marks.getPrefWidth());
+            }
         }
         if (key != null) {
             line.row();
@@ -688,7 +684,7 @@ final class GpuSettingsView {
 
     // ---- Colours
 
-    /** The tile of a {@link Kind#COLOR} setting: its swatch over its name and changed dot; a click opens the picker. */
+    /** The tile of a {@link Kind#COLOR} setting: its swatch and changed dot over its name; a click opens the picker. */
     private Actor colorTile(Row row) {
         String name = flavor.rowPrefix() + row.name();
         if (tileStyle == null) {
@@ -705,9 +701,9 @@ final class GpuSettingsView {
         label.setEllipsis(true);
         Image changed = new Image(kit.skin.getDrawable("token-dot"));
         changed.setName(name + "-changed");
-        tile.add(swatch).colspan(2).growX().height(TILE_SWATCH).row();
-        tile.add(label).growX().minWidth(0).padTop(space("xs"));
-        tile.add(changed).padTop(space("xs")).padLeft(space("xs"));
+        tile.add(swatch).growX().height(TILE_SWATCH);
+        tile.add(changed).padLeft(space("xs")).row();
+        tile.add(label).colspan(2).growX().minWidth(0).padTop(space("xs"));
         UiKit.onChange(tile, () -> pickColor(row, tile));
         pointable(tile, row);
         controls.put(row.name(), new Control(row, tile, null, null, null, changed, null, null, swatch, null));

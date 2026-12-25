@@ -2,25 +2,31 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
-import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 import org.megamek.render.vulkan.VulkanSprites;
 
 /** The Vulkan window's HUD pages. Each is a page of the sprite renderer, which draws it by its number. */
 final class VulkanHudTextures implements UiPixels.Maker {
-    private final class Page implements UiPixels.Page {
-        final int id = ++last;
+    interface Image extends Texture {
+        int id();
+    }
+
+    private final class Page implements UiPixels.Page, Image {
+        final int id = reserve();
         final int width;
         final int height;
         final VulkanSprites.Format format;
         final int levels;
         final int anisotropy;
         final boolean kept;
-        /** The caller's own pixels when it keeps them, else a copy. */
-        final ByteBuffer pixels;
+        /** Mutable pages keep their source. A one-shot copy belongs to the sprite renderer after upload. */
+        ByteBuffer pixels;
         final Filter filter;
         /** The rows to send next: all of a new page. */
         int top;
@@ -39,6 +45,7 @@ final class VulkanHudTextures implements UiPixels.Maker {
             bottom = height;
         }
 
+        @Override public int id() { return id; }
         @Override public int getWidth() { return width; }
         @Override public int getHeight() { return height; }
         @Override public Filter getFilter() { return filter; }
@@ -53,19 +60,36 @@ final class VulkanHudTextures implements UiPixels.Maker {
 
         @Override
         public void dispose() {
-            pending.remove(this);
-            sprites.remove(id);
+            if (recording) {
+                retire.add(this);
+            } else {
+                pending.remove(this);
+                sprites.remove(id);
+            }
         }
     }
 
     private final VulkanSprites sprites;
     private final Set<Page> pending = new HashSet<>();
+    private final List<Page> retire = new ArrayList<>();
+    private boolean recording;
     private int last;
+
+    /** Input handlers can switch sectors after a draw, before its page has even reached the upload list. */
+    void beginFrame() { recording = true; }
+
+    void endFrame() {
+        recording = false;
+        for (int i = 0; i < retire.size(); i++) { retire.get(i).dispose(); }
+        retire.clear();
+    }
 
     VulkanHudTextures(VulkanSprites sprites) { this.sprites = sprites; }
 
     /** The sprite renderer's number for a page made here. */
-    static int id(Texture page) { return ((Page) page).id; }
+    static int id(Texture page) { return ((Image) page).id(); }
+
+    int reserve() { return ++last; }
 
     @Override
     public UiPixels.Page page(int width, int height, UiPixels.Format format, ByteBuffer pixels, Texture.Filter filter,
@@ -73,13 +97,12 @@ final class VulkanHudTextures implements UiPixels.Maker {
         var stored = switch (format) {
             case RGBA -> VulkanSprites.Format.RGBA8;
             case COVERAGE -> VulkanSprites.Format.COVERAGE8;
-            case SCENE -> throw new UnsupportedOperationException("HUD pixel format " + format);
         };
         if (width < 1 || height < 1) { throw new IllegalArgumentException("Invalid HUD image size"); }
         int size = Math.multiplyExact(Math.multiplyExact(width, height), format.bytes);
         if (pixels.remaining() < size) { throw new IllegalArgumentException("Missing HUD pixels"); }
-        ByteBuffer content = kept ? pixels.slice(pixels.position(), size)
-              : ByteBuffer.allocate(size).put(0, pixels, pixels.position(), size);
+        // The window owns one-shot images until staging. Freeze just the range, avoiding a full image copy.
+        ByteBuffer content = pixels.slice(pixels.position(), size);
         var page = new Page(width, height, stored, content, filter, levels, anisotropy, kept);
         pending.add(page);
         return page;
@@ -92,6 +115,8 @@ final class VulkanHudTextures implements UiPixels.Maker {
             sprites.upload(page.id, page.width, page.height, page.format, page.pixels,
                   page.levels, page.filter != Texture.Filter.NEAREST, false, false, page.anisotropy, page.top,
                   page.bottom - page.top);
+            // VulkanSprites holds a slice until the page is first drawn, even if it isn't visible this frame.
+            if (!page.kept) { page.pixels = null; }
             page.top = page.height;
             page.bottom = 0;
         }

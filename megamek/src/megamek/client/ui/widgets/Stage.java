@@ -10,6 +10,8 @@ import java.util.function.Predicate;
 
 import megamek.client.ui.widgets.FocusListener.FocusEvent;
 import megamek.client.ui.widgets.InputEvent.Type;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * A HUD tree, its input owners and the scale shared by drawing and picking. A stage covers its whole window:

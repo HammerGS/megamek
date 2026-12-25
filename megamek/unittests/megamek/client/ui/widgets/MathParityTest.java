@@ -2,76 +2,79 @@
 package megamek.client.ui.widgets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-
-import java.util.Map;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
-/** The board still animates and scales with libGDX's curves and rules: the HUD's own have to give the same values. */
+/** Independent numeric checks for widget animation, positions, hit boxes and picture sizing. */
 class MathParityTest {
     @Test
-    void curvesFollowLibGdxs() {
-        var curves = Map.of(Interpolation.LINEAR, com.badlogic.gdx.math.Interpolation.linear,
-              Interpolation.SMOOTH, com.badlogic.gdx.math.Interpolation.smooth,
-              Interpolation.POW2_OUT, com.badlogic.gdx.math.Interpolation.pow2Out,
-              Interpolation.POW3_OUT, com.badlogic.gdx.math.Interpolation.pow3Out);
-        curves.forEach((own, gdx) -> {
-            for (int step = 0; step <= 64; step++) {
-                float part = step / 64f;
-                assertEquals(gdx.apply(part), own.apply(part));
-                assertEquals(gdx.apply(12.5f, -3, part), own.apply(12.5f, -3, part));
-            }
-        });
-    }
-
-    @Test
-    void pointsAndBoxesFollowLibGdxs() {
-        float[][] pairs = { { 3, 4, -2, .5f }, { 0, 0, 1, 0 }, { -7.25f, 1e-3f, 640, -480 }, { 1, 0, 0, 1 } };
-        for (float[] pair : pairs) {
-            var own = new Vector2(pair[0], pair[1]);
-            var other = new Vector2(pair[2], pair[3]);
-            var gdx = new com.badlogic.gdx.math.Vector2(pair[0], pair[1]);
-            var gdxOther = new com.badlogic.gdx.math.Vector2(pair[2], pair[3]);
-            assertEquals(gdx.len2(), own.len2());
-            assertEquals(gdx.dot(gdxOther), own.dot(other));
-            assertEquals(gdx.angleDeg(), own.angleDeg());
-            assertEquals(gdx.isZero(), own.isZero());
-            assertEquals(gdx.isZero(.5f), own.isZero(.5f));
-            same(gdx.cpy().nor(), own.cpy().nor());
-            same(gdx.cpy().mulAdd(gdxOther, 1.5f), own.cpy().mulAdd(other, 1.5f));
-            same(gdx.cpy().lerp(gdxOther, .3f), own.cpy().lerp(other, .3f));
-            same(gdx.cpy().rotate90(1), own.cpy().rotate90(1));
-            same(gdx.cpy().rotate90(-1), own.cpy().rotate90(-1));
-
-            var box = new Rectangle(pair[0], pair[1], 10, 6);
-            var otherBox = new Rectangle(pair[2], pair[3], 4, 8);
-            var gdxBox = new com.badlogic.gdx.math.Rectangle(pair[0], pair[1], 10, 6);
-            var gdxOtherBox = new com.badlogic.gdx.math.Rectangle(pair[2], pair[3], 4, 8);
-            assertEquals(gdxBox.overlaps(gdxOtherBox), box.overlaps(otherBox));
-            assertEquals(gdxBox.contains(pair[2], pair[3]), box.contains(pair[2], pair[3]));
-            same(gdxBox.getCenter(new com.badlogic.gdx.math.Vector2()), box.getCenter(new Vector2()));
-            gdxBox.merge(gdxOtherBox);
-            box.merge(otherBox);
-            assertEquals(new Rectangle(gdxBox.x, gdxBox.y, gdxBox.width, gdxBox.height), box);
+    void curvesIncludeBothEndsAndInterpolateDescendingRanges() {
+        for (int step = 0; step <= 64; step++) {
+            float t = step / 64f;
+            check(Interpolation.LINEAR, t, t);
+            check(Interpolation.SMOOTH, t, 3 * t * t - 2 * t * t * t);
+            check(Interpolation.POW2_OUT, t, 2 * t - t * t);
+            check(Interpolation.POW3_OUT, t, 3 * t - 3 * t * t + t * t * t);
         }
     }
 
-    private static void same(com.badlogic.gdx.math.Vector2 expected, Vector2 actual) {
-        assertEquals(new Vector2(expected.x, expected.y), actual);
+    private static void check(Interpolation curve, float t, float expected) {
+        assertEquals(expected, curve.apply(t));
+        assertEquals(12.5f - 15.5f * expected, curve.apply(12.5f, -3, t));
     }
 
     @Test
-    void picturesScaleAsLibGdxScalesThem() {
-        var rules = Map.of(Scaling.STRETCH, com.badlogic.gdx.utils.Scaling.stretch,
-              Scaling.FIT, com.badlogic.gdx.utils.Scaling.fit, Scaling.FILL, com.badlogic.gdx.utils.Scaling.fill,
-              Scaling.NONE, com.badlogic.gdx.utils.Scaling.none);
+    void pointsHandleZeroLengthNegativeAnglesAndQuarterTurns() {
+        var p = new Vector2(3, 4);
+        var q = new Vector2(-2, .5f);
+        assertEquals(25, p.len2());
+        assertEquals(-4, p.dot(q));
+        assertEquals(53.1301, p.angleDeg(), .0001);
+        assertEquals(270, new Vector2(0, -1).angleDeg());
+        assertFalse(p.isZero());
+        assertTrue(new Vector2().nor().isZero());
+        assertTrue(new Vector2(.25f, .5f).isZero(.5f));
+        assertFalse(new Vector2(.5f, .5f).isZero(.5f));
+        assertEquals(new Vector2(.6f, .8f), p.cpy().nor());
+        assertEquals(new Vector2(0, 4.75f), p.cpy().mulAdd(q, 1.5f));
+        assertEquals(new Vector2(.5f, 2.25f), p.cpy().lerp(q, .5f));
+        assertEquals(new Vector2(-4, 3), p.cpy().rotate90(1));
+        assertEquals(new Vector2(4, -3), p.cpy().rotate90(-1));
+    }
+
+    @Test
+    void boxEdgesContainPointsButTouchingBoxesDoNotOverlap() {
+        var box = new Rectangle(3, 4, 10, 6);
+        assertEquals(new Vector2(8, 7), box.getCenter(new Vector2()));
+        assertTrue(box.contains(3, 4));
+        assertTrue(box.contains(13, 10));
+        assertFalse(box.contains(13.1f, 10));
+        assertFalse(box.overlaps(new Rectangle(13, 4, 1, 1)));
+        var other = new Rectangle(-2, 5, 6, 8);
+        assertTrue(box.overlaps(other));
+        box.merge(other);
+        assertEquals(new Rectangle(-2, 4, 15, 9), box);
+    }
+
+    @Test
+    void picturesRespectFrameAndSourceAspectRatios() {
         float[][] sizes = { { 84, 72, 54, 54 }, { 3, 7, 100, 20 }, { 640, 480, 133.5f, 91.25f }, { 16, 16, 16, 16 } };
-        rules.forEach((own, gdx) -> {
-            for (float[] size : sizes) {
-                var expected = gdx.apply(size[0], size[1], size[2], size[3]);
-                assertEquals(expected.x, own.width(size[0], size[1], size[2], size[3]));
-                assertEquals(expected.y, own.height(size[0], size[1], size[2], size[3]));
-            }
-        });
+        for (float[] size : sizes) {
+            float w = size[0], h = size[1], frameW = size[2], frameH = size[3];
+            assertEquals(frameW, Scaling.STRETCH.width(w, h, frameW, frameH));
+            assertEquals(frameH, Scaling.STRETCH.height(w, h, frameW, frameH));
+            assertEquals(w, Scaling.NONE.width(w, h, frameW, frameH));
+            assertEquals(h, Scaling.NONE.height(w, h, frameW, frameH));
+            float fit = Math.min(frameW / w, frameH / h);
+            float fill = Math.max(frameW / w, frameH / h);
+            assertEquals(w * fit, Scaling.FIT.width(w, h, frameW, frameH));
+            assertEquals(h * fit, Scaling.FIT.height(w, h, frameW, frameH));
+            assertEquals(w * fill, Scaling.FILL.width(w, h, frameW, frameH));
+            assertEquals(h * fill, Scaling.FILL.height(w, h, frameW, frameH));
+        }
     }
 }

@@ -11,9 +11,6 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
 import megamek.common.planetaryConditions.BlowingSand;
@@ -24,6 +21,8 @@ import megamek.common.planetaryConditions.Weather;
 import megamek.common.planetaryConditions.Wind;
 import megamek.common.planetaryConditions.WindDirection;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 class BoardAtmosphereTest {
     @Test
@@ -432,7 +431,6 @@ class BoardAtmosphereTest {
 
     @Test
     void cameraRelativeLightKeepsItsScreenDirectionAndLevelGroundBrightness() {
-        GdxNativesLoader.load();
         for (float hour : new float[] { 0, 4, 6, 8, 12, 17, 18, 20 }) {
             var world = BoardAtmosphere.lighting(at(hour));
             Vector3 originalDirection = world.direction().cpy();
@@ -469,7 +467,6 @@ class BoardAtmosphereTest {
 
     @Test
     void cameraRelativeLightRemainsFiniteWhenFreeFlightLooksAboveTheHorizon() {
-        GdxNativesLoader.load();
         for (float hour : new float[] { 0, 6, 12, 18 }) {
             var world = BoardAtmosphere.lighting(at(hour));
             var camera = new BoardCamera();

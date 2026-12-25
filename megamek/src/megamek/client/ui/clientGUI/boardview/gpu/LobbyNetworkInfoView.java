@@ -9,9 +9,9 @@ import megamek.client.lobby.NetworkInformationForm.Kind;
 import megamek.client.lobby.NetworkInformationForm.Row;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 

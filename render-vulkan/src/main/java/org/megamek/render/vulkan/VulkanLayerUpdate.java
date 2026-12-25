@@ -28,7 +28,9 @@ final class VulkanLayerUpdate {
 
     /** Reserve space for small edits. Also release excess capacity after switching to a smaller palette. */
     static int capacity(int layers, int limit) {
-        int reserve = Math.min((layers + 7) / 8, layers / 5);
+        // Six new materials already cost 16 MiB across both 512² RGBA mip chains. A local edit
+        // needs the same room for rubble and scorch layers on a large palette as on a smaller one.
+        int reserve = Math.min(6, Math.min((layers + 7) / 8, layers / 5));
         return layers + Math.min(reserve, Math.max(0, limit - layers));
     }
 

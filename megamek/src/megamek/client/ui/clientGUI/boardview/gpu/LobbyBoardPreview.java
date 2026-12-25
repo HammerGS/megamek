@@ -5,51 +5,39 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture.TextureFilter;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
-import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.GdxTexture;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiCursorCapture;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiMenuList;
-import megamek.client.ui.gdx.UiModal;
-import megamek.client.ui.gdx.UiPopover;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiCursorCapture;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiMenuList;
+import megamek.client.ui.toolkit.UiModal;
+import megamek.client.ui.toolkit.UiPopover;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
-import megamek.client.ui.widgets.TextureRegion;
-import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /** An embedded, read-only board inspection using the game's terrain, atmosphere and camera implementations. */
-final class LobbyBoardPreview extends Table implements Disposable {
+final class LobbyBoardPreview extends Table {
     private static final MMLogger LOGGER = MMLogger.create(LobbyBoardPreview.class);
     private final UiKit kit;
     private final Label title;
@@ -74,18 +62,8 @@ final class LobbyBoardPreview extends Table implements Disposable {
     private BoardSource.Frame frame;
     private GpuLosPanel los;
     private UiPopover menu;
-    private GpuTerrain terrain;
-    private GpuAtmosphere atmosphere;
-    private GpuAmbientOcclusion ambientOcclusion;
-    private GpuSkyVisibility skyVisibility;
-    private GpuHexGrid hexGrid;
-    private GpuHexText hexText;
-    private GpuTactical tactical;
-    private SpriteBatch annotations;
-    private ShapeRenderer hoverLines;
     private Coords hovered;
     private float hoverZ = Float.NaN;
-    private FrameBuffer target;
     private Inset inset;
     private boolean installed;
     private boolean loadingDrawn;
@@ -106,7 +84,6 @@ final class LobbyBoardPreview extends Table implements Disposable {
         image.setName("map-inspection-image");
         image.setScaling(Scaling.STRETCH);
         image.setTouchable(Touchable.enabled);
-        camera.terrainHit = ray -> scene == null || terrain == null ? null : terrain.selectionHit(scene, ray);
         loading = new GpuLoadingPanel(kit.skin, Messages.getString("GpuBoard.previewLoading"));
         loading.setBackground(kit.skin.getDrawable("token-panel-plain"));
 
@@ -185,9 +162,10 @@ final class LobbyBoardPreview extends Table implements Disposable {
         }
     }
 
+    boolean ready() { return scene != null && installed && !loading.isVisible(); }
+
     private boolean interactive() {
-        return scene != null && installed && !loading.isVisible() && ascendantsVisible()
-              && getStage() != null && UiModal.active(getStage()) == null;
+        return ready() && ascendantsVisible() && getStage() != null && UiModal.active(getStage()) == null;
     }
 
     private final class PreviewInput extends InputListener {
@@ -337,10 +315,6 @@ final class LobbyBoardPreview extends Table implements Disposable {
         title.setText(name);
         scene = null;
         installed = false;
-        // Every inspection replaces the board, even when its ID and dimensions match the previous one.
-        // The renderer otherwise treats it as an edit and keeps showing the old terrain while rebuilding.
-        if (terrain != null) { terrain.boardChanged(); }
-        if (atmosphere != null) { atmosphere.resetContrast(); }
         loadingDrawn = false;
         image.setDrawable(null);
         loading.reset(Messages.getString("GpuBoard.previewLoading"));
@@ -366,28 +340,22 @@ final class LobbyBoardPreview extends Table implements Disposable {
     /** The same picked surface used by the full map preview's hover card and LOS tool. */
     record Pick(Coords coords, float height) { }
 
-    interface Inset extends Disposable {
+    interface Inset {
         Pick pick(int x, int y);
         boolean update(BoardSource.Frame frame, BoardSource.UiPreferences preferences, float scale, float delta,
               Coords hovered, float height, GpuLoadingPanel loading, Image image);
 
         /** Whether the inset was built for other ground than {@code frame}'s, such as a board now in vacuum. */
         boolean outdated(BoardSource.Frame frame);
+
+        void dispose();
     }
 
     private Pick pick(float x, float y) {
-        float px = x * camera.camera.viewportWidth / image.getWidth();
-        if (inset != null) {
-            return inset.pick((int) px, (int) ((image.getHeight() - y) * camera.camera.viewportHeight / image.getHeight()));
-        }
-        var ray = camera.camera.pickRay(px, y * camera.camera.viewportHeight / image.getHeight(),
-              camera.camera.viewportWidth, camera.camera.viewportHeight);
-        var hit = terrain.selectionHit(scene, ray);
-        if (hit == null) { return null; }
-        var floor = terrain.walkableHit(scene, ray);
-        float z = floor != null && floor.coords().equals(hit.coords())
-              ? ray.getEndPoint(new Vector3(), (float) Math.sqrt(floor.distance())).z : Float.NaN;
-        return new Pick(hit.coords(), z);
+        if (inset == null) { return null; }
+        int px = (int) (x * camera.camera.viewportWidth / image.getWidth());
+        int py = (int) ((image.getHeight() - y) * camera.camera.viewportHeight / image.getHeight());
+        return inset.pick(px, py);
     }
 
     private void boardClick(float x, float y, int button, int modifiers) {
@@ -438,8 +406,6 @@ final class LobbyBoardPreview extends Table implements Disposable {
         super.act(delta);
         if (!ascendantsVisible()) { unfocus(); return; }
         if (source == null || source.isClosed() || getStage() == null) { return; }
-        // A board shows here: its programs come first, the shader warm-up waits (GpuShaderWarmup).
-        GpuShaderWarmup.boardDrawn();
         if (!loadingDrawn) { return; }
         frame = source.takeFrame();
         scene = frame.scene();
@@ -448,20 +414,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
         validate();
         if (image.getWidth() < 1 || image.getHeight() < 1) { return; }
         try {
-            if (GpuHost.desktop != null) {
-                render(delta);
-            } else {
-                try {
-                    GpuGlsl.offscreen(() -> render(delta));
-                } finally {
-                    FrameBuffer.unbind();
-                    GpuHost.windowViewport(getStage());
-                    Gdx.gl.glDepthMask(true);
-                    Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-                    Gdx.gl.glDisable(GL20.GL_CULL_FACE);
-                    Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
-                }
-            }
+            render(delta);
         } catch (RuntimeException failure) {
             LOGGER.warn(failure, "The embedded map preview could not render");
             dispose();
@@ -471,29 +424,25 @@ final class LobbyBoardPreview extends Table implements Disposable {
     }
 
     private void render(float delta) {
-        float scale = getStage().host().pixelWidth() / getStage().getWidth();
+        float scale = getStage().host().width() / getStage().getWidth();
         int width = Math.max(1, Math.round(image.getWidth() * scale));
         int height = Math.max(1, Math.round(image.getHeight() * scale));
-        if (GpuHost.desktop != null) {
-            if (!installed || width != camera.camera.viewportWidth || height != camera.camera.viewportHeight) {
-                camera.resize(width, height, scene, scale);
-            }
-            updateCamera(delta);
-            var preferences = source.uiPreferences();
-            if (inset != null && inset.outdated(frame)) {
-                // New ground needs a new build; the camera stays where the player left it.
-                inset.dispose();
-                inset = null;
-                image.setDrawable(null);
-                loading.reset(Messages.getString("GpuBoard.previewLoading"));
-                loading.setVisible(true);
-            }
-            if (inset == null) { inset = GpuHost.desktop.preview(camera, frame, preferences); }
-            if (!inset.update(frame, preferences, scale, delta, hovered, hoverZ, loading, image)) { return; }
-        } else if (!renderGl(width, height, scale, delta)) {
-            return;
+        if (!installed || width != camera.camera.viewportWidth || height != camera.camera.viewportHeight) {
+            camera.resize(width, height, scene, scale);
         }
-        overlay();
+        updateCamera(delta);
+        var preferences = source.uiPreferences();
+        if (inset != null && inset.outdated(frame)) {
+            // New ground needs a new build; the camera stays where the player left it.
+            inset.dispose();
+            inset = null;
+            image.setDrawable(null);
+            loading.reset(Messages.getString("GpuBoard.previewLoading"));
+            loading.setVisible(true);
+        }
+        if (inset == null) { inset = GpuHost.desktop.preview(camera, frame, preferences); }
+        if (!inset.update(frame, preferences, scale, delta, hovered, hoverZ, loading, image)) { return; }
+        overlay(preferences);
     }
 
     private void updateCamera(float delta) {
@@ -509,86 +458,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
         if (interactive() && input.hovering) { input.hover(input.hoverX, input.hoverY); }
     }
 
-    private boolean renderGl(int width, int height, float scale, float delta) {
-        var conditions = frame.scenarioAtmosphere();
-        var preferences = source.uiPreferences();
-        var display = preferences.display();
-        BoardCamera.renderScale = display.resolution();
-        if (terrain == null) {
-            terrain = new GpuTerrain();
-            atmosphere = new GpuAtmosphere(conditions, GpuAtmosphere.Options.DEFAULTS);
-            atmosphere.prepare();
-            terrain.prepareEffects();
-            ambientOcclusion = new GpuAmbientOcclusion();
-            skyVisibility = new GpuSkyVisibility();
-            hexGrid = new GpuHexGrid();
-            hexText = new GpuHexText();
-            tactical = new GpuTactical();
-            annotations = new SpriteBatch();
-            hoverLines = new ShapeRenderer();
-        }
-        // The shown board's own planting and ground, as the battle view applies its frames' (GpuMapSource#boardState).
-        terrain.setBoardState(frame.boardState());
-        atmosphere.configure(conditions);
-        display.apply(terrain, atmosphere, ambientOcclusion, width, height, false);
-        skyVisibility.update(terrain.environment(), scene, 1);
-        terrain.setColumns(preferences.graphics() == BoardGraphics.CLASSIC);
-        terrain.setGravity(conditions.gravity());
-        terrain.setVacuum(conditions.pressure().isVacuum());
-        if (target == null || target.getWidth() != width || target.getHeight() != height) {
-            image.setDrawable(null);
-            if (target != null) { target.dispose(); }
-            target = GpuAtmosphere.buffer(width, height, true);
-            target.getColorBufferTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
-            camera.resize(width, height, scene, scale);
-        }
-        updateCamera(delta);
-        atmosphere.updateLight(camera.camera);
-        terrain.setAtmosphere(atmosphere.lighting());
-        atmosphere.configureClouds(terrain, scene);
-        terrain.update(scene, camera.camera);
-        terrain.refine(camera.camera);
-        if (!terrain.ready(scene)) {
-            loading.update(terrain);
-            loading.setVisible(true);
-            los.actor().setVisible(false);
-            hexCorner.setVisible(false);
-            return false;
-        }
-        try (TerrainSettings.Scope ignored = TerrainSettings.use(terrain.settings())) {
-            atmosphere.prepareClouds(terrain, scene, delta);
-            terrain.animate(delta, List.of());
-            terrain.renderShadows(camera.camera, List.of());
-            atmosphere.beginDisplayPixels(width, height, display.resolution(), delta);
-            terrain.render(camera.camera, () -> { },
-                  () -> ambientOcclusion.render(camera.camera, terrain, atmosphere.depthTexture()));
-            ambientOcclusion.end();
-            terrain.renderTransparent(camera.camera);
-            atmosphere.renderWeather(camera.camera, scene, terrain.waterDepth());
-            atmosphere.endDisplay(camera.camera, terrain, scene, target);
-            atmosphere.prepareContrast(camera.camera, scene, 0);
-            // The display-sized target keeps labels and LOS sharp even when the scene renders at a lower resolution.
-            target.begin();
-            hexGrid.render(camera, scene, terrain.columns(), false, GpuBattleStatus.Arc.NONE, false, atmosphere);
-            var overlays = preferences.overlays();
-            hexText.update(scene, kit.skin.getFont("default-font"), kit.skin.getFont(GpuBoardSkin.OUTLINE_FONT),
-                  terrain::roofBounds, false, overlays.hexTypes(), overlays.hexLabelOutline());
-            hexText.render(annotations, camera, atmosphere.depthTexture(), null, 0, atmosphere);
-            tactical.update(scene);
-            tactical.renderLabels(camera.camera);
-            GpuHexHover.render(hoverLines, camera.camera, scene, hovered, GpuHexHover.top(scene, hovered, hoverZ));
-            target.end();
-        }
-        if (image.getDrawable() == null) {
-            TextureRegion region = new TextureRegion(new GdxTexture(target.getColorBufferTexture()));
-            region.flip(false, true);
-            image.setDrawable(new TextureRegionDrawable(region));
-        }
-        return true;
-    }
-
-    private void overlay() {
-        var preferences = source.uiPreferences();
+    private void overlay(BoardSource.UiPreferences preferences) {
         loading.setVisible(false);
         if (focusOnReady) {
             focusOnReady = false;
@@ -605,41 +475,24 @@ final class LobbyBoardPreview extends Table implements Disposable {
                 });
             }
         }
-        hexCorner.setVisible(UiModal.active(getStage()) == null);
+        boolean modal = UiModal.active(getStage()) != null;
+        hexCorner.setVisible(!modal);
         hexCorner.validate();
-        Vector2 corner = hexCard.actor().hasChildren() ? hexCard.actor().localToAscendantCoordinates(stack, new Vector2()) : new Vector2();
-        List<Rectangle> occupied = hexCard.actor().hasChildren() ? List.of(new Rectangle(corner.x, corner.y,
-              hexCard.actor().getWidth(), hexCard.actor().getHeight())) : List.of();
+        List<Rectangle> occupied = List.of();
+        if (!modal && hexCard.actor().hasChildren()) {
+            Vector2 corner = hexCard.actor().localToAscendantCoordinates(stack, new Vector2());
+            occupied = List.of(new Rectangle(corner.x, corner.y, hexCard.actor().getWidth(), hexCard.actor().getHeight()));
+        }
         los.update(new GpuHud.Inputs(frame, GpuHud.HudView.EMPTY, null, preferences,
               GpuHud.Metrics.of(image.getWidth(), image.getHeight()), occupied));
-        if (UiModal.active(getStage()) != null) { los.actor().setVisible(false); los.dismiss(); menu.cancel(); }
+        if (modal) { los.actor().setVisible(false); los.dismiss(); menu.cancel(); }
     }
 
-    @Override
-    public void dispose() {
+    void dispose() {
         unfocus();
         closeSource();
         scene = null;
         installed = false;
         image.setDrawable(null);
-        if (terrain != null) {
-            terrain.dispose();
-            terrain = null;
-        }
-        if (atmosphere != null) {
-            atmosphere.dispose();
-            atmosphere = null;
-        }
-        if (target != null) {
-            target.dispose();
-            target = null;
-        }
-        if (ambientOcclusion != null) { ambientOcclusion.dispose(); ambientOcclusion = null; }
-        if (skyVisibility != null) { skyVisibility.dispose(); skyVisibility = null; }
-        if (hexGrid != null) { hexGrid.dispose(); hexGrid = null; }
-        if (hexText != null) { hexText.dispose(); hexText = null; }
-        if (tactical != null) { tactical.dispose(); tactical = null; }
-        if (annotations != null) { annotations.dispose(); annotations = null; }
-        if (hoverLines != null) { hoverLines.dispose(); hoverLines = null; }
     }
 }

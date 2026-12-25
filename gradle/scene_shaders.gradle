@@ -1,0 +1,20 @@
+// Bake UI scene programs in their owning application. Only the compiled stages and their parameter layouts ship.
+ext.sceneShaders = { tools, String resources, String pkg, String source, List<String> shared = [] ->
+    def output = layout.buildDirectory.dir('generated/sceneShaders')
+    def common = file(source).parentFile
+    def bake = tasks.register('bakeSceneShaders', JavaExec) {
+        group = 'build'
+        description = 'Compile UI scene programs and their shared uniform layouts.'
+        mainClass = 'org.megamek.render.vulkan.tools.SceneCompiler'
+        classpath = tools
+        inputs.dir(source).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(shared.collect { new File(common, it) }).withPathSensitivity(PathSensitivity.NAME_ONLY)
+        outputs.dir(output)
+        outputs.cacheIf { true }
+        args source, project.relativePath(output.get().dir(pkg + '/spv'))
+        if (!shared.isEmpty()) { args project.relativePath(common) }
+    }
+    tasks.named(resources) {
+        from(bake) { include '**/*.spv', '**/*.layout' }
+    }
+}

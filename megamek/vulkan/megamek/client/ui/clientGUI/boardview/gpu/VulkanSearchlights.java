@@ -1,10 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.FloatArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** World-space lights from the final displayed poses. Equipment detail culling only hides the housing. */
@@ -22,7 +22,7 @@ final class VulkanSearchlights {
         var appearance = model.state().appearance();
         if (appearance == null || !appearance.searchlightOn() && appearance.fighters().isEmpty()) { return; }
         var visual = rig.instance.visual();
-        var pose = rig.instance.pose();
+        var pose = rig.instance;
         boolean fitted = false;
         for (var binding : visual.equipment()) {
             for (var emitter : binding.emitters()) {

@@ -23,6 +23,9 @@ public final class VulkanSwapchain implements AutoCloseable {
     private final VulkanDevice gpu;
     private final VkDevice device;
     private final VulkanCommands[] frames = new VulkanCommands[SLOTS];
+    private final VulkanTimings[] timings = new VulkanTimings[SLOTS];
+    private boolean measure;
+    private long gpuNanos;
     private final long[] acquired = new long[SLOTS];
     private final long[] fences = new long[SLOTS];
     private final boolean[] presenting = new boolean[SLOTS];
@@ -206,6 +209,12 @@ public final class VulkanSwapchain implements AutoCloseable {
         }
     }
 
+    /** Opt in for one draw. Reuse the presentation fences, never wait for a query in the middle of a frame. */
+    public long gpuNanos() {
+        measure = true;
+        return gpuNanos;
+    }
+
     /**
      * Record graphics and the display blit in the acquired slot. The acquire semaphore waits at transfer,
      * so earlier graphics work may run while presentation releases the swapchain image. The callback leaves
@@ -224,6 +233,11 @@ public final class VulkanSwapchain implements AutoCloseable {
                 if (!resize(framebufferWidth, framebufferHeight)) { return false; }
             }
             awaitSlot(slot);
+            VulkanTimings timer = timings[slot];
+            if (timer != null && timer.read()) { gpuNanos = Math.max(0, timer.elapsedNanos(0)); }
+            if (measure && timer == null) {
+                timings[slot] = timer = new VulkanTimings(gpu, frames[slot], 1);
+            }
             var index = stack.mallocInt(1);
             int status = vkAcquireNextImageKHR(device, swapchain, 50_000_000L, acquired[slot], 0, index);
             if (status == VK_TIMEOUT || status == VK_NOT_READY) { return false; }
@@ -234,7 +248,11 @@ public final class VulkanSwapchain implements AutoCloseable {
             int i = index.get(0);
             var cmd = frames[slot].begin();
             try {
+                boolean timed = measure;
+                measure = false;
+                if (timed) { timer.begin(cmd); }
                 render.accept(cmd, target);
+                if (timed) { timer.mark(cmd); }
             } catch (RuntimeException failure) {
                 // An embedded renderer can fail midway through recording. Discard the partial commands,
                 // consume the acquire semaphore and retire the unpresented image with this swapchain.
@@ -346,6 +364,7 @@ public final class VulkanSwapchain implements AutoCloseable {
                 vkDestroySemaphore(device, acquired[i], null);
                 vkDestroyFence(device, fences[i], null);
                 acquired[i] = fences[i] = 0;
+                if (timings[i] != null) { timings[i].close(); }
                 if (frames[i] != null) { frames[i].close(); }
             }
         }

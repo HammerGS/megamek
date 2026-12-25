@@ -14,8 +14,8 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
@@ -238,7 +238,34 @@ class StageTest {
     }
 
     @Test
-    void theStageShowsItsUnitsAsACameraCentredOnItDid() {
+    void reorderingDuringDrawUpdatesPickingWithoutChangingTheCurrentPass() {
+        var group = new Group();
+        var batch = new TestBatch(new TestWindow(64, 64));
+        var painted = new ArrayList<Actor>();
+        var first = new Actor() {
+            @Override public void draw(Batch batch, float alpha) {
+                painted.add(this);
+                toFront();
+                assertSame(this, group.hit(1, 1, true));
+            }
+        };
+        var second = new Actor() {
+            @Override public void draw(Batch batch, float alpha) { painted.add(this); }
+        };
+        first.setSize(10, 10);
+        second.setSize(10, 10);
+        group.addActor(first);
+        group.addActor(second);
+        assertSame(second, group.hit(1, 1, true));
+        group.draw(batch, 1);
+        assertEquals(List.of(first, second), painted);
+        painted.clear();
+        group.draw(batch, 1);
+        assertEquals(List.of(second, first), painted);
+    }
+
+    @Test
+    void theStageProjectsItsCornersAndCentreAtFractionalScale() {
         Batch batch = mock(Batch.class);
         var stage = new Stage(batch, new TestWindow(0, 0));
         stage.resize(2561, 1439, 1 / 1.5f);
@@ -247,11 +274,13 @@ class StageTest {
         verify(batch).setProjection(shown.capture());
         float w = stage.getWidth();
         float h = stage.getHeight();
-        var camera = new Matrix4().setToOrtho(-w / 2, w / 2, -h / 2, h / 2, 0, 100).translate(-(w / 2), -(h / 2), 0);
-        assertEquals(camera.val[Matrix4.M00], shown.getValue().m00);
-        assertEquals(camera.val[Matrix4.M03], shown.getValue().m02);
-        assertEquals(camera.val[Matrix4.M11], shown.getValue().m11);
-        assertEquals(camera.val[Matrix4.M13], shown.getValue().m12);
+        Affine projection = shown.getValue();
+        assertEquals(-1, projection.x(0, 0));
+        assertEquals(-1, projection.y(0, 0));
+        assertEquals(0, projection.x(w / 2, h / 2), 1e-6);
+        assertEquals(0, projection.y(w / 2, h / 2), 1e-6);
+        assertEquals(1, projection.x(w, h), 1e-6);
+        assertEquals(1, projection.y(w, h), 1e-6);
     }
 
     @Test

@@ -74,7 +74,7 @@ public final class GlyphAtlas {
         public float descent() { return descent; }
 
         public void draw(float left, float baseline, float scale, int argb, Sink sink) {
-            if (created < resetAt) { throw new IllegalStateException("Glyph atlas has been reset"); }
+            if (resetSince(created)) { throw new IllegalStateException("Glyph atlas has been reset"); }
             for (var placed : glyphs) {
                 var g = placed.glyph;
                 sink.quad(left + placed.x * scale, baseline + placed.y * scale, g.w * scale, g.h * scale,
@@ -135,6 +135,14 @@ public final class GlyphAtlas {
     public int rows(int level) { return (rows + (1 << level) - 1) >> level; }
     public long revision() { return revision; }
     public int rows() { return rows; }
+
+    /**
+     * Rows before this one stay immutable until reset. New glyphs can still be shorter than the tallest glyph
+     * on the open shelf. On an empty atlas only the first row, containing the white texel, has been initialized.
+     */
+    public int appendRow() { return Math.min(y, rows); }
+
+    public boolean resetSince(long previous) { return previous < resetAt; }
 
     /** Invalidate all previous runs and UVs, retaining the allocation and the white texel. */
     public void reset() {

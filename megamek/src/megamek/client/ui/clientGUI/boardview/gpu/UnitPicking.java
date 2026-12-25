@@ -5,15 +5,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
-/** Picks the rendered rigid parts, including their current pose. Only uploaded GL meshes need a local copy. */
+/** Picks the rendered rigid parts, including their current pose. */
 final class UnitPicking {
-    private final UnitGeometry.Readback meshes = new UnitGeometry.Readback();
     private Probe probe;
 
     record SurfacePoint(UnitPose.Joint node, Vector3 local) {
@@ -23,14 +22,14 @@ final class UnitPicking {
     }
 
     /** Unique vertices of a posed rigid subtree, in world space, for a casualty's captured contact shape. */
-    List<Vector3> vertices(UnitPose instance) {
+    List<Vector3> vertices(UnitPose.Joint root) {
         Set<Vector3> points = new LinkedHashSet<>();
         var world = new Matrix4();
-        for (var node : instance.joints()) {
+        for (var node : root.subtree()) {
             node.world(world);
             for (var part : node.parts) {
                 if (!part.enabled()) { continue; }
-                var geometry = part.geometry(meshes);
+                var geometry = part.geometry();
                 int end = part.first() + part.count();
                 for (int index = part.first(); index < end; index++) {
                     var point = new Vector3();
@@ -63,7 +62,7 @@ final class UnitPicking {
         instance.forParts(location, (node, part) -> {
             if (!part.enabled()) { return; }
             node.world(world);
-            var geometry = part.geometry(meshes);
+            var geometry = part.geometry();
             int end = part.first() + part.count();
             for (int index = part.first(); index + 2 < end; index += 3) {
                 vertex(geometry, index, a); a.mul(world);
@@ -88,12 +87,20 @@ final class UnitPicking {
         return distance(instance, instance.transform, ray);
     }
 
+    /** The rendered poses already have world bounds for their shadows, labels and outlines. */
+    float distance(UnitPose instance, Ray ray, UnitBounds.Frame frame) {
+        return distance(instance, instance.transform, ray, frame.get(instance));
+    }
+
     /** A route changes only the placement. Keep the posed joints and the live attachment visibility. */
     float distance(UnitPose instance, Matrix4 placement, Ray ray) {
+        return distance(instance, placement, ray, null);
+    }
+
+    private float distance(UnitPose instance, Matrix4 placement, Ray ray, BoundingBox bounds) {
         if (probe == null) { probe = new Probe(); }
-        if (!Intersector.intersectRayBoundsFast(ray, instance.local(probe.bounds, probe.a).mul(placement))) {
-            return Float.POSITIVE_INFINITY;
-        }
+        if (bounds == null) { bounds = instance.local(probe.bounds, probe.a).mul(placement); }
+        if (!Intersector.intersectRayBoundsFast(ray, bounds)) { return Float.POSITIVE_INFINITY; }
         float nearest = Float.POSITIVE_INFINITY;
         var joints = instance.joints();
         for (int i = 0; i < joints.size();) {
@@ -119,7 +126,7 @@ final class UnitPicking {
         instance.forParts(location, (node, part) -> {
             if (!part.enabled()) { return; }
             node.world(world);
-            var geometry = part.geometry(meshes);
+            var geometry = part.geometry();
             int end = part.first() + part.count();
             for (int index = part.first(); index + 2 < end; index += 3) {
                 for (int corner = 0; corner < 3; corner++) { vertex(geometry, index + corner, vertices[corner]); vertices[corner].mul(world); }
@@ -154,11 +161,21 @@ final class UnitPicking {
             inverse.set(world).inv();
             local.origin.set(ray.origin).mul(inverse);
             local.direction.set(ray.direction).rot(inverse).nor();
+            float span = Math.abs(local.origin.x) + Math.abs(local.origin.y) + Math.abs(local.origin.z);
             float nearest = Float.POSITIVE_INFINITY;
             for (int p = 0; p < node.parts.size(); p++) {
                 var part = node.parts.get(p);
                 if (!part.drawn()) { continue; }
-                var geometry = part.geometry(meshes);
+                // Slab and triangle intersections round differently at a grazing edge. Widen only the
+                // rejection box by a few float steps at the scale of this local ray and part.
+                var center = part.range.center;
+                var half = part.range.halfExtents;
+                float pad = 16 * Math.ulp(span + Math.abs(center.x) + Math.abs(center.y) + Math.abs(center.z)
+                      + half.x + half.y + half.z);
+                bounds.min.set(center).sub(half).sub(pad, pad, pad);
+                bounds.max.set(center).add(half).add(pad, pad, pad);
+                if (!Intersector.intersectRayBoundsFast(local, bounds)) { continue; }
+                var geometry = part.geometry();
                 int end = part.first() + part.count();
                 for (int index = part.first(); index + 2 < end; index += 3) {
                     vertex(geometry, index, a);
@@ -176,9 +193,5 @@ final class UnitPicking {
     private static void vertex(UnitGeometry geometry, int index, Vector3 point) {
         int at = geometry.offset(index) + geometry.position();
         point.set(geometry.vertices()[at], geometry.vertices()[at + 1], geometry.vertices()[at + 2]);
-    }
-
-    void clear() {
-        meshes.clear();
     }
 }

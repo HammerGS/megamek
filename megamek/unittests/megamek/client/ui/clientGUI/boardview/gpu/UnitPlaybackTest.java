@@ -18,11 +18,109 @@ import java.util.function.Consumer;
 import megamek.common.ResolvedAttack;
 import megamek.common.battleArmor.BattleArmor;
 import megamek.common.board.Coords;
+import megamek.common.units.EntityMovementMode;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
+import megamek.common.units.UnitLocation;
 import org.junit.jupiter.api.Test;
 
 class UnitPlaybackTest {
+    @Test
+    void flightPassCrossesEachReleaseWithoutPausingOrFollowingScatter() {
+        for (boolean bombing : List.of(true, false)) {
+            var track = List.of(new Coords(0, 7), new Coords(0, 6), new Coords(0, 5), new Coords(0, 4),
+                  new Coords(0, 3), new Coords(0, 2));
+            var parked = new BoardScene.Unit(1, -1, "Flight", new BoardScene.Waypoint(track.getLast(), 3, 0),
+                  null, false, null, 2, true);
+            var scene = UnitPlaybackFixture.scene(parked);
+            List<BoardScene.Animation> events = new ArrayList<>();
+            for (Coords cell : track.subList(2, 5)) {
+                Coords launch = bombing ? cell : cell.translated(3);
+                var origin = new UnitLocation(1, launch, 0, 999, 0, null,
+                      new UnitLocation.Form(0, EntityMovementMode.AERODYNE, "", true, true, 3));
+                var aircraft = parked.at(new BoardScene.Waypoint(launch, 3, 0));
+                var shot = new ResolvedAttack.Shot("", Set.of(), false, false, 1, 0, false).withLaunch(origin);
+                if (bombing) { shot = shot.withTrajectory(origin, new UnitLocation(-1, cell.translated(1), 0, 0, 0)); }
+                for (int weapon = 0; weapon < 2; weapon++) {
+                    var result = new ResolvedAttack(UUID.randomUUID(), ResolvedAttack.Kind.SHOT, origin,
+                          new UnitLocation(-1, cell, 0, 0, 0), 0, weapon, bombing ? "HEBomb" : "ISMediumLaser",
+                          0, !bombing, null, shot);
+                    events.add(new BoardScene.SceneUpdate(scene));
+                    var leg = new BoardScene.FlightLeg(new BoardScene.Waypoint(launch.translated(3), 3, 0),
+                          new BoardScene.Waypoint(launch.translated(0), 3, 0));
+                    events.add(new BoardScene.Combat(result, aircraft, null, new BoardScene.Waypoint(cell, 0, 0),
+                          false, false, false, leg));
+                }
+            }
+            var playback = new UnitPlayback();
+            // The second release arrives after its approach has already started.
+            playback.accept(events.subList(0, 4), scene, ignored -> false);
+            playback.advance(0, UnitMotion.Speed.NORMAL);
+            assertEquals(2, playback.attacks().size());
+            var first = BoardGeometry.center(track.get(bombing ? 2 : 1), 3);
+            var last = BoardGeometry.center(track.get(bombing ? 5 : 4), 3);
+            double time = 0;
+            for (int frame = -2; frame <= 24; frame++) {
+                double next = UnitAttack.ANTICIPATION_SECONDS + frame * UnitVolley.PASS_HEX_SECONDS / 8;
+                playback.advance((next - time) / UnitMotion.Speed.NORMAL.rate, UnitMotion.Speed.NORMAL);
+                time = next;
+                var shown = playback.present(scene);
+                var unit = shown.units().getFirst();
+                var position = UnitPlacement.travel(shown, unit, playback, null).position();
+                if (frame == 6) {
+                    playback.accept(events.subList(4, events.size()), scene, ignored -> false);
+                    assertEquals(6, playback.attacks().size());
+                    assertEquals(0, position.dst(UnitPlacement.travel(shown, unit, playback, null).position()), .002);
+                }
+                assertEquals(0, position.dst(first.cpy().lerp(last, frame / 24f)), .002,
+                      (bombing ? "Bomb" : "Strafe") + " frame " + frame);
+                if (frame >= 0 && frame < 24 && frame % 8 == 0) {
+                    for (int weapon = 0; weapon < 2; weapon++) {
+                        assertEquals(UnitAttack.ANTICIPATION_SECONDS, playback.attacks().get(frame / 4 + weapon).seconds, .001);
+                    }
+                }
+                if (frame == 5) {
+                    playback.togglePaused();
+                    playback.advance(3, UnitMotion.Speed.NORMAL);
+                    assertEquals(position, UnitPlacement.travel(shown, unit, playback, null).position());
+                    playback.togglePaused();
+                }
+            }
+            playback.advance(5, UnitMotion.Speed.NORMAL);
+            assertEquals(parked, playback.present(scene).units().getFirst());
+        }
+    }
+
+    @Test
+    void flightPassCarriesTheFiringPoseThroughContactThenRestoresTheEndpoint() {
+        var approach = new Coords(0, 5);
+        var flight = new BoardScene.Unit(1, -1, "Flight", new BoardScene.Waypoint(approach, 3, 0),
+              null, false, null, 2, true);
+        var parked = flight.at(new BoardScene.Waypoint(new Coords(0, 1), 3, 0));
+        var target = UnitPlaybackFixture.unit(2, 4);
+        var live = UnitPlaybackFixture.scene(parked, target);
+        var origin = new UnitLocation(1, approach, 0, 999, 0, null,
+              new UnitLocation.Form(0, EntityMovementMode.AERODYNE, "", true, true, 3));
+        var shot = new ResolvedAttack.Shot("", Set.of(), false, false, 1, 0, false).withLaunch(origin);
+        var result = new ResolvedAttack(UUID.randomUUID(), ResolvedAttack.Kind.SHOT, origin,
+              new UnitLocation(2, target.location().coords(), 0, 0, 0), 0, 0, "ISMediumLaser", 0, true, null, shot);
+        var event = new BoardScene.Combat(result, flight, target, target.location());
+        var playback = new UnitPlayback();
+        playback.accept(List.of(event), live, ignored -> false);
+        playback.advance(0, UnitMotion.Speed.NORMAL);
+        var attack = playback.attacks().getFirst();
+        playback.advance((attack.contactSeconds + .01) / UnitMotion.Speed.NORMAL.rate, UnitMotion.Speed.NORMAL);
+        var scene = playback.present(live);
+        var shown = scene.units().getFirst();
+        assertEquals(approach, shown.location().coords());
+        var point = UnitPlacement.travel(scene, shown, playback, null).position();
+        var from = BoardGeometry.center(approach, 3);
+        var to = BoardGeometry.center(target.location().coords(), 3);
+        assertTrue(point.dst(from) > 0 && point.dst(to) < from.dst(to));
+        playback.finish();
+        assertEquals(parked, playback.present(live).units().getFirst());
+    }
+
     @Test
     void terrainPreparationStaysHiddenWhilePausedAndEndsOnSkipOrClear() {
         var attacker = UnitPlaybackFixture.unit(1, 0);
@@ -739,6 +837,30 @@ class UnitPlaybackTest {
         playback.advance(.1, UnitMotion.Speed.DOUBLE);
         assertEquals(.1f, playback.attack().seconds, 1e-5f, "A review of units still there plays at once");
         assertEquals(1, playback.built());
+    }
+
+    @Test
+    void simultaneousFireKeepsTheGhostThroughRecoveryEvenWhenTheBoardRemovesIt() {
+        var survivor = UnitPlaybackFixture.unit(1, 4);
+        var destroyed = dead(UnitPlaybackFixture.unit(2, 5));
+        var live = UnitPlaybackFixture.scene(survivor);
+        for (boolean firing : List.of(true, false)) {
+            var shot = UnitPlaybackFixture.attack(firing ? destroyed : survivor, firing ? survivor : destroyed,
+                  ResolvedAttack.Kind.SHOT, false);
+            var playback = new UnitPlayback();
+            playback.accept(List.of(shot, new BoardScene.SceneUpdate(live)), live, ignored -> false);
+            playback.advance(UnitPlayback.BUILD_SECONDS + UnitPlayback.BUILD_PAUSE_SECONDS, UnitMotion.Speed.DOUBLE);
+            var attack = playback.attack();
+            playback.advance(attack.contactSeconds + .01, UnitMotion.Speed.DOUBLE);
+            assertTrue(playback.present(live).units().contains(destroyed));
+            assertTrue(playback.destroyed(destroyed, null), "The ghost never becomes a live pick target");
+            playback.advance(attack.duration - attack.seconds + UnitPlayback.BUILD_PAUSE_SECONDS
+                  + UnitPlayback.BUILD_SECONDS / 2, UnitMotion.Speed.DOUBLE);
+            assertTrue(playback.built() > 0 && playback.built() < 1);
+            assertTrue(playback.present(live).units().contains(destroyed));
+            playback.advance(100, UnitMotion.Speed.DOUBLE);
+            assertEquals(live.units(), playback.present(live).units());
+        }
     }
 
     @Test

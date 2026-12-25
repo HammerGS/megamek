@@ -10,13 +10,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.ConvexHull;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Polygon;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.ConvexHull;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Polygon;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * The resting troop figures of a hex shared with other units, packed together as one crowd whatever formation they
@@ -74,9 +74,9 @@ final class HexCrowds {
                 corners[2 * corner] = Math.round(point.x);
                 corners[2 * corner + 1] = Math.round(point.y);
             }
-            var hull = new ConvexHull().computePolygon(corners, false);
-            if (hull.size < 8) { continue; }
-            var ground = new Polygon(Arrays.copyOf(hull.items, hull.size - 2));
+            var hull = ConvexHull.of(corners);
+            if (hull.length < 6) { continue; }
+            var ground = new Polygon(hull);
             unit.footprint().forEach(coords -> occupied.computeIfAbsent(coords, ignored -> new ArrayList<>()).add(ground));
         }
         Map<String, Vector2> previous = new HashMap<>(spots);

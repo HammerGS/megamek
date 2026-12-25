@@ -4,15 +4,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Skin;
 import megamek.common.board.Coords;
+import megamek.common.units.Entity;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanCellDrape;
 import org.megamek.render.vulkan.VulkanShapes;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -30,6 +31,11 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
     private boolean statusBadges = true;
     private final VulkanShapes ranges, actions, damage, routes, strikes, mines, stamps, flight, path;
     private final VulkanShapes targets, arrivals;
+    private final VulkanShapes guide;
+    private List<BoardFlightGeometry.Projection> track = List.of();
+    private long guideView = -1;
+    private Coords guideHover;
+    private boolean guiding;
     private final GpuBoardMarks.Incoming incoming = new GpuBoardMarks.Incoming();
     private final float[] glow = new float[21];
     private int corner;
@@ -38,6 +44,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
     final GpuRoutePulse pulse = new GpuRoutePulse();
     private Map<GpuMovePlan.Band, Integer> colors = Map.of();
     private GpuMoveRoute.Ghost plotted;
+    private GpuFacingRing.Preview facing;
     private boolean replot;
     private GpuHudData panels;
     private GpuBotOrderMarks.Ground groundOrders;
@@ -82,6 +89,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         path = bands.retained(10);
         targets = bands.retained(11);
         arrivals = bands.retained(12);
+        guide = bands.retained(14);
+        guide.clear();
         path.clear();
         targets.clear();
         arrivals.clear();
@@ -100,9 +109,10 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
     void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows,
           UnitPlayback playback, BoardSource.UiPreferences.Overlays overlays) {
         var scene = presented.scene();
-        replot |= move != presented.panels().move()
+        replot |= !Objects.equals(facing, hud.facingPreview) || move != presented.panels().move()
               || move.route().isEmpty() && hoveredUnit != hovered
               || !GpuBoardMarks.sameDrawing(this.scene, scene);
+        facing = hud.facingPreview;
         hoveredUnit = hovered;
         hoveredHex = hex;
         statusBadges = overlays.statusBadges();
@@ -139,6 +149,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         replan |= move != panels.move()
               || move.traits().flight() != null && !GpuBoardMarks.sameDrawing(this.scene, scene);
         move = panels.move();
+        guiding = presented.status().myTurn() && presented.status().phase().isMovement()
+              && presented.status().actorId() == move.entityId() && !hud.turnLocked(presented.status());
         this.scene = scene;
         physical = panels.physical();
         if (captured != scene.firingLines() || status != presented.status() || fire != presented.panels().fire()
@@ -165,12 +177,15 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         colors = next;
         replot = false;
         plotted = null;
+        track = List.of();
+        guideView = -1;
         begin(path);
         pulse.begin(BoardGeometry.WIDTH / 2);
         if (GpuMovePlan.drawsRoute(move)) {
             for (var unit : scene.units()) {
                 if (unit.id() != move.entityId()) { continue; }
-                var plan = GpuMoveRoute.build(scene, surfaces, move, unit, hoveredUnit);
+                var plan = GpuMoveRoute.build(scene, surfaces, move, unit, hoveredUnit, facing);
+                track = BoardFlightGeometry.track(scene, surfaces, move, unit, plan);
                 if (plan != null) {
                     plotted = plan.ghost();
                     plan.draw(scene, surfaces, move, colors, orders, pulse, this, this);
@@ -222,11 +237,29 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
             begin(flight);
             BoardFlightGeometry.draw(scene, surfaces, move, planTop, this, this);
         }
+        updateGuide();
         if (!camera.tactical() && !orders.strikes().isEmpty()) {
             begin(strikes);
             orders.drawStrikes(camera.camera, this);
         } else if (strikes.triangleCount() != 0) {
             strikes.clear();
+        }
+    }
+
+    private void updateGuide() {
+        var hover = hoveredUnit == Entity.NONE ? hoveredHex : null;
+        // The pathfinder can retain the previous preview while it searches for the new pointer hex.
+        if (!guiding || track.isEmpty() || camera.tactical() || move.route().isEmpty() && !move.hover().isEmpty()
+              && !move.hover().getLast().coords().equals(hover)) {
+            if (guide.triangleCount() != 0) { guide.clear(); }
+            guideView = -1;
+            return;
+        }
+        if (guideView != camera.revision() || !Objects.equals(guideHover, hover)) {
+            guideView = camera.revision();
+            guideHover = hover;
+            begin(guide);
+            BoardFlightGeometry.guide(scene, surfaces, track, hover, camera.camera, this);
         }
     }
 
@@ -248,15 +281,15 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         drawn = -1;
     }
 
-    void pose(BoardScene.Unit unit, UnitPlacement travel, Vector2 shift) {
+    void pose(BoardScene.Unit unit, UnitPlacement travel, UnitPlacement.StackOffset shift) {
         var pose = new UnitFootprint.Pose(travel.placement(), travel.position(), travel.facing());
-        if (shift != null) { pose.position().sub(shift.x, shift.y, 0); }
+        if (shift != null) { pose.position().sub(shift.x(), shift.y(), 0); }
         footprints.put(unit, pose);
     }
 
     /** Camera motion and spinning sensor icons leave the positions of the rings unchanged. */
     int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, boolean top) {
-        // As GpuTactical, the E(C)CM lies under the other tactical markings.
+        // The E(C)CM lies under the other tactical markings.
         int calls = electronicWarfare.draw(cmd, target, camera, top);
         calls += terrain.draw(cmd, target, camera, top);
         try (var pass = bands.begin(cmd, target)) {
@@ -270,7 +303,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         int calls = 0;
         float[] view = camera.camera;
         if (top && bases.ground().triangleCount() != 0) {
-            // On the ground's annotation plane, under the units, which cover them, as GpuTactical lifts its planes.
+            // Units cover the ground annotations.
             VulkanTactical.coplanar(view, lifted);
             lifted[14] += camera.annotationLift;
             calls += pass.draw(bases.ground(), lifted);
@@ -293,6 +326,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle, BoardRipples.Vertex {
         if (actions.triangleCount() > 0) {
             calls += pass.draw(actions, top ? above : view);
         }
+        if (guide.triangleCount() != 0) { calls += pass.draw(guide, above); }
         if (flight.triangleCount() != 0) { calls += pass.draw(flight, above); }
         if (path.triangleCount() != 0) { calls += pass.draw(path, above); }
         if (strikes.triangleCount() != 0) { calls += pass.draw(strikes, view); }

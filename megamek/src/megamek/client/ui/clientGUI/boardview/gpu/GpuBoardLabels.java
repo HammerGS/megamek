@@ -3,36 +3,40 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.percent;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.shown;
-import static megamek.client.ui.gdx.UiKit.text;
-import static megamek.client.ui.gdx.UiTheme.rgba;
+import static megamek.client.ui.toolkit.UiKit.text;
+import static megamek.client.ui.toolkit.UiTheme.rgba;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.math.Vector3;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiPixels;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTheme.EdgeBox;
+import megamek.client.ui.clientGUI.boardview.BoardTactical.GroundRun;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTheme.EdgeBox;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
+import megamek.common.actions.AirGroundAttack.Kind;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * Board labels, the HUD's lowest layer with the nameplates: the fire preview's TN badges and flowing guides,
@@ -43,8 +47,7 @@ import megamek.common.units.Entity;
  * camera; the component presents snapshots only and posts no command.
  */
 final class GpuBoardLabels implements GpuHud.Component {
-    /** overlay.js mid(): a unit's middle at .55 of its height; the Move chip at .9 of the unit's height over its hex. */
-    private static final float MIDDLE = .55f;
+    /** The Move chip at .9 of the unit's height over its hex. */
     static final float TIP_HEIGHT = .9f;
     /** The Tactical View anchors a unit's labels at its base ring's north point, half up its screen square. */
     static final float RING_NORTH = .5f;
@@ -87,14 +90,17 @@ final class GpuBoardLabels implements GpuHud.Component {
     private static final float LEADER_WIDTH = 1.2f;
     private static final float DIAMOND = 8;
     private static final float SQRT2 = (float) Math.sqrt(2);
-    /** .pop3d: +18 / -40 from its anchor, rising 30 units a second and fading over 1.6 s; gone at 1.8 s. */
-    private static final float POP_DX = 18;
-    private static final float POP_RISE = 40;
+    /** Attack results rise 30 units a second and fade over 1.6 s. */
     private static final float POP_SPEED = 30;
     private static final float POP_FADE = 1.6f;
     /** Gone at 1.8 s of 1x playback; faster playback shortens it, by half at most (overlay.js showShot). */
     private static final float POP_LIFE = 1.8f;
     private static final double POP_PACE = 2;
+    /** Reading time is in real seconds, independent of the movement playback speed. */
+    private static final float CHECK_HOLD = 3f;
+    private static final float MULTIPLE_CHECK_HOLD = 6.5f;
+    private static final float CHECK_FADE = .6f;
+    private static final float CHECK_LIFT = 6;
     /** overlay.js frozenFx: while the playback is paused or reviewing, the newest pop-up is held at .35 s at most. */
     private static final float POP_FROZEN_AGE = .35f;
     /** Pop-ups of one unit stack: an older one rides this far over the next newer one (stackPops). */
@@ -149,6 +155,8 @@ final class GpuBoardLabels implements GpuHud.Component {
     private final Table rear = new Table();
     private final Group pins = new Group();
     private final Group badges = new Group();
+    private final List<RunBadge> runs = new ArrayList<>();
+    private final Map<Kind, Texture> runIcons = new EnumMap<>(Kind.class);
     /** The playback pop-ups, oldest first: they age, then stack. */
     private final Group pops = new Group() {
         @Override
@@ -199,6 +207,19 @@ final class GpuBoardLabels implements GpuHud.Component {
         root.addActor(rear);
         root.addActor(pins);
         root.addActor(badges);
+        root.addActor(new Actor() {
+            @Override
+            public void draw(Batch batch, float parentAlpha) {
+                var previous = batch.getColor().cpy();
+                for (RunBadge badge : runs) {
+                    float size = state.hoveredRun == badge.run() ? 28 : 23;
+                    batch.setColor(1, 1, 1, parentAlpha);
+                    batch.draw(runIcons.computeIfAbsent(badge.run().area().kind(), GpuBoardLabels::runIcon),
+                          badge.at().x - size / 2, badge.at().y - size / 2, size, size);
+                }
+                batch.setColor(previous);
+            }
+        });
         root.addActor(pops);
     }
 
@@ -228,6 +249,7 @@ final class GpuBoardLabels implements GpuHud.Component {
         Set<Integer> badged = new LinkedHashSet<>();
         strokes.round = view.tactical();
         rear(scene, inputs.frame().status(), view);
+        groundRuns(scene, view);
         plan(scene, panels.move(), view);
         preview(scene, panels.preview(), panels.move(), view, badged);
         fire(panels.fire(), view, badged);
@@ -296,10 +318,19 @@ final class GpuBoardLabels implements GpuHud.Component {
         pop(attack.targetId(), title, UiTheme.upper(sub), true);
     }
 
-    /** Shows a piloting roll's pop-up at its unit: "PSR passed" or "Falls" (J10). */
+    /** The same check and dice as the log, anchored to the unit that rolled. */
     void show(GpuReportLog.PsrItem roll) {
-        pop(roll.entityId(), text(roll.passed() ? "GpuBoard.hud.labels.psrPassed" : "GpuBoard.hud.labels.falls"), "",
-              false);
+        var outcome = GpuEventLine.outcome(roll, true);
+        String dice = GpuEventLine.dice(roll);
+        if (roll.kind().group() == GpuReportLog.Kind.LAUNCH && inputs != null) {
+            var unit = GpuHudState.unit(inputs.frame().status(), roll.entityId());
+            String name = roll.kind() == GpuReportLog.CheckKind.BAY_DOOR ? roll.reasons()
+                  : unit == null || unit.sensorContact() ? "" : unit.name();
+            if (!name.isBlank()) {
+                dice = text("GpuBoard.hud.labels.namedRoll", name, dice);
+            }
+        }
+        pop(roll.entityId(), outcome.text(), dice, false, outcome.color());
     }
 
     /** Shows "Not fired" at the target of an attack entry that was impossible and so has no combat event (J10). */
@@ -321,6 +352,118 @@ final class GpuBoardLabels implements GpuHud.Component {
     public void dispose() {
         ramp.dispose();
         disc.dispose();
+        runIcons.values().forEach(Texture::dispose);
+    }
+
+    private record RunBadge(GroundRun run, Vector2 at) { }
+
+    private void groundRuns(BoardScene scene, GpuHud.HudView view) {
+        runs.clear();
+        state.hoveredRun = null;
+        if (scene == null || scene.tiles().isEmpty() || scene.tactical().runs().isEmpty() || root.getStage() == null) {
+            return;
+        }
+        var stage = root.getStage();
+        var pointer = stage.screenToStageCoordinates(new Vector2(stage.host().pointerX(), stage.host().pointerY()));
+        boolean overPanel = inputs.panelBounds().stream().anyMatch(panel -> panel.contains(pointer.x, pointer.y));
+        root.stageToLocalCoordinates(pointer);
+        var unit = state.presented(view.hoveredUnit());
+        Coords hovered = unit != null && !unit.sensorContact() ? unit.position() : view.hovered();
+        GroundRun overIcon = null;
+        for (GroundRun run : scene.tactical().runs()) {
+            if (hovered != null && run.area().hexes().contains(hovered)) { state.hoveredRun = run; }
+            Coords first = run.area().hexes().getFirst();
+            if (scene.tile(first) == null) { continue; }
+            var centre = GpuBoardTagProjection.hexPoint(scene, first);
+            Vector2 at = screen(centre);
+            if (at == null) { continue; }
+            // Take the lower right edge in screen space so the badge stays clear of the unit's nameplate.
+            Vector2 edge = at;
+            for (int corner = 0; corner < 6; corner++) {
+                var point = screen(BoardGeometry.corner(first, centre.z / BoardGeometry.level(), corner));
+                if (point != null && point.x - point.y > edge.x - edge.y) { edge = point; }
+            }
+            var badge = edge.cpy().add(5, -5);
+            for (RunBadge other : runs) {
+                if (other.at().dst(badge) < 23) { badge.x = other.at().x + 25; }
+            }
+            runs.add(new RunBadge(run, badge));
+            if (pointer.dst(badge) <= 13) { overIcon = run; }
+        }
+        if (overIcon != null) { state.hoveredRun = overIcon; }
+        if (overPanel || stage.host().touched() || view.playbackBusy() || inputs.dialog() != null
+              || state.dialog != GpuHudState.Dialog.NONE) { state.hoveredRun = null; }
+        if (state.hoveredRun != null) { highlightRun(scene, view, state.hoveredRun); }
+    }
+
+    private void highlightRun(BoardScene scene, GpuHud.HudView view, GroundRun run) {
+        Vector2 previous = null;
+        for (Coords cell : run.track()) {
+            Vector2 point = hex(scene, cell);
+            if (previous != null && point != null) {
+                strokes.add(previous, point, null, null, 2, UiTheme.AMBER, 6, 4, true, true);
+            }
+            previous = point;
+        }
+        for (Coords cell : run.area().hexes()) {
+            if (scene.tile(cell) == null) { continue; }
+            float elevation = BoardTacticalGeometry.floatingZ(scene, cell) / BoardGeometry.level();
+            previous = screen(BoardGeometry.corner(cell, elevation, 0));
+            for (int corner = 1; corner <= 6; corner++) {
+                var point = screen(BoardGeometry.corner(cell, elevation, corner));
+                if (previous != null && point != null) {
+                    strokes.add(previous, point, null, null, 2, UiTheme.AMBER, 0, 0, false, false);
+                }
+                previous = point;
+            }
+        }
+        var bounds = view.unitRects().get(run.actor());
+        if (bounds != null) {
+            float x = bounds.x - 4, y = bounds.y - 4;
+            for (int dx : new int[] { 1, -1 }) {
+                for (int dy : new int[] { 1, -1 }) {
+                    var corner = new Vector2(dx > 0 ? x : x + bounds.width + 8, dy > 0 ? y : y + bounds.height + 8);
+                    strokes.add(corner, corner.cpy().add(7 * dx, 0), null, null, 2, UiTheme.AMBER, 0, 0, false, false);
+                    strokes.add(corner, corner.cpy().add(0, 7 * dy), null, null, 2, UiTheme.AMBER, 0, 0, false, false);
+                }
+            }
+        }
+    }
+
+    private static Texture runIcon(Kind kind) {
+        var image = new java.awt.image.BufferedImage(96, 96, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var g = image.createGraphics();
+        try {
+            g.scale(4, 4);
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(new java.awt.Color(21, 30, 30, 245));
+            g.fillOval(0, 0, 24, 24);
+            g.setColor(new java.awt.Color(255, 194, 96));
+            g.drawOval(1, 1, 22, 22);
+            g.setStroke(new java.awt.BasicStroke(1.7f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+            switch (kind) {
+                case STRAFE -> {
+                    g.drawLine(5, 13, 12, 6);
+                    g.drawLine(7, 17, 17, 7);
+                    g.drawLine(12, 18, 19, 11);
+                }
+                case STRIKE -> {
+                    g.drawOval(7, 7, 10, 10);
+                    for (int arm = 0; arm < 4; arm++) {
+                        g.drawLine(12, 4, 12, 9);
+                        g.rotate(Math.PI / 2, 12, 12);
+                    }
+                }
+                case ALTITUDE, DIVE -> {
+                    if (kind == Kind.DIVE) { g.rotate(Math.PI / 2, 12, 12); }
+                    g.fillOval(8, 9, 12, 6);
+                    g.fillPolygon(new int[] { 5, 11, 11, 5 }, new int[] { 8, 11, 13, 16 }, 4);
+                }
+            }
+        } finally {
+            g.dispose();
+        }
+        return UiPixels.rgba(image, Texture.Filter.LINEAR);
     }
 
     // The movement plan: the waypoint numbers (A.7 G8).
@@ -330,12 +473,25 @@ final class GpuBoardLabels implements GpuHud.Component {
         boolean planned = scene != null && move.active() && move.planner() && move.destination() != null
               && !move.route().isEmpty() && move.route().getLast().boardId() == scene.boardId();
         List<GpuMovePlan.Step> shown = planned ? move.pins() : List.of();
-        while (pinActors.size() < shown.size()) {
+        GpuFlight flight = move.active() && scene != null ? move.traits().flight() : null;
+        List<GpuFlight.Owed> ahead = flight != null && flight.space() != null ? flight.owed() : List.of();
+        while (pinActors.size() < Math.max(shown.size(), ahead.size())) {
             pinActors.add(new Pin(pinActors.size() + 1));
         }
+        float scale = view.tactical() ? TACTICAL_PIN_SCALE : 1;
+        Vector2 last = null;
         for (int index = 0; index < pinActors.size(); index++) {
-            pinActors.get(index).place(index < shown.size() ? routePoint(scene, shown.get(index)) : null,
-                  view.tactical() ? TACTICAL_PIN_SCALE : 1);
+            boolean owed = index < ahead.size() && ahead.get(index).boardId() == scene.boardId();
+            Vector2 point = owed ? hex(scene, ahead.get(index).coords())
+                  : index < shown.size() ? routePoint(scene, shown.get(index)) : null;
+            if (owed && point != null) {
+                if (last != null && last.dst(point) < (PIN_SIZE + 2) * scale) {
+                    point = null;
+                } else {
+                    last = point;
+                }
+            }
+            pinActors.get(index).place(point, scale, owed);
         }
     }
 
@@ -485,44 +641,95 @@ final class GpuBoardLabels implements GpuHud.Component {
 
     /** A pop-up at a unit: the title in upper case over {@code sub} as given. */
     private void pop(int unit, String title, String sub, boolean hit) {
+        pop(unit, title, sub, hit, null);
+    }
+
+    private void pop(int unit, String title, String sub, boolean hit, Color checkColor) {
         if (unit == Entity.NONE) {
             // An attack at a hex or a building: no unit, so the view gives the pop-up no place.
             return;
         }
-        pops.addActor(new Pop(unit, UiTheme.upper(title), sub, hit));
+        Pop added = new Pop(unit, UiTheme.upper(title), sub, hit, checkColor);
+        if (checkColor != null) {
+            // Checks presented together (e.g. a fighter and its bay door) share a longer reading window.
+            for (Actor actor : pops.getChildren().reversed()) {
+                Pop previous = (Pop) actor;
+                if (previous.life > 0) {
+                    break;
+                }
+                if (previous.checkColor != null) {
+                    previous.hold = MULTIPLE_CHECK_HOLD;
+                    added.hold = MULTIPLE_CHECK_HOLD;
+                    break;
+                }
+            }
+        }
+        pops.addActor(added);
         stackPops();
     }
 
-    /**
-     * Places the pop-ups so that those of one unit never cover each other, as a volley's hits did (the user's report
-     * of 2026-10-02): the newest keeps its place and each older one rides POP_GAP over the next newer one. The lift
-     * follows from their ages and heights, so it holds while they rise together.
-     */
+    /** All resolved results rise above the nameplate. The newest stays closest to the unit. */
     private void stackPops() {
-        if (inputs == null) {
+        if (inputs == null || !pops.hasChildren()) {
             return;
         }
-        Map<Integer, Pop> newer = new HashMap<>();
-        for (int i = pops.getChildren().size() - 1; i >= 0; i--) {
-            Pop pop = (Pop) pops.getChildren().get(i);
-            Pop next = newer.put(pop.unit, pop);
-            pop.lift = next == null ? 0
-                  : Math.max(0, next.lift + pop.getHeight() + POP_GAP - (pop.age - next.age) * POP_SPEED);
-            pop.place(inputs.view());
+        Map<Integer, List<Pop>> stacks = new LinkedHashMap<>();
+        for (Actor actor : pops.getChildren().reversed()) {
+            Pop pop = (Pop) actor;
+            pop.follow(inputs.view());
+            if (pop.anchored && pop.getColor().a > 0 && (!frozen || pop.newest())) {
+                stacks.computeIfAbsent(pop.unit, ignored -> new ArrayList<>()).add(pop);
+            }
+        }
+        List<Rectangle> occupied = new ArrayList<>(inputs.panelBounds());
+        occupied.addAll(inputs.view().unitRects().values());
+        nameplates.addBounds(occupied, 1);
+        Rectangle bounds = new Rectangle(POP_GAP, POP_GAP, inputs.metrics().width() - 2 * POP_GAP,
+              inputs.metrics().height() - 2 * POP_GAP);
+        for (List<Pop> stack : stacks.values()) {
+            placeStack(stack, bounds, occupied);
+        }
+    }
+
+    /** Reserve the whole rise, so a result never jumps sideways halfway through another unit's label. */
+    private static void placeStack(List<Pop> stack, Rectangle bounds, List<Rectangle> occupied) {
+        Pop first = stack.getFirst();
+        Rectangle target = new Rectangle(first.anchor.x, first.anchor.y, 0, 0);
+        float room = bounds.y + bounds.height - target.y - GpuCardPlacement.GAP;
+        int start = 0;
+        while (start < stack.size()) {
+            float width = 0;
+            float height = 0;
+            float travel = 0;
+            int end = start;
+            while (end < stack.size()) {
+                Pop pop = stack.get(end);
+                float next = height + (end == start ? 0 : POP_GAP) + pop.getHeight();
+                if (end > start && next > room) {
+                    break;
+                }
+                width = Math.max(width, pop.getWidth());
+                height = next;
+                travel = Math.max(travel, pop.checkColor == null ? POP_SPEED * POP_FADE : CHECK_LIFT);
+                end++;
+            }
+            travel = Math.clamp(room - height, 0, travel);
+            var card = new GpuCardPlacement.Card(first.unit, width, height + travel, target);
+            Rectangle box = GpuCardPlacement.above(card, bounds, occupied);
+            occupied.add(box);
+            float bottom = box.y;
+            for (int i = start; i < end; i++) {
+                Pop pop = stack.get(i);
+                float lift = pop.checkColor == null ? pop.age * POP_SPEED : (1 - pop.getColor().a) * CHECK_LIFT;
+                float y = Math.max(bottom, box.y + Math.min(travel, lift));
+                pop.setPosition(Math.round(box.x + (width - pop.getWidth()) / 2), Math.round(y));
+                bottom = y + pop.getHeight() + POP_GAP;
+            }
+            start = end;
         }
     }
 
     // Anchors, in this component's units: the HUD root spans the board camera's viewport from its lower left corner.
-
-    /** A unit's middle: .55 up its screen rectangle; in the Tactical View its lifted head, as the prototype's. */
-    private static Vector2 middle(int unit, GpuHud.HudView view) {
-        Rectangle rect = view.unitRects().get(unit);
-        Vector2 head = view.unitHeads().get(unit);
-        if (rect == null || view.tactical() && head != null) {
-            return head;
-        }
-        return new Vector2(rect.x + rect.width / 2, rect.y + MIDDLE * rect.height);
-    }
 
     /** A weapon line connects the centres of the displayed units, regardless of facing or camera mode. */
     private static Vector2 trace(int unit, GpuHud.HudView view) {
@@ -605,8 +812,8 @@ final class GpuBoardLabels implements GpuHud.Component {
     }
 
     /**
-     * The route's own point at a pinned waypoint, as GpuBoardOverlay draws the route: its hex's centre at its floor (the
-     * hex's surface, water included, for a step on the ground), {@link GpuBoardOverlay#ROUTE_LIFT} over it. Null off
+     * The route's own point at a pinned waypoint, as the route is drawn: its hex's centre at its floor (the
+     * hex's surface, water included, for a step on the ground), {@link GpuMoveRoute#LIFT} over it. Null off
      * this board, without a camera or behind it.
      */
     private Vector2 routePoint(BoardScene scene, GpuMovePlan.Step step) {
@@ -614,7 +821,7 @@ final class GpuBoardLabels implements GpuHud.Component {
         if (tile == null || step.boardId() != scene.boardId()) { return null; }
         Vector3 point = BoardGeometry.center(step.coords(), step.level());
         if (step.level() == tile.elevation()) { point.z = BoardGeometry.surfaceZ(tile); }
-        return screen(point.add(0, 0, GpuBoardOverlay.ROUTE_LIFT * BoardGeometry.WIDTH / 2));
+        return screen(point.add(0, 0, GpuMoveRoute.LIFT * BoardGeometry.WIDTH / 2));
     }
 
     /** A hex's visible surface, water included, in this component's units; null without a camera or behind it. */
@@ -852,6 +1059,7 @@ final class GpuBoardLabels implements GpuHud.Component {
     private final class Pin {
         private final Label label;
         private float scale;
+        private boolean owed;
         private final Group badge = new Group() {
             @Override
             public void draw(Batch batch, float parentAlpha) {
@@ -862,7 +1070,8 @@ final class GpuBoardLabels implements GpuHud.Component {
                     batch.draw(disc, getX() - spread * scale / 2, getY() - (2 + spread / 2) * scale,
                           getWidth() + spread * scale, getHeight() + spread * scale);
                 }
-                batch.setColor(PIN_FILL.r, PIN_FILL.g, PIN_FILL.b, parentAlpha);
+                Color fill = owed ? PIN_INK : PIN_FILL;
+                batch.setColor(fill.r, fill.g, fill.b, parentAlpha);
                 batch.draw(disc, getX(), getY(), getWidth(), getHeight());
                 batch.setColor(previous);
                 super.draw(batch, parentAlpha);
@@ -878,9 +1087,13 @@ final class GpuBoardLabels implements GpuHud.Component {
             resize(1);
         }
 
-        void place(Vector2 point, float scale) {
+        void place(Vector2 point, float scale, boolean owed) {
             badge.setVisible(point != null);
             if (point != null) {
+                if (this.owed != owed) {
+                    this.owed = owed;
+                    label.getStyle().fontColor = owed ? UiTheme.AMBER : PIN_INK;
+                }
                 if (scale != this.scale) { resize(scale); }
                 badge.setPosition(Math.round(point.x - badge.getWidth() / 2),
                       Math.round(point.y - badge.getHeight() / 2));
@@ -905,6 +1118,7 @@ final class GpuBoardLabels implements GpuHud.Component {
     private final class Pop extends Group {
         private final int unit;
         private final boolean hit;
+        private final Color checkColor;
         private final Label title;
         private final Label sub;
         private final Vector2 anchor = new Vector2();
@@ -912,12 +1126,13 @@ final class GpuBoardLabels implements GpuHud.Component {
         /** The age the pop-up shows, held while frozen, and the time since it appeared, which always runs. */
         private float age;
         private float life;
-        /** How far it rides over its rising place, so it clears the unit's newer pop-ups (stackPops). */
-        private float lift;
+        private float hold;
 
-        Pop(int unit, String titleText, String subText, boolean hit) {
+        Pop(int unit, String titleText, String subText, boolean hit, Color checkColor) {
             this.unit = unit;
             this.hit = hit;
+            this.checkColor = checkColor;
+            hold = checkColor == null ? 0 : CHECK_HOLD;
             setName("pop-up");
             setTransform(false);
             setTouchable(Touchable.disabled);
@@ -933,17 +1148,23 @@ final class GpuBoardLabels implements GpuHud.Component {
                 addActor(sub);
             }
             setSize(Math.max(title.getWidth(), sub.getWidth()), title.getHeight() + subHeight);
+            title.setX(Math.round((getWidth() - title.getWidth()) / 2));
+            sub.setX(Math.round((getWidth() - sub.getWidth()) / 2));
         }
 
-        /** Follows the unit's middle while it is drawn and keeps the last place when it is not. */
-        void place(GpuHud.HudView view) {
-            Vector2 middle = middle(unit, view);
-            if (middle != null) {
-                anchor.set(middle);
+        /** Follow the unit and keep the last anchor when it leaves the view. */
+        void follow(GpuHud.HudView view) {
+            Rectangle body = view.unitRects().get(unit);
+            Vector2 head = view.unitHeads().get(unit);
+            if (head != null || body != null) {
+                float x = head != null ? head.x : body.x + body.width / 2;
+                float top = head != null ? head.y : body.y + body.height;
+                if (body != null) {
+                    top = Math.max(top, body.y + body.height);
+                }
+                anchor.set(x, Math.max(top, nameplates.top(unit, top)));
                 anchored = true;
             }
-            float top = anchor.y + POP_RISE + age * POP_SPEED + lift;
-            setPosition(Math.round(anchor.x + POP_DX), Math.round(top - getHeight()));
         }
 
         private boolean newest() {
@@ -955,34 +1176,35 @@ final class GpuBoardLabels implements GpuHud.Component {
             super.act(delta);
             life += delta;
             age = frozen ? Math.min(age, POP_FROZEN_AGE) : age + delta;
+            float fade = checkColor == null ? POP_FADE : CHECK_FADE;
+            getColor().a = 1 - Math.clamp((age - hold) / fade, 0f, 1f);
             // The layer places the pop-ups that stay once all of them aged.
-            if (life >= popLife && !(frozen && newest())) {
+            if (life >= (checkColor == null ? popLife : hold + fade) && !(frozen && newest())) {
                 remove();
             }
         }
 
         @Override
         public void draw(Batch batch, float parentAlpha) {
-            float alpha = frozen && !newest() || !anchored ? 0 : parentAlpha * Math.max(0, 1 - age / POP_FADE);
-            if (alpha <= 0) {
+            if ((frozen && !newest()) || !anchored || getColor().a <= 0 || parentAlpha <= 0) {
                 return;
             }
             if (hit) {
                 // text-shadow: 0 2px 0 #6b4200, 0 0 16px rgba(255, 160, 40, .6), 0 2px 8px #000; the last lowest.
                 for (float[] offset : new float[][] { { -2, -3 }, { 2, -3 }, { 0, -5 } }) {
-                    layer(batch, offset[0], offset[1], POP_SHADOW, POP_SHADOW, alpha);
+                    layer(batch, offset[0], offset[1], POP_SHADOW, POP_SHADOW, parentAlpha);
                 }
                 for (float[] offset : new float[][] { { -3, 0 }, { 3, 0 }, { 0, 3 }, { 0, -3 } }) {
-                    layer(batch, offset[0], offset[1], POP_GLOW, POP_GLOW, alpha);
+                    layer(batch, offset[0], offset[1], POP_GLOW, POP_GLOW, parentAlpha);
                 }
-                layer(batch, 0, -2, POP_EDGE, POP_EDGE, alpha);
+                layer(batch, 0, -2, POP_EDGE, POP_EDGE, parentAlpha);
             } else {
                 // text-shadow: 0 2px 6px #000.
                 for (float[] offset : new float[][] { { -1, -2 }, { 1, -2 }, { 0, -3 } }) {
-                    layer(batch, offset[0], offset[1], POP_SHADOW, POP_SHADOW, alpha);
+                    layer(batch, offset[0], offset[1], POP_SHADOW, POP_SHADOW, parentAlpha);
                 }
             }
-            layer(batch, 0, 0, hit ? POP_HIT : POP_MISS, Color.WHITE, alpha);
+            layer(batch, 0, 0, checkColor != null ? checkColor : hit ? POP_HIT : POP_MISS, Color.WHITE, parentAlpha);
         }
 
         /** The two lines once, moved by (dx, dy) and drawn in the given colours. */

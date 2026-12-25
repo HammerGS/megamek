@@ -131,7 +131,7 @@ import megamek.server.ServerBoardHelper;
  * Leave and the window's close box run the client's own exit ({@link ClientGUI#handleExit}), with its save question.
  * </p>
  *
- * <p>When the scene fails, for example because OpenGL can't start, an error says so and the client leaves the game,
+ * <p>When the scene fails, for example because Vulkan can't start, an error says so and the client leaves the game,
  * back to the start screen.</p>
  */
 public final class GpuLobbyWindow {
@@ -641,7 +641,7 @@ public final class GpuLobbyWindow {
         }
     }
 
-    /** EDT, for the developer switch's libGDX dialogs: logs the local player as the game and the snapshot have them. */
+    /** EDT, for the developer switch's native dialogs: logs the local player as the game and the snapshot have them. */
     void logProbePlayer() {
         Player local = gui.getClient().getLocalPlayer();
         if (local == null) {
@@ -1124,7 +1124,6 @@ public final class GpuLobbyWindow {
         Board board = serverBoard;
         MapSettings copy = settings == null ? null : MapSettings.getInstance(settings);
         Player localCopy = local == null ? null : local.copy();
-        var conditions = client.getGame().getPlanetaryConditions();
         int ticket = ++mapGeneration;
         Runnable bake = () -> new SwingWorker<BufferedImage, Void>() {
             @Override
@@ -1134,8 +1133,6 @@ public final class GpuLobbyWindow {
                 if (drawn == null || drawn.getWidth() <= 0 || drawn.getHeight() <= 0) {
                     return null;
                 }
-                // The game's likely board: the shader warm-up prepares its programs while the lobby shows.
-                GpuShaderWarmup.prepare(drawn, false, conditions);
                 return LobbyMapThumbnail.bake(drawn, players, localCopy, LobbyMapThumbnail.LONG_SIDE);
             }
 

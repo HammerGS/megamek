@@ -6,8 +6,8 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector3;
 
 /**
  * A Solaris elevator's platform ({@link BoardFeatures#shaft}): its diamond-plate top inside a hazard-striped band, its

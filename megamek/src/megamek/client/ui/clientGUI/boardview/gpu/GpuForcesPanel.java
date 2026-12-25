@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,17 +22,16 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.Side;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.UnitRow;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.UnitRow.Line;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiKit.Tone;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiKit.Tone;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
@@ -47,6 +46,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.force.Force;
 import megamek.common.interfaces.IStartingPositions;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /**
  * The forces list in the left column (battle HUD layout, zone 6): the own and allied units by formation, each a
@@ -461,7 +461,8 @@ final class GpuForcesPanel implements GpuHud.Component {
         // panel's header already counts them.
         boolean bare = groups.size() == 1 && groups.containsKey(text("GpuBoard.hud.forces.unassigned"));
         List<Object> layout = List.of(shown.folded(), big, shown.query(), active, revision, groups.entrySet().stream()
-              .map(group -> List.of(group.getKey(), group.getValue().stream().map(UnitStatus::id).toList())).toList());
+              .map(group -> List.of(group.getKey(), group.getValue().stream()
+                    .map(unit -> List.of(unit.id(), rowHeight(unit))).toList())).toList());
         if (!layout.equals(shownLayout)) {
             shownLayout = layout;
             list.clearChildren();
@@ -490,7 +491,7 @@ final class GpuForcesPanel implements GpuHud.Component {
                 }
                 if (bare || !collapsed.contains(key)) {
                     members.forEach(unit -> list.add(rows.computeIfAbsent(unit.id(), ForceRow::new)).growX()
-                          .minWidth(0).height(ROW_HEIGHT).row());
+                          .minWidth(0).height(rowHeight(unit)).row());
                 }
             });
             rows.keySet().retainAll(listed.stream().map(UnitStatus::id).toList());
@@ -512,6 +513,12 @@ final class GpuForcesPanel implements GpuHud.Component {
             }
         });
         botMembers.forEach((botId, members) -> botHeaders.get(botId).show(members));
+    }
+
+    /** A unit row's height: taller in the open list by the condition line of a unit with conditions. */
+    private float rowHeight(UnitStatus unit) {
+        return shown.folded() || unit.conditions().isEmpty() || unit.destroyed() ? ROW_HEIGHT
+              : ROW_HEIGHT + GpuUnitConditions.Line.HEIGHT;
     }
 
     /** A bot lance's group key, which no formation name takes. */
@@ -990,6 +997,8 @@ final class GpuForcesPanel implements GpuHud.Component {
         private final Label structureCaption = ui.label("S", "hud-caption", 10, UiTheme.MUTED);
         private final Label heat = ui.label("", "hud-medium", 11.5f, UiTheme.AMBER);
         private final UiKit.Icon flame = ui.icon("flame", 12, UiTheme.AMBER);
+        private final GpuUnitConditions.Line conditions = new GpuUnitConditions.Line(ui);
+        private final Cell<GpuUnitConditions.Line> conditionsCell;
         // Rail form.
         private final Table rail = new Table();
         private final GpuHudKit.UnitSprite railSprite = kit.sprite(36, 28);
@@ -1050,10 +1059,12 @@ final class GpuForcesPanel implements GpuHud.Component {
             text.defaults().growX().minWidth(0);
             text.add(line1).height(15).row();
             text.add(line2).height(14).row();
-            text.add(line3).height(11);
+            text.add(line3).height(11).row();
             open.pad(0, 8, 0, 10);
             open.add(sprite).width(42).padRight(8);
-            open.add(text).growX().minWidth(0);
+            open.add(text).growX().minWidth(0).row();
+            // The condition line spans the row, under the sprite too, so its timing has room.
+            conditionsCell = open.add((GpuUnitConditions.Line) null).colspan(2).growX().minWidth(0).height(0);
 
             // The sprite sits where the open row has it, so the list unfolds around it without moving it.
             code.setEllipsis(true);
@@ -1129,6 +1140,15 @@ final class GpuForcesPanel implements GpuHud.Component {
                 heat.setText(unit.heat() > 0 ? String.valueOf(unit.heat()) : "");
                 heat.setColor(hot ? HOT : UiTheme.AMBER);
                 heatShare = 0;
+                boolean conditioned = !unit.conditions().isEmpty() && !unit.destroyed();
+                if (conditioned) {
+                    conditions.show(unit.conditions(), unit.side() != GpuBattleStatus.Side.ENEMY,
+                          shown.status().round());
+                }
+                if ((conditionsCell.getActor() != null) != conditioned) {
+                    conditionsCell.setActor(conditioned ? conditions : null);
+                    conditionsCell.height(conditioned ? GpuUnitConditions.Line.HEIGHT : 0).padTop(conditioned ? 3 : 0);
+                }
             }
             highlight = unit.id() != shown.card() ? 0 : unit.id() == shown.focus() ? 1 : 2;
             pickable = !GpuDeployment.unpickable(shown.status(), unit);

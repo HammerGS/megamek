@@ -5,16 +5,14 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiCursorCapture;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiPixels;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiCursorCapture;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Label;
@@ -22,9 +20,11 @@ import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * Minimap under the utilities (C.1 G4): the board in fixed colours of its terrain, the presented units, the

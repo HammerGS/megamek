@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.text;
-import static megamek.client.ui.gdx.UiTheme.alpha;
+import static megamek.client.ui.toolkit.UiKit.text;
+import static megamek.client.ui.toolkit.UiTheme.alpha;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -11,13 +11,12 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 
 import megamek.client.ui.clientGUI.boardview.gpu.GpuRecordSheet.Density;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
@@ -25,6 +24,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
+import org.megamek.render.math.Color;
 
 /**
  * The Mek critical table (unit panel design 5.6; user corrections 14c, 15 and 17): the record sheet's slots of every

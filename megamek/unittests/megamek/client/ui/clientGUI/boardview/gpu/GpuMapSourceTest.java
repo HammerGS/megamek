@@ -23,7 +23,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.metadata.IIOMetadataNode;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
@@ -31,7 +30,8 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.clientGUI.boardview.BoardHexText;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
@@ -64,6 +64,9 @@ class GpuMapSourceTest {
                 long generation = source.takeFrame().boardGeneration();
                 assertFalse(source.editorAuthoredGesture());
                 source.editorPointer(at, 0, 0, false, id, generation);
+                source.refresh();
+                source.takeFrame();
+                assertFalse(source.editorAuthoredGesture(), "Selecting a building must not stall pending edits");
                 source.editorPointer(at, .2, .1, true, id, generation);
                 source.refresh();
                 assertFalse(source.editorAuthoredGesture(), "The renderer retains its latched publication until takeFrame");
@@ -148,8 +151,8 @@ class GpuMapSourceTest {
 
     /**
      * Destroyed brings its structure down as a game does: the frame that shows the ruin carries the game's collapse and
-     * its checkpoint, once. Any other change of the tiles, a restore, undo or redo, carries none and shows at once
-     * (GpuBattleView#renderFrame), as does a destroy restored before its frame was taken.
+     * its checkpoint, once. Any other change of the tiles, a restore, undo or redo, carries none and shows at once,
+     * as does a destroy restored before its frame was taken.
      */
     @Test
     void destroyedPlaysTheGamesCollapseOnceAndAnyOtherChangeShowsAtOnce() throws Exception {
@@ -207,7 +210,7 @@ class GpuMapSourceTest {
                     var destroyed = source.takeFrame();
                     playback.accept(destroyed.timeline(), destroyed.scene(), ignored -> false);
                     // The first one's act has been shown for a frame, its structure taken for its pieces
-                    // (GpuTerrain#presentFalls), when the second arrives.
+                    // when the second arrives.
                     playback.advance(1 / 60.0, UnitMotion.Speed.NORMAL);
                     assertSame(destroyed.timeline().getFirst(), playback.transition(),
                           "Hex " + hex + " gives way in the frame after it was destroyed");
@@ -234,6 +237,8 @@ class GpuMapSourceTest {
                 Board board = Board.createEmptyBoard(3, 2);
                 Coords woods = new Coords(1, 1);
                 board.setHex(woods, new Hex(2, "woods:1;foliage_elev:2;rough:1", "", woods));
+                Coords bridge = new Coords(0, 0);
+                board.setHex(bridge, new Hex(2, "water:1;bridge:1:8;bridge_cf:160;bridge_elev:2", "", bridge));
                 game.setBoard(board);
                 AtomicInteger completions = new AtomicInteger();
                 try (var source = new GpuMapSource(game, null, editor)) {
@@ -249,7 +254,7 @@ class GpuMapSourceTest {
                     var request = source.takePrintRequest();
                     assertNotNull(request);
                     assertEquals(target, request.target(), "The render thread writes the chosen file");
-                    assertNull(source.takePrintRequest(), "The GL thread consumes a request only once");
+                    assertNull(source.takePrintRequest(), "The print request is consumed once");
                     assertEquals(6, request.scene().tiles().size());
                     for (var tile : request.scene().tiles()) {
                         assertTrue(tile.text().stream().anyMatch(label -> label.text().equals(tile.coords().getBoardNum())));
@@ -259,6 +264,12 @@ class GpuMapSourceTest {
                     var labels = request.scene().tile(woods).text().stream().map(label -> label.text()).toList();
                     assertTrue(labels.contains("LIGHT"));
                     assertTrue(labels.contains("ROUGH"));
+                    var crossing = BoardHexLabels.labels(request.scene().tile(bridge), false, true, false);
+                    assertEquals(List.of("0101", BoardHexText.level(2), "DEPTH 1", BoardHexText.bridge(2)),
+                          crossing.stream().map(BoardHexText::text).toList());
+                    assertTrue(crossing.stream().allMatch(line -> line.elevation() == 0),
+                          "Printed lines must not move to a shared roof position");
+                    assertEquals(4, crossing.stream().map(BoardHexText::baseline).distinct().count());
                     assertSame(displayed.tiles(), source.takeFrame().scene().tiles(), "Print labels do not replace view labels");
                     assertFalse(preferences.getCoordsEnabled());
                     assertFalse(preferences.getHexTypesEnabled());
@@ -725,7 +736,6 @@ class GpuMapSourceTest {
      */
     @Test
     void theRulerCardLocksSetsHeightsFlipsAndShowsTheTargetsModifier() throws Exception {
-        GdxNativesLoader.load();
         Coords woods = new Coords(3, 3), from = new Coords(5, 3);
         GpuMapSource source = onEdt(() -> {
             Game game = new Game();
@@ -739,8 +749,8 @@ class GpuMapSourceTest {
                 var camera = new BoardCamera();
                 camera.resize(harness.width(), harness.height());
                 var hud = new GpuMapHud(source, harness.theme.skin, new TestBatch(harness.host), camera,
-                      new GpuBoardTuning(harness.theme.skin, source, camera, true),
-                      new GpuPlaybackHistory(new UnitPlayback()), () -> null);
+                      new GpuBoardTuning(harness.theme.skin, source, camera, "1.1", "test", new GpuFrameRate()),
+                      new GpuPlaybackHistory(new UnitPlayback()));
                 try {
                     hud.resize(harness.width(), harness.height(), 1);
                     show(hud, source);

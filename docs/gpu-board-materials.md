@@ -1,11 +1,9 @@
 # Board materials
 
-Every board material is a Godot 4 material resource. Almost all are a `StandardMaterial3D`,
-exactly as Material Maker's **Godot/Godot 4 Standard** export writes it. The three with a
-map that a standard material has no slot for (lava, crust and ice) are a `ShaderMaterial`,
-which is how Godot itself adds maps to a material ([below](#shadermaterials)). Artists who
-know Godot, or any engine that reads a standard PBR material, can read and replace these
-files. No custom export target or packed files remain.
+The board reads Godot 4 resources. Most are `StandardMaterial3D`. Lava, crust and ice use a
+`ShaderMaterial` with extra parameters. Material Maker's **Godot/Godot 4 Original Maps** target
+writes a descriptor referencing supplier PNGs. Older handmade and procedural graphs keep their
+own export settings. See `mm-data/tools/materials/originals.json` for channel provenance.
 
 ## Files
 
@@ -15,8 +13,10 @@ A material named `terrain/surfaces/grassland-ground` is
 | File | Content |
 | --- | --- |
 | `<name>.tres` | The `StandardMaterial3D` resource: which maps it uses, and its factors. |
-| `<name>_albedo.png` | sRGB colour; alpha is opacity where the material is transparent. |
-| `<name>_orm.png` | Linear R ambient occlusion, G roughness, B metallic. |
+| `<name>_albedo.png` | sRGB colour and, for some cutouts, opacity. |
+| `<name>_opacity.png` | Red channel of the supplier's separate opacity map. |
+| `<name>_orm.png` | Original linear R ambient occlusion, G roughness, B metallic. |
+| `<name>_ao.png`, `<name>_roughness.png`, `<name>_metallic.png` | Independent scalar maps. The descriptor selects the channel. |
 | `<name>_normal.png` | Tangent-space normal, OpenGL convention (+Y up the image), as Godot and glTF store it. |
 | `<name>_heightmap.png` | Grey height, white highest (Godot's `heightmap_texture`). |
 | `<name>_emission.png` | Emission colour (sRGB). |
@@ -34,7 +34,8 @@ textures folder. The game reads these `StandardMaterial3D` properties and ignore
 | `albedo_texture`, `albedo_color` | Colour, times the tint. |
 | `normal_enabled`, `normal_texture`, `normal_scale` | Normal; the scale mixes it with the flat normal, as Godot does (0 flat, above 1 steeper). |
 | `ao_enabled`, `ao_texture`, `ao_texture_channel` | Ambient occlusion. |
-| `roughness`, `roughness_texture`, `roughness_texture_channel` | Roughness: the factor times the channel. |
+| `roughness`, `roughness_texture`, `roughness_texture_channel` | Multiply the selected channel by the factor. |
+| `metadata/mmDryness` | Blend the product toward 1 on dusty terrain. The same blend applies to the distant mean. |
 | `metallic`, `metallic_texture`, `metallic_texture_channel` | Metallic: the factor times the channel. |
 | `heightmap_enabled`, `heightmap_texture` (or `depth_texture`), `heightmap_flip_texture` | Height, white highest. |
 | `heightmap_scale`, `heightmap_deep_parallax`, `heightmap_min_layers`, `heightmap_max_layers`, `heightmap_flip_tangent`, `heightmap_flip_binormal` | Parallax ([below](#parallax)); for magma the relief range too. |
@@ -42,6 +43,10 @@ textures folder. The game reads these `StandardMaterial3D` properties and ignore
 | `subsurf_scatter_enabled`, `subsurf_scatter_texture`, `subsurf_scatter_strength` | Subsurface scattering. |
 | `transparency` | ALPHA (1) or ALPHA_DEPTH_PRE_PASS (4): the colour map's alpha (times `albedo_color`'s) is the opacity. `MASK` cutouts, plants and fences alike, draw their solid texels with depth; their faded texels then blend over the scene in any order, layers stacking as in life (`GpuCutoutFade`, in every view that draws a cutout). How much a stack covers is exact; its colour is a depth-weighted average that favours the nearer layers, not strict back-to-front blending. Only the nearest glass is captured, so a faded texel between two panes has both panes in front of it. Glass blends whole, last among the scene's surfaces, without depth writes or sun shadows: generated geometry's (kit glass roofs, the multi-hex domes) by its `.tres`, a GLB's material when its `alphaMode` is `BLEND` (the authored building exporter writes it for a transparent `.tres` that is no cutout). |
 | `blend_mode` | With `transparency`: MIX (0) fades the whole lit colour by the opacity; PREMULT_ALPHA (4) fades only the diffuse share, so a reflection stays whole (glass). |
+| `metadata/mmOpacity` | Use the red channel of a separate mask for opacity, then apply the alpha factor. |
+| `metadata/mmMeshCutoffs` | Three thresholds for near, middle and far plant meshes. Zero keeps the glTF cutoff. |
+| `uv1_offset`, `uv1_scale`, `metadata/mmQuarterTurns` | Select a complete leaf or spray on the supplied sheet. The mesh keeps its original UVs. |
+| `metadata/mmFittings`, `metadata/mmCutout` | Select a fitted surface and its numeric controls, or cut out an opening. See `model-fittings.glsl`, `VehicleCutout` and `GpuMaterialMaps`. |
 
 ## Finish: one meaning on every surface
 
@@ -52,7 +57,7 @@ all a change needs: grass that glows, metallic sand or shrubs that scatter light
 
 | Channel | Godot's rule, as the game reads it |
 | --- | --- |
-| Roughness | `roughness` times the roughness map's channel; the factor alone without a map. |
+| Roughness | Multiply the factor by the map channel if present, then apply Dryness. |
 | Metallic | `metallic` times the metallic map's channel; the factor alone without a map. The metal share reflects the albedo and diffuses none. |
 | Subsurface scattering | Only where enabled: `subsurf_scatter_strength` times the scattering map's red. Thick bodies wrap the light past the terminator by that share; leaves, which are thin tissue, pass it through to their far side. |
 | Emission | Only where enabled: (`emission` + map) × energy under the add operator (Godot's default), `emission` × map × energy under multiply. `emission` is an sRGB colour, black by default. A uniform map counts as a constant. |
@@ -99,7 +104,7 @@ What keeps its own shading:
 - A GLB material with no board texture is the GLB's own glTF material: its roughness, metallic and
   emissive factors. On a plant it keeps its role's response (bark .90, snow .95, leaves passing
   .35 of their light).
-- Impostors draw their plant's baked look; fungal glow breathes slowly across a colony.
+- Distant plants sample the original material via the projected mesh UVs. Fungal glow breathes across a colony.
 - Marsh sedge, whose artwork is composited at run time, takes its material's finish as the
   means of its maps: a uniform roughness, metallic, scattering and glow. Crop plants have no
   artwork; they shade as dry leaves (roughness .86).
@@ -145,22 +150,20 @@ on its own.
 
 ### ShaderMaterials
 
-Three materials need one map that a standard material has no slot for, and colour data a
-standard material would misread. Each is a `ShaderMaterial` of the `<name>.gdshader` beside it:
+These resources point to the adjacent `<name>.gdshader`. A shader may read one original map
+several ways. The image content stays in the provider's format.
 
-| Material | Extra parameter (map) | Colour space |
+| Material | Extra binding | Interpretation |
 | --- | --- | --- |
-| `terrain/lava/lava-flow` | `texture_coverage` (`lava-flow_coverage.png`): exposed-melt coverage | `texture_emission` is linear radiance, times `emission_energy` (5) |
-| `terrain/lava/lava-crust` | `texture_glow` (`lava-crust_glow.png`): fissure glow | `texture_emission` is linear heat in R, which the shader colours |
-| `terrain/ice/ice-sheet` | `texture_cracks` (`ice-sheet_cracks.png`): cracks and bubbles | `texture_albedo` is a tint whose hue alone matters |
+| `terrain/lava/lava-flow` | `texture_coverage` and `texture_emission` both read the Lava005 emission map | `emission_power` and `emission_tint` set the radiance. `mask_power` sets the exposed melt. Both follow the flowing coordinates. |
+| `terrain/lava/lava-crust` | `texture_emission` and `texture_glow` both read the original height map | Heat comes from deep cracks. A wider glow mask softens the transition onto each plate. |
+| `terrain/ice/ice-sheet` | `texture_cracks` uses Ice002 displacement | `crack_depth` selects shallow cracks. The ice pigment supplies the scattering variation. |
 
-The standard maps and factors take the names of Godot's own converted shaders: `albedo`,
-`texture_albedo`, `roughness`, `metallic`, `texture_normal`, `normal_scale`,
-`texture_heightmap`, `heightmap_scale`, `texture_emission`, `emission_energy`,
-`texture_subsurface_scattering` and `subsurface_scattering_strength`. One `texture_orm`
-holds occlusion, roughness and metallic in R, G and B, as Godot's ORMMaterial3D packs them.
-As in Godot, a parameter the resource omits takes the default the shader declares, and a
-parameter the shader does not declare has no effect.
+Normal strength, height scale, colour, individual roughness and metallic factors are set in the graph.
+The existing procedural ice floe data still controls joints, snow and shards. For the crust,
+`GpuMaterialMaps` reads linear height and applies `max(0, 1 - height / limit) ^ power`. The two
+parameter pairs are `heat_height` with `emission_power` and `glow_height` with `mask_power`.
+A missing height limit leaves the corresponding input on the direct map path used by flowing lava.
 
 The `.gdshader`s are previews for Godot only: each declares the parameters, with hints that
 give each map's colour space, and draws a static surface close to the game's look. The game
@@ -168,19 +171,15 @@ reads the parameters and renders these materials with its own shaders (`terrain-
 `magma-flow.glsl`, `magma-solid.glsl`, `terrain-ice.glsl`), which add the board's flow, banks,
 floes and edges.
 
-Their Material Maker projects carry their own export target, *Godot 4 ShaderMaterial*: the
-standard maps, the extra map from a stock Export node, and the `ShaderMaterial` itself (see
-`mm-data/tools/materials/README.md`). A `StandardMaterial3D` with a `<name>.gdshader` beside it,
-which a *Godot 4 Standard* export of them leaves, is refused with an error naming that target.
+The Original Maps target writes only the material resource. A standard material beside
+a `.gdshader` would lose the shader controls and is rejected.
 
 ## How the renderer packs them
 
-`GpuMaterialMaps` repacks the files on the CPU into the GPU layouts the shaders have
-always read, so the shaders and the texture-unit budget are unchanged. Packing moves
-bytes between channels unchanged. Two exceptions: the normal's green is flipped from
-Godot's "up the image" to the board's "down the image" (+V), and Godot's factors apply.
-Converting the previous packed maps into this format and packing them again gives
-the previous bytes exactly, except crust heat's G and B, which no shader reads.
+`GpuMaterialMaps` prepares the channel layout for each GPU use in memory. The board's normal Y points
+down the image, so it converts the OpenGL normal's green component. It also applies material factors,
+coverage and custom responses. These buffers and transient texture caches are renderer data. The
+game never writes these values back to a source file.
 
 | Layout | Channels | Used by |
 | --- | --- | --- |
@@ -203,10 +202,9 @@ full range, 0.1 of a repeat. Magma's relief takes it too. For sculpted terrain i
 project's *Relief*, a percentage of the repeat: at 2.5, a 2 m repeat lifts its white 5 cm above
 its black.
 
-Models (`.glb`) name these maps directly: a base colour `<name>_albedo.png`, a normal
-`<name>_normal.png`, and an occlusion or metallic-roughness `<name>_orm.png`.
-`ModelTextures` recognises a board material's map by its `.tres` beside it. The model
-then draws it in the layout its glTF role takes, sharing the board's own texture.
+Models reference the board albedo and any applicable glTF normal, occlusion or metallic-roughness
+maps. `RigidGlb` resolves the matching `.tres` for the remaining properties. A single-channel AO map
+can supply glTF occlusion. A roughness-only map cannot serve as glTF metallic-roughness.
 
 ### Sculpted terrain finish
 
@@ -221,6 +219,19 @@ mats, turf and meadow blades (their ground's or their grass's), road coats, pave
 tree pits and rock kits, at every distance. The surface layers' mips widen the roughness by the
 normals' spread ([material detail at distance](gpu-terrain-materials.md#material-detail-at-distance)).
 Mud and scorch also keep their roughness in their own normal maps, which their shaders read.
+
+### Avoiding repeated ground details
+
+`terrain-patches.glsl` uses a triangular grid in the material's world-space coordinates. Three projections
+share the same repeat length, with stable translations and quarter turns. A projection vanishes at its
+opposite edge and the other two agree across that edge. Spatial noise shifts the blend boundaries
+while the maps keep their physical scale. The shader raises the weights to the twelfth power and
+normalizes them to keep one patch dominant. Sample gradients turn with the UVs. Normal
+slopes rotate back to the receiving surface. Colour, relief and finish sample the same positions.
+Mud uses the same height for puddles and cover. Its wet finish mixes squared roughness and keeps
+the full cavity shadow. Scorch spans the road coat, pavement and surrounding soil in one projection.
+Magma applies the same method in its flowing coordinates. Road markings and fitted model UVs
+remain directional.
 
 ## Loose and constrained materials
 
@@ -261,61 +272,45 @@ surface's or road's Material Maker project measures its relief and crack shading
 catalogue alone sets its size (mm-data's `tools/materials/README.md`, which also says how to edit
 these values safely).
 
-### Loose (55)
+The live list and scale values are in `mm-data/data/models/board/textures/materials.json`.
+When replacing a loose surface, update `pixels` to the supplier's width and retain its `metres`.
+A constrained map continues to fit its assigned geometry or footprint.
 
-| Material | Catalogued pixels | Metres |
-| --- | --- | --- |
-| `roads/asphalt`, `roads/dirt`, `roads/gravel` | 1024 | 12 |
-| `terrain/ice/ice-sheet` | 1024 | – |
-| `terrain/lava/lava-crust`, `terrain/lava/lava-flow` | 1024 | – |
-| `terrain/surfaces/concrete-mulch` | 512 | 1 |
-| `terrain/surfaces/arid-cliff`, `arid-debris`, `concrete-bank`, `concrete-ground`, `desert-cap`, `desert-floor`, `desert-ground`, `dirt-debris`, `dirt-floor`, `dirt-ground`, `fungus-bank`, `fungus-cliff`, `fungus-debris`, `grassland-floor`, `grassland-ground`, `lunar-cliff`, `lunar-debris`, `lunar-floor`, `lunar-ground`, `mars-cap`, `mars-cliff`, `mars-floor`, `mars-ground`, `rock-ground`, `sand-ground`, `sand-verge`, `scatter-stone`, `snow-ground`, `temperate-bank`, `temperate-cliff`, `temperate-debris`, `tropical-floor`, `tropical-ground`, `volcano-cap`, `volcano-cliff`, `volcano-floor`, `volcano-ground` | 512 | 12 |
-| `terrain/surfaces/biome-soil` | 512 | 20 |
-| `terrain/surfaces/fungus-ground` | 512 | 22 |
-| `terrain/surfaces/fungus-floor`, `rock-floor`, `tundra-mat` | 512 | 24 |
-| `terrain/surfaces/tundra-ground`, `tundra-ground-variant` | 1024 | 48 |
-| `terrain/surfaces/tundra-crust` | 512 | 28 |
-| `terrain/surfaces/biome-mud`, `ground-scorch` | 512 | 64 |
+### Plant distance levels
 
-### Constrained (201)
+`VulkanTreeProjection` projects the last mesh into 32 views at load time. It stores transient coverage,
+vertex light, normal, signed depth and an index into the mesh's material and UV data. Colour comes from
+the same original maps as the close branches. `impostor-frames.glsl` selects the views. The fragment
+shader uses the same coverage and depth for shadows, selection and lighting. The two winter paths use
+the selected GLB or its `mmSnow` overrides. `BoardTreeCoverage` projects the cutout area for planting.
+Solid models can provide an authored footprint. Editing an image binding therefore requires no atlas
+render. `VulkanCanopyCheck` measures a pine, palms, a winter birch, ferns, shrubs and a fungal cup
+across eight bearings.
 
-- `scenery/`: `demolition-materials`, `geyser-travertine`, `pool-water`, `rubble-brick`, `rubble-debris-concrete`, `rubble-debris-masonry`, `rubble-debris-timber`, `rubble-fines`, `rubble-slab`, `rubble-steel`, `rubble-timber`, `timber-bark`, `timber-endgrain`, `tunnel-concrete`
-- `structures/common/`: `chrome`, `corrugated`, `corrugated-painted`, `diamond-plate`, `hazard-stripes`, `iron`, `louvre`, `rusted-steel`, `safety-yellow`, `steel`, `vent-slots`, `weathered-paint`
-- `structures/facades/`: `facade-fortress`, `facade-hangar`, `facade-hard`, `facade-heavy`, `facade-industrial`, `facade-light`, `facade-medium`
-- `structures/industrial/`: `fan`, `plant-pipes`, `plant-process`, `plant-reactor`, `plant-shafts`, `plant-smelter`, `plant-tower`, `plant-works`
-- `structures/turret/`: `turret-dark`, `turret-edge`, `turret-paint`
-- `terrain/classic/`: `concrete`, `dirt`, `fungus`, `high-incline-dark`, `incline-dark`, `lunar`, `mars`, `rock`, `sand`, `snow`, `volcano`, `water-bed`
-- `terrain/damage/`: `ballistic-blast`, `ballistic-gouge`, `explosive-blast`, `fire-burn`, `laser-blast`, `laser-gouge`, `plasma-splash`, `ppc-blast`, `ppc-gouge`
-- `vegetation/`: `bark`, `birch-bark`, `broadleaf-cutout`, `broadleaf-snow-cutout`, `cactus-flower-cutout`, `cactus-skin`, `conifer-cutout`, `conifer-snow-cutout`, `fern-cutout`, `marsh-sedge`, `palm-bark`, `palm-frond-cutout`, `palm-fronds`, `shrub-cutout`, `snow`
-- `vegetation/fungus/`: `fungus-atlas`
-- `vegetation/mars/`: `mars-coral-atlas`
-- `vegetation/orchard/`: `orchard-leaning`, `orchard-round`, `orchard-spreading`, `orchard-upright`, `orchard-vase`, `orchard-young`
-- `vegetation/shrubs/`: `shrub-barren`, `shrub-desert`, `shrub-highland`, `shrub-rocky`, `shrub-snow`, `shrub-temperate`, `shrub-wetland`
-- `vegetation/volcano/`: `cinder-bark`, `cinder-cutout`
+The cup, pod and mycelium shaders read the emission map separately from the daytime tint,
+even when both use the same PNG. `VulkanTextures.modelSurface` supplies the emission colour and
+energy to the mesh and distant view. The fourth component of the light record points to the
+untinted image. The colony's `mmFittings` controls (26) give the lip, gill and pore strengths.
+The midnight check verifies that the rim glows above the darker stem at every level.
+See [fungal terrain](gpu-fungus.md) for the cliff and ground effects.
 
-Tree impostor atlases under `textures/vegetation/impostors` are baked renders of each plant's far mesh, not
-materials: `<name>.png` its unlit colour from 32 directions, `<name>_normal.png` its surfaces' mean normal (RGB, as short
-as they face different ways) and depth along each view (alpha), `<name>_crown.png` its coverage from above
-(BoardTreeCoverage). Each impostor's coverage and colour are fitted per row of frames so that at the switch it covers
-what the far mesh covers and is as bright, in the board's own frame at 8, 13 and 17 h, seen from each row's height
-(`mm-data/tools/calibrate_impostors.py`): the material's alpha cutoff, and per row a
-colour factor and a coverage exponent baked into the atlas and recorded in the impostor material's extras
-(`mmImpostorTint`), which `prepare_tree_lods.py` applies when it rebakes.
+Spray cards with a 0.3 glTF cutoff use filtered coverage for overlapping leaves. The projection tests
+the fourth mip for those cards while retaining full-resolution UV addresses. Fine needles and palm fronds
+have their own filters. Mesh cutoffs change the packed draw threshold for the current level only.
+The quad keeps its own glTF threshold. Snow uses leaf brightness and the upward normal for the same
+frost response at both distances.
 
-Every model colour image with transparent texels (leaves, impostors, fences) and every decal takes mip levels
-averaged by alpha (`GpuColorTexture.cutoutLevels`, made beside the pooled decode): plain mipmaps mix in the colour of
-the texels behind a cutout, and distant leaves took the colour of that filler, darkening as the view zoomed out.
+`VulkanMineralGroundCheck` compares local contrast along both axes at 6, 12 and 24 metres on grassland,
+sunken dirt, volcanic and Martian terrain. It also checks mud and scorch at 64 metres. Earthwork
+colour uses the same tinted albedo as the board before computing the ratio to ordinary dirt.
 
 ## Authoring and export
 
-Each material's Material Maker project is
-`mm-data/tools/materials/<folder>/<name>/<name>.ptex`. Its stock **Material** node is
-the material, and its Size is the export size. Export with *File > Export material >
-Godot > Godot 4 Standard* into `data/models/board/textures/<folder>`. Alternatively, run
-`python tools/materials/export.py [relative/path.ptex]` from the mm-data root, which
-exports with Material Maker's command line at each node's Size and writes only the files
-whose content changed (see `mm-data/tools/materials/README.md`). *Reload assets* in the Tuning panel picks
-up a new export, and any catalogue change, without restarting.
+Use the customized Material Maker's native MCP to edit the graph under
+`mm-data/tools/materials/<folder>/<name>/<name>.ptex`. Its Original Maps target has no image outputs.
+From the data root, `python tools/materials/export.py relative/path.ptex` chooses the graph's target and
+checks the output. Use **Reload assets** in the Tuning panel to pick up changes. See
+`mm-data/tools/materials/README.md` and `mm-data/tools/materials/AUDIT.md` for checks and sources.
 
 `GpuBoardMaterialsTest` checks that every shipped material reads, that its maps exist,
 and that it is catalogued exactly once, with square maps if it is loose. A `ShaderMaterial`

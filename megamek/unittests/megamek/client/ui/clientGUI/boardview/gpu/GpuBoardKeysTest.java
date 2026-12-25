@@ -19,10 +19,8 @@ import java.awt.event.KeyEvent;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Keys;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -33,11 +31,6 @@ class GpuBoardKeysTest {
     private final BoardSource source = mock(BoardSource.class);
     private final GpuBoardHud hud = mock(GpuBoardHud.class);
     private final GpuBoardKeys keys = new GpuBoardKeys(new BoardCamera());
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
 
     private void binds(BoardSource.UiPreferences preferences) {
         when(source.uiPreferences()).thenReturn(preferences);

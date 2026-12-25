@@ -1,18 +1,20 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.math.Vector3;
+import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanUploads;
 
-/** Deterministic board-camera views of the same meshes and placement records on both APIs. */
+/** Deterministic board-camera views and a known set of visible instances. */
 final class KitView {
     final float[] vertices, direct;
     final int[] indices;
     final int objects;
+    private final int columns;
     final float minRadius;
     private final VulkanCamera snapshot = new VulkanCamera();
     final float[] camera = snapshot.camera, planes = snapshot.planes, lightPlanes = snapshot.lightPlanes;
@@ -25,7 +27,7 @@ final class KitView {
     KitView(VulkanModel frame, VulkanTextures textures, float[] reference, boolean forest, int width, int height) {
         indices = frame.indices();
         vertices = frame.pack(textures);
-        int columns = forest ? 8 : 2;
+        columns = forest ? 8 : 2;
         int rows = forest ? 8 : 1;
         objects = columns * rows;
         sphere = frame.bounds();
@@ -94,14 +96,14 @@ final class KitView {
         snapshot.update(board);
     }
 
-    /** Preserve the original clip range and depth direction of the OpenGL reference. */
-    float[] glCamera() {
-        float[] result = camera.clone();
-        System.arraycopy(board.camera.combined.val, 0, result, 0, 16);
-        return result;
+    /** Draw only the known visible source records. Each row starts with one rejected instance. */
+    void drawVisible(VkCommandBuffer cmd, VulkanIndexedBatch batch) {
+        for (int i = 0; i < objects; i++) {
+            batch.drawSource(cmd, 0, indices.length, i + 1 + i / columns, 0);
+        }
     }
 
-    /** Signed start in turn.w, matching GpuTreeInstances. Zero denotes a stable placement. */
+    /** Signed start in turn.w. Zero denotes a stable placement. */
     void transition(float start) {
         for (int i = 7; i < source.length; i += InstancePass.INSTANCE_FLOATS) { source[i] = start; }
         for (int i = 7; i < direct.length; i += InstancePass.INSTANCE_FLOATS) { direct[i] = start; }

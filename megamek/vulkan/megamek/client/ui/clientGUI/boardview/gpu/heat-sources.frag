@@ -1,6 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #version 450
-#define VK_BOARD
 #define BOARD_HEX_ONLY
 layout(binding=2) uniform sampler2D u_color;
 layout(binding=3) uniform sampler2D u_depth;

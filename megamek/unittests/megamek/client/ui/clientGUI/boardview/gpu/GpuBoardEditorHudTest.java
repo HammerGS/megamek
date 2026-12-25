@@ -18,37 +18,37 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.boardeditor.BoardEditorSession.Selection;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTestStage;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTestStage;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTree;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.TestBatch;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.Vector2;
+import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
+import megamek.common.board.HexAppearance;
 import megamek.common.game.Game;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The map editor's HUD over a real editor session, in a window without a renderer: the Assets palette, the tool keys,
@@ -58,11 +58,6 @@ import org.junit.jupiter.api.Test;
 class GpuBoardEditorHudTest {
     private static final BoardEditorBlueprint BLUEPRINT = BoardEditorBlueprint.get();
     private static final Supplier<Board> EMPTY = () -> Board.createEmptyBoard(9, 9);
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
 
     @Test
     void thePaletteOpensItsPagesSearchesEveryCategoryAndReopensWhereItWas() throws Exception {
@@ -374,6 +369,33 @@ class GpuBoardEditorHudTest {
         });
     }
 
+    /** A bridge's buttons set its stored type and design, and those it has are pressed. */
+    @Test
+    void theBridgeButtonsSetItsTypeAndDesign() throws Exception {
+        edit(1280, 800, () -> {
+            Board board = EMPTY.get();
+            Hex hex = new Hex(0, "bridge:1:9;bridge_cf:40;bridge_elev:2", "");
+            hex.setAppearance(Map.of("bridge", HexAppearance.BUILT_BRIDGE));
+            board.setHex(new Coords(4, 4), hex);
+            return board;
+        }, editor -> {
+            editor.send(Action.SELECT_AT, "4,4", "");
+            editor.send(Action.COMPONENT, "", "bridge");
+            assertTrue(editor.pressed("editor-bridge-built"));
+            var designs = Map.of("truss", HexAppearance.TRUSS, "military", HexAppearance.MILITARY,
+                  "standard", HexAppearance.BUILT_BRIDGE);
+            for (String design : List.of("truss", "military", "standard")) {
+                editor.click("editor-bridge-" + design);
+                assertEquals(designs.get(design), editor.state().appearance().get("bridge"));
+                assertEquals(List.of(design), designs.keySet().stream()
+                      .filter(name -> editor.pressed("editor-bridge-" + name)).toList());
+            }
+            editor.click("editor-bridge-natural");
+            assertEquals(HexAppearance.NATURAL_BRIDGE, editor.state().appearance().get("bridge"));
+            assertNull(editor.actor("editor-bridge-military"), "A rock arch has no design to choose");
+        });
+    }
+
     private static BoardDecoration car(String id, double x, double y) {
         return new BoardDecoration(id, "prop", "scenery/vehicles/car", null, x, y, 0, false, .5,
               BoardDecoration.Placement.ground(), 0);
@@ -435,8 +457,8 @@ class GpuBoardEditorHudTest {
             camera.setPerspective(false);
             camera.setIsometric(false);
             hud = new GpuMapHud(source, harness.theme.skin, new TestBatch(harness.host), camera,
-                  new GpuBoardTuning(harness.theme.skin, source, camera, true),
-                  new GpuPlaybackHistory(new UnitPlayback()), () -> null);
+                  new GpuBoardTuning(harness.theme.skin, source, camera, "1.1", "test", new GpuFrameRate()),
+                  new GpuPlaybackHistory(new UnitPlayback()));
             hud.resize(width, height, 1);
         }
 

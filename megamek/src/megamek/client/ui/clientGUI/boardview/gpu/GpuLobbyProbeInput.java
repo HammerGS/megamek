@@ -4,8 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Stage;
-import megamek.client.ui.widgets.Vector2;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby probe's pointer (GPU thread): moves, presses and releases the mouse through the {@link Stage} at screen

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.megamek.render.InstancePass.COMMAND_WORDS;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,22 @@ class VulkanGeometryTest {
         int firstVertex(int draw) {
             return commands[draw * COMMAND_WORDS + 3] + indices[geometry.logicalIndex(firstIndex(draw))];
         }
+    }
+
+    @Test
+    void largeSectionsLimitSpareSpaceAndKeepTheirNeighbourDuringAnEdit() {
+        int vertices = 2_000_000;
+        var original = new VulkanGeometry();
+        original.section(vertices, 0, 0, null);
+        original.prepare(new int[0], new int[0], vertices + 3, 0);
+        int gap = original.vertices() - vertices - 3;
+        assertEquals(4 * 1024 * 1024, gap * 16 * Float.BYTES);
+
+        var edit = new VulkanGeometry();
+        edit.section(vertices + 100, 0, 0, original);
+        edit.prepare(new int[0], new int[0], vertices + 103, 0);
+        assertEquals(original.vertices(), edit.vertices());
+        assertEquals(vertices + 100, edit.logicalVertex(original.vertices() - 3));
     }
 
     @Test
@@ -170,6 +187,94 @@ class VulkanGeometryTest {
         pack(geometry, indices, commands, vertices, 2);
         geometry.seal(new float[vertices * 16], indices);
         return geometry;
+    }
+
+    @Test
+    void piecesShareOneGrowthAllowanceBeforeTheNextMesh() {
+        var original = new VulkanGeometry();
+        original.piece(3200, 9600, 0, null);
+        original.finishPieces(null);
+        original.prepare(new int[9603], new int[0], 3203, 0);
+        var edited = new VulkanGeometry();
+        edited.piece(3250, 9750, 0, original);
+        edited.finishPieces(original);
+        edited.prepare(new int[9753], new int[0], 3253, 0);
+        assertEquals(3250, edited.logicalVertex(original.vertices() - 3));
+        assertEquals(9750, edited.logicalIndex(original.indices() - 3));
+    }
+
+    @Test
+    void growthCanBorrowAnEarlierGapWithoutMovingTheNextMesh() {
+        var original = new VulkanGeometry();
+        original.piece(9, 9, 0, null);
+        original.piece(15, 15, 0, null);
+        original.prepare(new int[18], new int[0], 18, 0);
+
+        var edited = new VulkanGeometry();
+        edited.piece(3, 3, 0, original);
+        edited.piece(12, 12, 0, original);
+        edited.prepare(new int[15], new int[0], 15, 0);
+        assertEquals(3, edited.logicalVertex(6));
+        assertEquals(3, edited.logicalIndex(6));
+        assertEquals(12, edited.logicalVertex(15));
+        assertEquals(12, edited.logicalIndex(15));
+        assertEquals(original.vertices(), edited.vertices());
+        assertEquals(original.indices(), edited.indices());
+    }
+
+    @Test
+    void growthAcrossSeveralPiecesUsesTheEarlierGapToKeepALargeTailInPlace() {
+        var initial = district(30, 6, 48, null);
+        var edited = district(18, 18, 48, initial.geometry());
+        for (int i : new int[] { 3, 4 }) {
+            assertEquals(initial.firstVertex(i), edited.firstVertex(i));
+            assertEquals(initial.firstIndex(i), edited.firstIndex(i));
+        }
+        assertEquals(initial.geometry().vertices(), edited.geometry().vertices());
+        assertEquals(initial.geometry().indices(), edited.geometry().indices());
+    }
+
+    @Test
+    void aSmallTailKeepsTheLargerRunAtItsOriginalAddress() {
+        var initial = district(30, 6, 3, null);
+        var edited = district(18, 18, 3, initial.geometry());
+        assertEquals(initial.firstVertex(1), edited.firstVertex(1));
+        assertEquals(initial.firstIndex(1), edited.firstIndex(1));
+    }
+
+    private static Packed district(int first, int last, int tail, VulkanGeometry previous) {
+        var geometry = new VulkanGeometry();
+        int[] sizes = { first, 6, last, 6, tail };
+        int[] indices = new int[Arrays.stream(sizes).sum()];
+        int[] commands = new int[COMMAND_WORDS * sizes.length];
+        int end = 0;
+        for (int i = 0; i < sizes.length; i++) {
+            commands[i * COMMAND_WORDS] = sizes[i];
+            commands[i * COMMAND_WORDS + 1] = 1;
+            commands[i * COMMAND_WORDS + 2] = end;
+            end += sizes[i];
+            if (i < 3) { geometry.piece(end, end, i + 1, previous); }
+            if (i == 3) { geometry.section(end, end, i + 1, previous); }
+        }
+        for (int j = 0; j < indices.length; j++) { indices[j] = j; }
+        return pack(geometry, indices, commands, end, sizes.length);
+    }
+
+    @Test
+    void onlyTheMatchingEndOfACompactedRunCanKeepTheLargerGap() {
+        var original = new VulkanGeometry();
+        original.piece(1500, 1500, 0, null);
+        original.section(1503, 1503, 0, null);
+        original.prepare(new int[1506], new int[0], 1506, 0);
+
+        for (int count : new int[] { 1200, 1197 }) {
+            var edit = new VulkanGeometry();
+            edit.piece(count, count, 0, original);
+            // The vertices keep the same count. The index range grows.
+            edit.section(count + 3, count + 6, 0, original);
+            assertEquals(count == 1200 ? 300 : 0, edit.tailVertexShift());
+            assertEquals(0, edit.tailIndexShift());
+        }
     }
 
     @Test

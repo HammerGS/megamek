@@ -3,6 +3,7 @@ package megamek.client.ui.widgets;
 
 import java.util.Objects;
 
+import org.megamek.render.math.Color;
 
 /**
  * A HUD caption. Measurement uses the full text so an ellipsized caption can grow

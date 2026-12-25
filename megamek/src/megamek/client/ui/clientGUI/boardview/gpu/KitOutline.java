@@ -195,7 +195,7 @@ final class KitOutline {
     }
 
     /** A point turned clockwise by {@code direction} sixths about the hex centre. */
-    static double[] turnPoint(double[] point, int direction) {
+    static double[] turnPoint(double[] point, double direction) {
         double angle = -Math.toRadians(60 * direction), c = Math.cos(angle), s = Math.sin(angle);
         return new double[] { point[0] * c - point[1] * s, point[0] * s + point[1] * c };
     }

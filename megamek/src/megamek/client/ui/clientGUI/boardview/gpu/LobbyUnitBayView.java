@@ -21,16 +21,17 @@ import megamek.client.lobby.UnitConfigForm.Problem;
 import megamek.client.lobby.UnitConfigForm.Skill;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiFormField;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiSegmented;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiStepper;
-import megamek.client.ui.gdx.UiTabs;
-import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiFormField;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiSegmented;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiStepper;
+import megamek.client.ui.toolkit.UiTabs;
+import megamek.client.ui.toolkit.UiTextField;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Container;
@@ -228,7 +229,7 @@ final class LobbyUnitBayView {
         float spriteSize = size("control.lg") * 2;
         Table stack = new Table();
         for (int i = 0; i < Math.min(STACKED, sprites.size()); i++) {
-            Texture texture = GpuStartScreen.texture(sprites.get(i), true);
+            Texture texture = UiPixels.rgba(sprites.get(i), Texture.Filter.MIPMAP);
             textures.add(texture);
             Image image = new Image(new TextureRegionDrawable(texture), Scaling.FIT);
             float shown = (i == 0) ? spriteSize : spriteSize * .75f;
@@ -1193,7 +1194,7 @@ final class LobbyUnitBayView {
         if (image == null || picture == null) {
             return;
         }
-        Texture texture = GpuStartScreen.texture(picture, true);
+        Texture texture = UiPixels.rgba(picture, Texture.Filter.MIPMAP);
         textures.add(texture);
         image.setDrawable(new TextureRegionDrawable(texture));
     }

@@ -5,21 +5,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelMeshPart;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNodePart;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
+import org.megamek.render.FloatArray;
+import org.megamek.render.ShortArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /**
  * The one route builder of both kinds ({@link RailRoute}): small texture-free meshes, generated only on board edits and
@@ -48,8 +39,15 @@ final class BoardRail {
     static final float STREET_TOP = .15f * RailRoute.CONVENTIONAL_SCALE;
     /** The longest step between a draped rail's height samples, model px. */
     private static final float STEP = 3;
-    private static final Color BALLAST = new Color(.47f, .46f, .44f, 1), SLEEPER = new Color(.24f, .2f, .17f, 1);
-    private static final Color RAIL_SIDE = new Color(.42f, .29f, .2f, 1), RAIL_HEAD = new Color(.62f, .6f, .58f, 1);
+    private static final Color BALLAST = GpuColor.linear(.47f, .46f, .44f);
+    private static final Color SLEEPER = GpuColor.linear(.24f, .2f, .17f);
+    private static final Color RAIL_SIDE = GpuColor.linear(.42f, .29f, .2f);
+    private static final Color RAIL_HEAD = GpuColor.linear(.62f, .6f, .58f);
+    private static final Color MAGLEV_BASE = GpuColor.linear(.59f, .58f, .53f);
+    private static final Color MAGLEV_TOP = GpuColor.linear(.38f, .43f, .46f);
+    private static final Color GROOVE = GpuColor.linear(.035f, .04f, .04f);
+    private static final Color PANEL = GpuColor.linear(.16f, .17f, .17f);
+    private static final Color TORN = GpuColor.linear(.12f, .1f, .09f);
 
     private BoardRail() { }
 
@@ -494,51 +492,61 @@ final class BoardRail {
         return List.copyOf(result);
     }
 
-    static ModelData model(Layout layout) {
-        var builder = new MeshBuilder();
-        var attributes = new VertexAttribute[] { VertexAttribute.Position(), VertexAttribute.Normal(), VertexAttribute.ColorPacked() };
-        builder.begin(new VertexAttributes(attributes), GL20.GL_TRIANGLES);
+    /** Write the board's linear, unquantized vertex format directly. Picking reads the same indexed mesh. */
+    private static final class Rails {
+        final FloatArray vertices = new FloatArray();
+        final ShortArray indices = new ShortArray();
+
+        void vertex(Vector3 point, Vector3 normal, Color color) {
+            vertices.add(point.x, point.y, point.z);
+            vertices.add(normal.x, normal.y, normal.z);
+            vertices.add(color.r, color.g, color.b, 1);
+            vertices.add(0, 0);
+        }
+
+        void face() {
+            int a = vertices.size / RigidGlb.STRIDE - 4;
+            if (a + 3 > 0xffff) { throw new IllegalArgumentException("Rail mesh exceeds the vertex budget"); }
+            indices.add((short) a, (short) (a + 1), (short) (a + 2));
+            indices.add((short) (a + 2), (short) (a + 3), (short) a);
+        }
+    }
+
+    static RigidGlb.Data model(Layout layout) {
+        var builder = new Rails();
         for (int index = 0; index < layout.paths().size(); index++) {
             var path = layout.paths().get(index);
             var damage = Damage.of(layout, path);
             if (layout.kind() == RailRoute.Kind.MAGLEV) {
-                beam(builder, layout, path, damage, 2, 0, 2.4f, new Color(.59f, .58f, .53f, 1));
-                beam(builder, layout, path, damage, .7f, 2.4f, 4, new Color(.38f, .43f, .46f, 1));
+                beam(builder, layout, path, damage, 2, 0, 2.4f, MAGLEV_BASE);
+                beam(builder, layout, path, damage, .7f, 2.4f, 4, MAGLEV_TOP);
             } else {
                 track(builder, path, layout.streets().get(index), damage);
             }
         }
         String id = layout.kind() == RailRoute.Kind.MAGLEV ? "maglev" : "rail";
-        var mesh = new ModelMesh();
-        mesh.id = id;
-        mesh.attributes = attributes;
-        mesh.vertices = new float[builder.getNumVertices() * 7];
-        builder.getVertices(mesh.vertices, 0);
-        var part = new ModelMeshPart();
-        part.id = id; part.primitiveType = GL20.GL_TRIANGLES;
-        part.indices = new short[builder.getNumIndices()]; builder.getIndices(part.indices, 0);
-        mesh.parts = new ModelMeshPart[] { part };
-        var material = new ModelMaterial(); material.id = id; material.diffuse = new Color(Color.WHITE);
-        var nodePart = new ModelNodePart(); nodePart.meshPartId = part.id; nodePart.materialId = material.id;
-        var node = new ModelNode(); node.id = id; node.meshId = mesh.id;
-        node.parts = new ModelNodePart[] { nodePart };
-        var data = new ModelData(); data.id = id;
-        data.meshes.add(mesh); data.materials.add(material); data.nodes.add(node);
+        if (builder.indices.isEmpty()) { return null; }
+        var data = new RigidGlb.Data();
+        data.id = id;
+        data.addPiece(id, id, builder.vertices.shrink(), builder.indices.toArray());
+        RigidGlb.plainMaterial(data, id, new Color(Color.WHITE), .85f);
         return data;
     }
 
     /** The guideway's walkable/pickable bridge shape, taken from the exact same mesh as its cached visible model. */
     static BoardBridge.Shape guideway(BoardScene scene, BoardScene.Tile tile) {
         var route = BoardBridge.guidewayRoute(tile);
-        var mesh = model(layout(scene, tile, route)).meshes.first();
+        var data = model(layout(scene, tile, route));
         float scale = BoardGeometry.hexScale(), level = level(tile, route);
         var origin = BoardGeometry.center(tile.coords(), level);
         List<BoardBridge.Facet> faces = new ArrayList<>();
+        if (data == null) { return BoardBridge.shape(BoardScene.Surface.CONCRETE, level, faces); }
+        var mesh = data.meshes.getFirst();
         for (var part : mesh.parts) {
             for (int i = 0; i < part.indices.length; i += 3) {
                 Vector3[] p = new Vector3[3];
                 for (int j = 0; j < 3; j++) {
-                    int at = Short.toUnsignedInt(part.indices[i + j]) * 7;
+                    int at = Short.toUnsignedInt(part.indices[i + j]) * RigidGlb.STRIDE;
                     p[j] = new Vector3(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]).scl(scale).add(origin);
                 }
                 float z = new Vector3(p[1]).sub(p[0]).crs(new Vector3(p[2]).sub(p[0])).z;
@@ -548,7 +556,7 @@ final class BoardRail {
         return BoardBridge.shape(BoardScene.Surface.CONCRETE, level, faces);
     }
 
-    private static void beam(MeshBuilder mesh, Layout layout, List<Vector3> path, Damage damage,
+    private static void beam(Rails mesh, Layout layout, List<Vector3> path, Damage damage,
           float halfWidth, float low, float high, Color color) {
         var drawn = high > 2.4f && (damage.first() != null || damage.last() != null)
               ? path.stream().map(p -> damage.torn(p, new Vector3(p), 1)).toList() : path;
@@ -559,7 +567,6 @@ final class BoardRail {
             Vector3 p = drawn.get(i);
             float burn = damage.amount(path.get(i));
             Color shade = scorched(color, burn, .8f);
-            mesh.setColor(shade);
             Vector3 tangent = new Vector3(drawn.get(Math.min(i + 1, path.size() - 1)))
                   .sub(drawn.get(Math.max(0, i - 1)));
             // Endpoint sections stay square to the shared edge; their corners then match exactly on both sides.
@@ -581,18 +588,19 @@ final class BoardRail {
             side.scl(halfWidth);
             Vector3[] ring = { new Vector3(p).sub(side).add(0, 0, low), new Vector3(p).add(side).add(0, 0, low),
                   new Vector3(p).add(side).add(0, 0, high), new Vector3(p).sub(side).add(0, 0, high) };
-            if (previous == null) { quad(mesh, ring[3], ring[2], ring[1], ring[0]); }
+            if (previous == null) { quad(mesh, ring[3], ring[2], ring[1], ring[0], shade, shade); }
             else {
-                mesh.setColor(null);
                 for (int edge = 0; edge < 4; edge++) {
                     int next = (edge + 1) % 4;
                     // Smooth along the rail while retaining the rectangular profile's sharp edges.
-                    mesh.rect(vertex(previous[edge], previousNormals[edge], previousColor),
-                          vertex(previous[next], previousNormals[edge], previousColor),
-                          vertex(ring[next], normals[edge], shade), vertex(ring[edge], normals[edge], shade));
+                    mesh.vertex(previous[edge], previousNormals[edge], previousColor);
+                    mesh.vertex(previous[next], previousNormals[edge], previousColor);
+                    mesh.vertex(ring[next], normals[edge], shade);
+                    mesh.vertex(ring[edge], normals[edge], shade);
+                    mesh.face();
                 }
             }
-            if (i == path.size() - 1) { mesh.setColor(shade); quad(mesh, ring[0], ring[1], ring[2], ring[3]); }
+            if (i == path.size() - 1) { quad(mesh, ring[0], ring[1], ring[2], ring[3], shade, shade); }
             previous = ring;
             previousNormals = normals;
             previousColor = shade;
@@ -604,7 +612,7 @@ final class BoardRail {
      * panels and flange grooves sit below the exposed heads at {@link #STREET_TOP}. Sleepers fit whole pitches between
      * the line's ends, as road dashes fit between borders ({@link BoardRoad#fit}), so they continue evenly across every border.
      */
-    private static void track(MeshBuilder mesh, List<Vector3> path, List<Boolean> street, Damage damage) {
+    private static void track(Rails mesh, List<Vector3> path, List<Boolean> street, Damage damage) {
         int count = path.size();
         Vector3[] across = new Vector3[count];
         float[] along = new float[count];
@@ -613,7 +621,6 @@ final class BoardRail {
             across[i] = new Vector3(-tangent.y, tangent.x, 0).nor();
             if (i > 0) { along[i] = along[i - 1] + horizontalLength(new Vector3(path.get(i)).sub(path.get(i - 1))); }
         }
-        mesh.setColor(BALLAST);
         float[][] bed = { { -BALLAST_FOOT, BALLAST_SINK }, { -BALLAST_HALF, BALLAST_TOP }, { BALLAST_HALF, BALLAST_TOP },
               { BALLAST_FOOT, BALLAST_SINK } };
         for (int i = 1; i < count; i++) {
@@ -630,13 +637,11 @@ final class BoardRail {
         float gap = GAUGE_HALF * .1f;
         for (int i = 1; i < count; i++) {
             if (!street.get(i - 1) || !street.get(i)) { continue; }
-            mesh.setColor(.035f, .04f, .04f, 1);
-            infill(mesh, path, across, i, -SLEEPER_HALF, SLEEPER_HALF, STREET_TOP * .55f);
-            mesh.setColor(.16f, .17f, .17f, 1);
+            infill(mesh, path, across, i, -SLEEPER_HALF, SLEEPER_HALF, STREET_TOP * .55f, GROOVE);
             float inner = GAUGE_HALF - RAIL_HALF - gap, outer = GAUGE_HALF + RAIL_HALF + gap;
-            infill(mesh, path, across, i, -SLEEPER_HALF, -outer, STREET_TOP * .8f);
-            infill(mesh, path, across, i, -inner, inner, STREET_TOP * .8f);
-            infill(mesh, path, across, i, outer, SLEEPER_HALF, STREET_TOP * .8f);
+            infill(mesh, path, across, i, -SLEEPER_HALF, -outer, STREET_TOP * .8f, PANEL);
+            infill(mesh, path, across, i, -inner, inner, STREET_TOP * .8f, PANEL);
+            infill(mesh, path, across, i, outer, SLEEPER_HALF, STREET_TOP * .8f, PANEL);
         }
         for (float offset : new float[] { -GAUGE_HALF, GAUGE_HALF }) {
             for (int i = 1; i < count; i++) {
@@ -663,12 +668,10 @@ final class BoardRail {
                     corners[j] = damage.torn(path.get(i), at(path, across, i,
                           offset + (j < 2 ? -RAIL_HALF : RAIL_HALF), top - (j == 0 || j == 3 ? RAIL_HEIGHT : 0)), offset);
                 }
-                mesh.setColor(.12f, .1f, .09f, 1);
-                if (i == 0) { quad(mesh, corners[0], corners[1], corners[2], corners[3]); }
-                else { quad(mesh, corners[3], corners[2], corners[1], corners[0]); }
+                if (i == 0) { quad(mesh, corners[0], corners[1], corners[2], corners[3], TORN, TORN); }
+                else { quad(mesh, corners[3], corners[2], corners[1], corners[0], TORN, TORN); }
             }
         }
-        mesh.setColor(SLEEPER);
         float length = along[count - 1];
         float pitch = BoardRoad.fit(length, SLEEPER_PITCH);
         int segment = 1;
@@ -684,14 +687,14 @@ final class BoardRail {
     }
 
     /** A flush crossing strip following the same draped centre line and cross-sections as its rails. */
-    private static void infill(MeshBuilder mesh, List<Vector3> path, Vector3[] across, int end,
-          float left, float right, float height) {
+    private static void infill(Rails mesh, List<Vector3> path, Vector3[] across, int end,
+          float left, float right, float height, Color color) {
         quad(mesh, at(path, across, end - 1, left, height), at(path, across, end, left, height),
-              at(path, across, end, right, height), at(path, across, end - 1, right, height));
+              at(path, across, end, right, height), at(path, across, end - 1, right, height), color, color);
     }
 
     /** One sleeper across the track at {@code centre}, lying on the ballast: its top and its two long faces. */
-    private static void sleeper(MeshBuilder mesh, Vector3 centre, Vector3 side) {
+    private static void sleeper(Rails mesh, Vector3 centre, Vector3 side) {
         Vector3 forward = new Vector3(side.y, -side.x, 0).scl(SLEEPER_HALF_LENGTH), wide = new Vector3(side).scl(SLEEPER_HALF);
         Vector3[] low = new Vector3[4], high = new Vector3[4];
         for (int corner = 0; corner < 4; corner++) {
@@ -699,11 +702,11 @@ final class BoardRail {
             low[corner] = new Vector3(p).add(0, 0, BALLAST_TOP);
             high[corner] = new Vector3(p).add(0, 0, SLEEPER_TOP);
         }
-        quad(mesh, high[0], high[1], high[2], high[3]);
+        quad(mesh, high[0], high[1], high[2], high[3], SLEEPER, SLEEPER);
         // The short ends, 0.8 by 0.3 px, hide beside the rails' ballast; only the faces along the track show.
         for (int corner = 1; corner < 4; corner += 2) {
             int next = (corner + 1) % 4;
-            quad(mesh, low[corner], low[next], high[next], high[corner]);
+            quad(mesh, low[corner], low[next], high[next], high[corner], SLEEPER, SLEEPER);
         }
     }
 
@@ -717,23 +720,18 @@ final class BoardRail {
     }
 
     private static Color scorched(Color color, float damage, float strength) {
-        float shade = 1 - strength * damage;
+        if (damage == 0) { return color; }
+        float shade = GpuColor.linear(1 - strength * damage);
         return new Color(color).mul(shade, shade, shade, 1);
     }
 
-    private static MeshPartBuilder.VertexInfo vertex(Vector3 point, Vector3 normal, Color color) {
-        return new MeshPartBuilder.VertexInfo().setPos(point).setNor(normal).setCol(color);
-    }
-
-    /** Endpoint colours interpolate across each face and agree at shared rings, so the scorch has no segment bands. */
-    private static void quad(MeshBuilder mesh, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color from, Color to) {
+    /** Endpoint colours interpolate across each face and agree at shared rings, so scorch has no segment bands. */
+    private static void quad(Rails mesh, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color from, Color to) {
         Vector3 normal = new Vector3(b).sub(a).crs(new Vector3(c).sub(a)).nor();
-        mesh.setColor(null);
-        mesh.rect(vertex(a, normal, from), vertex(b, normal, to), vertex(c, normal, to), vertex(d, normal, from));
-    }
-
-    private static void quad(MeshBuilder mesh, Vector3 a, Vector3 b, Vector3 c, Vector3 d) {
-        Vector3 normal = new Vector3(b).sub(a).crs(new Vector3(c).sub(a)).nor();
-        mesh.rect(a, b, c, d, normal);
+        mesh.vertex(a, normal, from);
+        mesh.vertex(b, normal, to);
+        mesh.vertex(c, normal, to);
+        mesh.vertex(d, normal, from);
+        mesh.face();
     }
 }

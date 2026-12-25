@@ -15,12 +15,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardFrozenWaterfallTest {
     private static final Coords HIGH = new Coords(3, 3);
@@ -139,6 +139,25 @@ class BoardFrozenWaterfallTest {
         var exposed = cache.get(dry, dry.tile(HIGH));
         assertTrue(exposed.waterfalls.isEmpty() && exposed.frozenFalls().isEmpty() && exposed.waterFaces.isEmpty());
         assertEquals(1, cache.get(source, source.tile(HIGH)).waterfalls.size());
+    }
+
+    @Test
+    void shorelineDepthSeparatesCliffLevelsAndFollowsTheCurrentSurface() {
+        int direction = 3;
+        var scene = scene(direction, 1, false, false);
+        var wet = new BoardSurface(scene, scene.tile(HIGH));
+        var frozen = BoardScene.Landscape.of(scene, BoardScene.Environment.VACUUM, null).shown();
+        var ice = new BoardSurface(frozen, frozen.tile(HIGH));
+        for (var surface : List.of(wet, ice)) {
+            var depth = surface.waterDepthSampler();
+            for (var point : surface.waterBoundary(Math.floorMod(1 - direction, 6))) {
+                var lower = new Vector3(point).sub(0, 0, BoardGeometry.level());
+                float line = surface.waterHeight(point.x, point.y);
+                assertEquals(line - point.z, depth.applyAsDouble(point));
+                assertEquals(line - lower.z, depth.applyAsDouble(lower));
+                assertEquals(line - point.z, depth.applyAsDouble(new Vector3(point)));
+            }
+        }
     }
 
     @Test

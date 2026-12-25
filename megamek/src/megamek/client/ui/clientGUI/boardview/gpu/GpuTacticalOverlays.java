@@ -1,10 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -12,9 +13,9 @@ import java.util.function.Predicate;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardSource.UiPreferences.Overlays;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Image;
@@ -23,12 +24,9 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 
 /**
- * The Overlays popover (battle HUD layout, zone 4), which the utility bar's Overlays button opens under itself: while
- * deploying, deployment's expected damage, then checkboxes in four groups, two to a line, for the overlays that
- * can be visually busy. Each checkbox is one setting, the same in the 3D and the Tactical View (status badges and level
- * shading draw only in the Tactical View, so the 3D view greys them out): a View-menu item, which
- * the row runs and shows as selected (as the conditions card does), or a client setting, which the row toggles on the
- * Swing thread and shows as the published preferences have it. The popover keeps no state of its own.
+ * The utility bar's Overlays popover. Its rows reflect either the published View menu or client preferences.
+ * Status badges and level shading apply only to the Tactical View and remain settable in 3D. Expected damage
+ * is available during deployment and movement.
  */
 final class GpuTacticalOverlays implements GpuHud.Component {
     private static final String KEYS = "GpuBoard.hud.overlays.";
@@ -64,9 +62,13 @@ final class GpuTacticalOverlays implements GpuHud.Component {
     private final GpuHudState state;
     private final Table root = new Table();
     private final Label summary;
+    private int summaryCount = -1;
+    private String summaryKey;
     private final UiKit.Checkbox damage;
     private final List<UiKit.Checkbox> boxes = new ArrayList<>();
     private final List<UiTip> tips = new ArrayList<>();
+    /** The immutable menu snapshot searched for the displayed commands. */
+    private List<BoardScene.Command> menu;
     /** Each View row's item of the current frame, or null when it is missing; in the order of {@link #ROWS}. */
     private final BoardScene.Command[] items = new BoardScene.Command[ROWS.size()];
     /** Each View row's key as its tooltip names it, so the tooltip changes only with the key. */
@@ -87,6 +89,7 @@ final class GpuTacticalOverlays implements GpuHud.Component {
         head.add(ui.label(UiTheme.upper(text(KEYS + "title")), "hud-main", 13, UiTheme.TEXT)).left();
         head.add().expandX();
         summary = ui.label("", "hud-small", 11, UiTheme.MUTED);
+        summary.setName("overlay-summary");
         head.add(summary).right();
         root.add(head).row();
         root.add(new Image(ui.skin.getDrawable("rule"))).height(1).row();
@@ -162,6 +165,16 @@ final class GpuTacticalOverlays implements GpuHud.Component {
 
     @Override
     public void update(GpuHud.Inputs inputs) {
+        if (!root.isVisible()) {
+            // Drop the old menu's actions. GpuUtilityBar refreshes the rows before packing on open.
+            if (menu != null) {
+                menu = null;
+                Arrays.fill(items, null);
+            }
+            return;
+        }
+        boolean menuChanged = menu != inputs.frame().globalCommands();
+        menu = inputs.frame().globalCommands();
         Overlays overlays = inputs.preferences().overlays();
         boolean tactical = inputs.view().tactical();
         boolean viewChanged = !Boolean.valueOf(tactical).equals(tacticalShown);
@@ -179,8 +192,8 @@ final class GpuTacticalOverlays implements GpuHud.Component {
                           + (tactical ? "" : " " + text(KEYS + "tacticalOnly")));
                 }
             } else {
-                BoardScene.Command item = GpuBoardActions.menuItem(inputs.frame().globalCommands(), row.menuItem());
-                items[index] = item;
+                if (menuChanged) { items[index] = GpuBoardActions.menuItem(menu, row.menuItem()); }
+                BoardScene.Command item = items[index];
                 boolean available = item != null && item.enabled();
                 value = item != null && Boolean.TRUE.equals(item.selected());
                 box.setTouchable(available ? Touchable.enabled : Touchable.disabled);
@@ -205,10 +218,22 @@ final class GpuTacticalOverlays implements GpuHud.Component {
         if (damage.isTicked() != shown) {
             damage.ticked(shown);
         }
-        on += shown ? 1 : 0;
-        String key = inputs.preferences().binds().stream()
-              .filter(bind -> bind.command() == KeyCommandBind.TACTICAL_OVERLAYS && bind.keyCode() != 0)
-              .map(GpuBoardSource.Bind::text).filter(text -> !text.isEmpty()).findFirst().orElse("");
-        summary.setText(key.isEmpty() ? text(KEYS + "summary", on) : text(KEYS + "summaryKey", on, key));
+        updateSummary(on + (shown ? 1 : 0), inputs.preferences().binds());
+    }
+
+    private void updateSummary(int on, List<GpuBoardSource.Bind> binds) {
+        String key = "";
+        for (int i = 0; i < binds.size(); i++) {
+            var bind = binds.get(i);
+            if (bind.command() == KeyCommandBind.TACTICAL_OVERLAYS && bind.keyCode() != 0 && !bind.text().isEmpty()) {
+                key = bind.text();
+                break;
+            }
+        }
+        if (summaryCount != on || !key.equals(summaryKey)) {
+            summaryCount = on;
+            summaryKey = key;
+            summary.setText(key.isEmpty() ? text(KEYS + "summary", on) : text(KEYS + "summaryKey", on, key));
+        }
     }
 }

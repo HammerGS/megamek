@@ -19,7 +19,6 @@ import megamek.common.battlefieldSupport.BFSAssetType;
 import megamek.common.battlefieldSupport.BattlefieldSupportAsset;
 import megamek.common.battlefieldSupport.OverlayStyle;
 import megamek.common.battlefieldSupport.StripeDirection;
-import megamek.common.board.Coords;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.icons.Camouflage;
 import megamek.common.options.OptionsConstants;
@@ -32,7 +31,6 @@ import megamek.common.units.EntityWeightClass;
 import megamek.common.units.FighterSquadron;
 import megamek.common.units.Infantry;
 import megamek.common.units.Mek;
-import megamek.common.units.MobileStructure;
 import megamek.common.units.ProneCause;
 import megamek.common.units.ProtoMek;
 import megamek.common.units.QuadMek;
@@ -85,121 +83,15 @@ record UnitModelState(Structure structure, Appearance appearance, Pose pose) {
         }
     }
 
-    /**
-     * Where an advanced building's weapons sit in its drawn hex: the hex's height in levels, and each wall weapon's
-     * casemate. A weapon not listed rides the roof turret; {@code capital}: one of those is capital or sub-capital
-     * (BuildingConstruction#isCapital), so the turret is drawn at capital scale. The turret stands at {@code roofX},
-     * {@code roofY} off the hex's middle ({@link #roofSpot}).
-     */
-    record Building(int height, Map<Integer, Wall> walls, boolean capital, float roofX, float roofY) {
+    /** One armed hex. The roof carries the weapons without a wall, at capital scale if any of them is capital. */
+    record Building(int height, Map<Integer, Wall> walls, boolean capital, @Nullable BuildingMounts.Hull hull) {
         Building {
             walls = Map.copyOf(walls);
         }
-
-        Building(int height, Map<Integer, Wall> walls) {
-            this(height, walls, false, 0, 0);
-        }
     }
 
-    /**
-     * A wall weapon's casemate: the face it fires from, 0-5 clockwise from the building's front, whose three hexsides
-     * are its arc, and its floor, 0 for the ground floor; where the hull meets that face in a nose short of its hexside,
-     * that nose ({@link #nose}), else ({@code null}) its wall stands on the hexside.
-     */
-    record Wall(int face, int floor, @Nullable Nose nose) { }
-
-    /**
-     * An Angled hull's nose on a face (KitOutline#NOSE): two walls meeting on the face's axis, each leaning back toward
-     * the next face's nose, or, where the hex is joined across that next face, running out to the hex corner there;
-     * {@code before} the face counter-clockwise of it, {@code after} the one clockwise.
-     */
-    record Nose(boolean beforeJoined, boolean afterJoined) { }
-
-    /**
-     * The faces of a mobile structure's hex {@code hex}, 0-5 clockwise from the building's front, it is joined to another
-     * of its hexes across; null for a static building, whose walls stand on its hexsides.
-     */
-    private static boolean[] joined(AbstractBuildingEntity building, Coords hex) {
-        if (!(building instanceof MobileStructure) || hex == null) { return null; }
-        var footprint = building.getCoordsList();
-        boolean[] result = new boolean[6];
-        for (int face = 0; face < 6; face++) {
-            result[face] = footprint.contains(hex.translated((face + building.getFacing()) % 6));
-        }
-        return result;
-    }
-
-    private static boolean lone(boolean[] joined) {
-        int count = 0;
-        for (boolean face : joined) { count += face ? 1 : 0; }
-        return count == 1;
-    }
-
-    /**
-     * Where a mobile structure's hull, drawn Angled (BoardFeatures#mobile), meets face {@code face} of a hex joined
-     * across {@code joined}: a nose on every outside face but the far end of a hex joined on one side alone, which runs
-     * on almost to its hexside. A static building's walls stand on its hexsides: null.
-     */
-    private static Nose nose(boolean[] joined, int face) {
-        if (joined == null || lone(joined) && joined[(face + 3) % 6]) { return null; }
-        return new Nose(joined[(face + 5) % 6], joined[(face + 1) % 6]);
-    }
-
-    /**
-     * Where a mobile structure's roof turret stands in a hex joined across {@code joined}, off its middle, in the model's
-     * frame (face f's axis is (sin 60f, cos 60f)) and kit units (KitOutline): the point of the hex with the most room
-     * between the hull's walls (Nose) on its outside faces and the hexsides it shares, so a turret the hull's walls would
-     * leave overhanging moves toward the rest of the structure. A static building's, and a hex the hull leaves room
-     * evenly round, stand in the middle.
-     */
-    static float[] roofSpot(boolean[] joined) {
-        if (joined == null || java.util.stream.IntStream.range(0, 6).noneMatch(face -> joined[face])) { return new float[2]; }
-        // Each limit as {nx, ny, c}: the room inside it at (x, y) is nx * x + ny * y + c.
-        List<double[]> limits = new ArrayList<>();
-        for (int face = 0; face < 6; face++) {
-            double[] axis = axis(face);
-            if (joined[face] || lone(joined) && joined[(face + 3) % 6]) {
-                limits.add(new double[] { -axis[0], -axis[1], KitOutline.H });
-                continue;
-            }
-            double[] apex = { KitOutline.NOSE * axis[0], KitOutline.NOSE * axis[1] };
-            for (int side : new int[] { -1, 1 }) {
-                int next = (face + side + 6) % 6;
-                double angle = Math.toRadians(60 * face + 30 * side);
-                double[] end = joined[next] ? new double[] { KitOutline.R * Math.sin(angle), KitOutline.R * Math.cos(angle) }
-                      : new double[] { KitOutline.NOSE * axis(next)[0], KitOutline.NOSE * axis(next)[1] };
-                double dx = end[0] - apex[0], dy = end[1] - apex[1], length = Math.hypot(dx, dy);
-                double nx = dy / length, ny = -dx / length;
-                if (nx * apex[0] + ny * apex[1] > 0) { nx = -nx; ny = -ny; }
-                limits.add(new double[] { nx, ny, -(nx * apex[0] + ny * apex[1]) });
-            }
-        }
-        float bestX = 0, bestY = 0;
-        double best = room(limits, 0, 0);
-        for (int x = (int) -KitOutline.H; x <= KitOutline.H; x++) {
-            for (int y = (int) -KitOutline.H; y <= KitOutline.H; y++) {
-                double room = room(limits, x, y);
-                if (room > best + 1e-6) { best = room; bestX = x; bestY = y; }
-            }
-        }
-        return new float[] { bestX, bestY };
-    }
-
-    private static Building building(AbstractBuildingEntity armed, Coords hex, Map<Integer, Wall> walls, boolean capital) {
-        float[] roof = roofSpot(joined(armed, hex));
-        return new Building(hex == null ? 1 : armed.getHeight(hex), walls, capital, roof[0], roof[1]);
-    }
-
-    private static double[] axis(int face) {
-        double angle = Math.toRadians(60 * face);
-        return new double[] { Math.sin(angle), Math.cos(angle) };
-    }
-
-    private static double room(List<double[]> limits, double x, double y) {
-        double room = Double.MAX_VALUE;
-        for (double[] limit : limits) { room = Math.min(room, limit[0] * x + limit[1] * y + limit[2]); }
-        return room;
-    }
+    /** The weapon's face clockwise from the unit's front and its zero-based floor. */
+    record Wall(int face, int floor) { }
 
     /** Family-only structure; resting proportions never depend on transient gameplay height or posture. */
     record BodyForm(String configuration, int size, int turrets, List<FlightMember> fighters) {
@@ -298,12 +190,18 @@ record UnitModelState(Structure structure, Appearance appearance, Pose pose) {
         }
     }
 
+    UnitModelState withDead(boolean dead) {
+        return pose.dead() == dead ? this : new UnitModelState(structure, appearance,
+              new Pose(pose.proneCause(), pose.facing(), pose.secondaryFacing(), pose.form(), dead,
+                    pose.armsFlipped(), pose.hullDown(), pose.canHullDown()));
+    }
+
     static UnitModelState capture(Entity entity) {
         return capture(entity, null);
     }
 
     static UnitModelState capture(Entity entity, String unitIcon) {
-        return capture(entity, unitIcon, -1);
+        return capture(entity, unitIcon, -1, null);
     }
 
     /**
@@ -312,7 +210,7 @@ record UnitModelState(Structure structure, Appearance appearance, Pose pose) {
      * @param part the drawn part of a large unit, or -1 for all of it: an armed building drawn hex by hex captures only
      *             the equipment in that hex
      */
-    static UnitModelState capture(Entity entity, String unitIcon, int part) {
+    static UnitModelState capture(Entity entity, String unitIcon, int part, @Nullable BuildingMounts.Hull hull) {
         List<UnitModelEquipment.Mount> equipment = new ArrayList<>();
         Set<Integer> inoperable = new TreeSet<>();
         var armed = entity instanceof AbstractBuildingEntity building && UnitModelEquipment.armedStructure(building)
@@ -326,8 +224,7 @@ record UnitModelState(Structure structure, Appearance appearance, Pose pose) {
             }
             // A building's turret-mounted weapons ride its roof; one facing a wall fires from a casemate in it.
             if (armed != null && mount instanceof WeaponMounted weapon && UnitModelEquipment.wallMounted(armed, weapon)) {
-                walls.put(mount.getEquipmentNum(), new Wall(weapon.getFacing(), armed.getLocationLevel(mount.getLocation()),
-                      nose(joined(armed, armed.getLocationCoords(mount.getLocation())), weapon.getFacing())));
+                walls.put(mount.getEquipmentNum(), new Wall(weapon.getFacing(), armed.getLocationLevel(mount.getLocation())));
             } else if (armed != null && mount instanceof WeaponMounted && BuildingConstruction.isCapital(mount.getType())) {
                 capital = true;
             }
@@ -389,7 +286,7 @@ record UnitModelState(Structure structure, Appearance appearance, Pose pose) {
         return new UnitModelState(new Structure(movement, equipment, members, troopers,
               externalLamp, anatomy, form, UnitFamilyScale.forEntity(entity), unitIcon,
               entity instanceof ConvInfantry infantry ? infantry.activeFieldWeapons().size() : 0,
-              armed == null ? null : building(armed, hex, walls, capital)),
+              armed == null ? null : new Building(hex == null ? 1 : armed.getHeight(hex), walls, capital, hull)),
               new Appearance(inoperable, entity.isUsingSearchlight(), appearance, fighterAppearances,
                     UnitModelSelection.bodyStage(entity)),
               new Pose(entity instanceof Mek ? entity.getProneCause() : ProneCause.NONE,

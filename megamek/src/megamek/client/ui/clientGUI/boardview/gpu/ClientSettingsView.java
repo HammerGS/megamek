@@ -31,21 +31,20 @@ import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.DesignTokens.Palette;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiColorPicker;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiFileDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.settings.ClientSettingsForm;
 import megamek.client.ui.settings.SettingsForm;
 import megamek.client.ui.settings.SettingsForm.Page;
 import megamek.client.ui.settings.SettingsForm.Row;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiColorPicker;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiFileDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
@@ -56,6 +55,7 @@ import megamek.client.ui.widgets.VerticalGroup;
 import megamek.common.preference.ClientPreferences;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
 
 /**
  * The Client Settings on the shared settings screen ({@link GpuSettingsView}): the player's own preferences, which
@@ -142,6 +142,7 @@ final class ClientSettingsView {
     private ReportSample reports;
     private LogSample logs;
     private Actor restart;
+    private Actor graphicsRestart;
     private UiFileDialog files;
     private boolean applying;
     private boolean pending;
@@ -245,9 +246,10 @@ final class ClientSettingsView {
         @Override
         void marks(Row row, Table marks) {
             if (ClientPreferences.LOCALE.equals(row.name())) {
-                restart = kit.chip(Messages.getString("ClientSettings.display.restart"), UiKit.Tone.WARN, true);
-                restart.setName("client-restart");
-                marks.add(restart).padLeft(space("sm"));
+                restart = restartBadge(marks, "client-restart");
+            }
+            if (GUIPreferences.BOARD_VIEW_3D_GRAPHICS_CARD.equals(row.name())) {
+                graphicsRestart = restartBadge(marks, "client-graphics-restart");
             }
             if (ClientPreferences.USER_DIR.equals(row.name()) && form.userDirOverridden()) {
                 Actor launcher = kit.chip(Messages.getString("ClientSettings.files.launcher"), UiKit.Tone.WARN, true);
@@ -256,6 +258,13 @@ final class ClientSettingsView {
                       .setText(Messages.getString("CommonSettingsDialog.userDir.launcherOverride"));
                 marks.add(launcher).padLeft(space("sm"));
             }
+        }
+
+        private Actor restartBadge(Table marks, String name) {
+            Actor badge = kit.chip(Messages.getString("ClientSettings.display.restart"), UiKit.Tone.WARN, true);
+            badge.setName(name);
+            marks.add(badge).growY().padLeft(space("sm"));
+            return badge;
         }
 
         @Override
@@ -393,6 +402,10 @@ final class ClientSettingsView {
         }
         if (restart != null) {
             restart.setVisible(form.changed(ClientPreferences.LOCALE));
+        }
+        if (graphicsRestart != null) {
+            String selected = form.text(GUIPreferences.BOARD_VIEW_3D_GRAPHICS_CARD);
+            graphicsRestart.setVisible(!GpuGraphicsCard.active().name().equals(selected));
         }
         defaults.setDisabled(form.pages().stream().noneMatch(form::customized));
     }

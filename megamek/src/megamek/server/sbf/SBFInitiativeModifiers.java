@@ -182,14 +182,14 @@ final class SBFInitiativeModifiers {
         return inPlay && units().anyMatch(u -> u.hasAnySUAOf(COM, SCOM) && u.getInitiativeAbilities().contains(ability));
     }
 
-    /** Battle Computer, a quirk of BattleMech and vehicle Elements (Design Quirks Table, IO:BF p. 228). */
+    /** Battle Computer, a quirk of BattleMek and vehicle Elements (Design Quirks Table, IO:BF p. 228). */
     private static boolean hasBattleComputer(SBFUnit unit) {
         return unit.hasElementQuirk(OptionsConstants.QUIRK_POS_BATTLE_COMP, SBFElementType.BM, SBFElementType.V);
     }
 
     /**
      * The Unit's MHQ rating with its design quirks, IO:BF p. 228: Battle Computer "Unit with the Element add MHQ6";
-     * Command BattleMech "Unit with this Element adds MHQ3".
+     * Command BattleMek "Unit with this Element adds MHQ3".
      */
     static int mhq(SBFGame game, SBFUnit unit) {
         int mhq = unit.getMHQ();

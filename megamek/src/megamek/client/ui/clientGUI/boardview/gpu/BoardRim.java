@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Vector3;
 
 /** CPU cliff-top lightness masks on the Classic columns, shared by the bounded terrain workers. Art stays immutable. */
 final class BoardRim {
@@ -34,7 +34,7 @@ final class BoardRim {
 
     /**
      * The Classic column's plain hex: its whole art, with the rim along every edge above a lower neighbour. Liquid
-     * keeps its art. Cliffs get no stroke here: the Tactical View's ground layer strokes them (GpuHexGrid), in both
+     * keeps its art. Cliffs get no stroke here: the Tactical View's ground layer strokes them (VulkanHexGrid), in both
      * graphics (b11-scope).
      */
     BoardScene.Pixels column(BoardScene scene, BoardScene.Tile tile, BoardScene.Pixels art,
@@ -51,7 +51,7 @@ final class BoardRim {
                 patches.add(new Patch(edge, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, high));
                 continue;
             }
-            // A road ramps through the middle of this edge: its mouth stays clear, as the libGDX board's did.
+            // A road ramps through the middle of this edge: its mouth stays clear.
             float middle = BoardGeometry.corner(tile.coords(), 0, edge).dst(BoardGeometry.corner(tile.coords(), 0, edge + 1))
                   / BoardGeometry.hexScale() / 2;
             float mouth = BoardSurface.roadMouth(tile, neighbor, direction);
@@ -119,7 +119,7 @@ final class BoardRim {
                     sample(rim, u, v, albedo);
                     float alpha = albedo[3] / 255f * BLEND_OPACITY;
                     if (alpha <= 0) { continue; }
-                    // Match libGDX: use the original mask's gray around 128, weighted by its alpha and opacity.
+                    // Use the original mask's gray around 128, weighted by its alpha and opacity.
                     float shade = 1 + alpha * (albedo[0] / 128f - 1);
                     red *= shade;
                     green *= shade;
@@ -141,7 +141,7 @@ final class BoardRim {
         return Math.round(scratch[0]) << 24 | Math.round(scratch[1]) << 16 | Math.round(scratch[2]) << 8 | Math.round(scratch[3]);
     }
 
-    /** Match GL linear sampling, including the texel-centre convention and clamp-to-edge addressing. */
+    /** Match linear texture sampling, including the texel-centre convention and clamp-to-edge addressing. */
     private static void sample(BoardScene.Pixels pixels, float u, float v, float[] out) {
         float x = Math.clamp(u * pixels.width() - 0.5f, 0, pixels.width() - 1);
         float y = Math.clamp(v * pixels.height() - 0.5f, 0, pixels.height() - 1);

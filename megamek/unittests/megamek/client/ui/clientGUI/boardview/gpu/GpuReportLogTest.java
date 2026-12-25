@@ -210,6 +210,96 @@ class GpuReportLogTest {
         assertTrue(log.capture(history, 0, GamePhase.LOUNGE).entries().isEmpty());
     }
 
+    static List<Report> check(long id, Report reason, Report result, Report... consequences) {
+        var lines = new ArrayList<>(List.of(reason, result));
+        lines.addAll(List.of(consequences));
+        lines.forEach(line -> line.checkId = id);
+        result.checkResult = true;
+        return lines;
+    }
+
+    @Test
+    void repeatedMovementChecksKeepDistinctIdentitiesAcrossPacketsAndThePhaseReport() {
+        var unit = unit(42, "Cheetah F-11");
+        var checks = new ArrayList<Report>();
+        for (long id : List.of(-1L, -2L)) {
+            checks.addAll(check(id, new Report(2195).with(unit).add("0101").add("Rubble"),
+                  new Report(2190).add(6).add("4 + 2").add(dice(3)).choose(false)));
+        }
+        checks.addAll(check(-3, new Report(9600).with(unit).add("Immelmann"),
+              new Report(9601).add(5).add("4 + 1").add(dice(7)).choose(true)));
+        var log = new GpuReportLog();
+        log.movementChecks(checks, 1);
+        log.movementChecks(checks, 1);
+        var live = log.capture(List.of(), 1, GamePhase.MOVEMENT);
+        assertEquals(3, live.entries().size());
+        assertEquals(List.of(-1L, -2L, -3L), live.psr().stream().map(GpuReportLog.PsrItem::id).toList());
+        assertEquals("PSR FAILED", GpuEventLine.outcome(live.psr().getFirst(), true).text());
+        assertEquals("MANEUVER SUCCESSFUL", GpuEventLine.outcome(live.psr().getLast(), true).text());
+        var history = new ArrayList<>(List.of(new Report(2000)));
+        checks.stream().map(Report::new).forEach(history::add);
+        var end = log.capture(List.of(history), 1, GamePhase.MOVEMENT_REPORT);
+        assertEquals(live.psr(), end.psr());
+        assertEquals(3, end.entries().size());
+    }
+
+    @Test
+    void endPhaseDistinguishesRandomMovementAndRecoveryAndRequiresADisclosedControlHeader() {
+        var fighter = unit(42, "Shilone");
+        var target = new PilotingRollData(42, 9, "Base piloting skill");
+        var reports = List.of(new Report(5001), new Report(9310).with(fighter).add(2).add("Thrust; damage"),
+              new Report(2285).add(target.getDesc()), new Report(2290).add(1).add("Thrust"),
+              new Report(9315).add(target).add(dice(3)).choose(false), Report.subjectReport(9365, 42),
+              new Report(2290).add(2).add("damage"), new Report(9360).add(target).add(dice(5)).choose(true),
+              new Report(9345).with(fighter).add(target.getDesc()),
+              new Report(9350).add(target).add(dice(10)).choose(true),
+              unseen(new Report(9310).with(fighter).add(1).add("hidden")), new Report(2290).add(1).add("hidden"),
+              Report.subjectReport(9315, 42).add(target).add(dice(10)).choose(true));
+        var round = GpuReportLog.format(1, reports);
+        var rolls = round.psr();
+        assertTrue(round.entries().stream()
+              .anyMatch(entry -> entry.text().contains("regain control (" + target.getDesc())));
+        assertEquals(List.of("RANDOM MOVEMENT", "STILL OUT OF CONTROL", "CONTROL REGAINED"),
+              rolls.stream().map(item -> GpuEventLine.outcome(item, true).text()).toList());
+        assertEquals("Control roll 9+ · rolled 5", GpuEventLine.dice(rolls.get(1)));
+        assertTrue(rolls.stream().allMatch(item -> item.phase() == GamePhase.END && item.entityId() == 42));
+        assertEquals(List.of("Thrust", "damage", ""), rolls.stream().map(GpuReportLog.PsrItem::reasons).toList());
+        assertEquals(rolls, GpuReportLog.format(1, reports.stream().map(Report::new).toList()).psr());
+    }
+
+    @Test
+    void hiddenHighGChecksAndLiftOffNeverBecomeMovementResults() {
+        var fighter = unit(42, "Shilone");
+        var target = new PilotingRollData(42, 6, "High-G maneuver");
+        var log = new GpuReportLog();
+        log.movementChecks(check(-1, unseen(new Report(9330).with(fighter)),
+              Report.subjectReport(9335, 42).add(target, true).add(dice(5)).choose(false)), 1);
+        var history = List.of(List.of(new Report(2000), new Report(9320).with(fighter).add("Lift-off"),
+              new Report(9321).add(5).add("4 + 1").add(dice(7)).choose(true)));
+        assertTrue(log.capture(history, 1, GamePhase.MOVEMENT).psr().isEmpty());
+    }
+
+    @Test
+    void landingRequiresADisclosedAircraftAndItsOwnControlCheck() {
+        var aircraft = unit(42, "Cheetah F-11");
+        var header = new Report(9605).with(aircraft).add("Clear terrain");
+        var roll = new Report(9606).add("6").add("4 + 2").add(dice(3)).choose(false);
+        var damage = new Report(9609).indent().with(aircraft).add(30).add(3);
+        var log = new GpuReportLog();
+        var reports = List.of(List.of(new Report(2000)));
+        log.capture(reports, 1, GamePhase.MOVEMENT);
+        log.movementChecks(check(-1, header, roll, damage), 1);
+        assertEquals(30, log.capture(reports, 1, GamePhase.MOVEMENT).psr().getFirst().damage());
+        assertTrue(log.capture(List.of(reports.getFirst(), List.of()), 2, GamePhase.MOVEMENT).psr().isEmpty());
+        unseen(header);
+        unseen(damage);
+        log.movementChecks(check(-2, header, roll, damage), 2);
+        assertTrue(log.capture(List.of(reports.getFirst(), List.of()), 2, GamePhase.MOVEMENT).psr().isEmpty());
+        assertTrue(GpuReportLog.format(1, List.of(new Report(4000),
+              new Report(9320).with(aircraft).add("successful ramming attack"),
+              new Report(9606).add(6).add("4 + 2").add(dice(3)).choose(false))).psr().isEmpty());
+    }
+
     /** The PSR lines exactly as TWGameManager writes them (doSkillCheckWhileMoving, resolvePilotingRolls). */
     @Test
     void pilotingRollsBecomeItemsWithTheirUnitTargetNumberRollResultAndReasons() {

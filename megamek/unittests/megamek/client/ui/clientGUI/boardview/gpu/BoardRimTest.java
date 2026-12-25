@@ -10,10 +10,10 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardRimTest {
     private static final Coords CENTER = new Coords(3, 3);
@@ -82,7 +82,7 @@ class BoardRimTest {
         assertEquals(128, pixel & 255, "RGB overflow must never set alpha bits");
     }
 
-    /** The libGDX branch's lightness rule, weighted by the original mask's coverage and opacity. */
+    /** The rim lightness rule, weighted by the original mask's coverage and opacity. */
     private static float shade(int gray, float coverage) {
         return 1 + coverage * BoardRim.BLEND_OPACITY * (gray / 128f - 1);
     }

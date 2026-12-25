@@ -1,25 +1,25 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import org.megamek.render.math.Color;
 
 /**
  * Hint line above the dock: the mouse gestures of the phase and the view, with the current keys (C.1 G4, L11). A bot
@@ -119,7 +119,7 @@ final class GpuHintLine implements GpuHud.Component {
 
     @Override
     public void update(GpuHud.Inputs inputs) {
-        // While the camera flies, Free Flight's keys replace the board's gestures (the old GL UI's help line).
+        // While the camera flies, Free Flight's keys replace the board's gestures.
         List<String> items = camera.firstPerson() ? flight() : items(inputs, state.deployOverlay);
         GpuBattleStatus.Snapshot deploying = inputs.frame().status();
         GpuBattleStatus.UnitStatus waiting = deploying.myTurn() && deploying.phase().isDeployment()
@@ -208,13 +208,13 @@ final class GpuHintLine implements GpuHud.Component {
         int pending = inputs.frame().panels().los().pending();
         GpuBattleStatus.Snapshot status = inputs.frame().status();
         if (pending == 0 && status.myTurn() && status.phase().isDeployment()) {
-            // Deployment: place, face by dragging from the unit when its facing means anything; the queue's chips
-            // show the overlays.
+            // Deployment: place, then face with the ground ring or a flight's drag.
             GpuBattleStatus.UnitStatus actor = GpuHudState.unit(status, status.actorId());
             List<String> deploying = new ArrayList<>(List.of(text("GpuBoard.hud.mouse.leftClick"),
                   text("GpuBoard.hud.hint.place")));
             if (actor == null || actor.turns()) {
-                deploying.addAll(List.of(text("GpuBoard.hud.mouse.leftDrag"), text("GpuBoard.hud.hint.face")));
+                deploying.addAll(List.of(text(GpuFacingRing.covers(inputs.frame()) ? "GpuBoard.hud.mouse.chevron"
+                      : "GpuBoard.hud.mouse.leftDrag"), text("GpuBoard.hud.hint.face")));
             }
             deploying.addAll(List.of(key(preferences, KeyCommandBind.DONE), text("GpuBoard.hud.deploy.confirm")));
             deploying.addAll(List.of(text("GpuBoard.hud.mouse.rightDrag"), text("GpuBoard.hud.hint.pan"),

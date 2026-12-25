@@ -1,6 +1,5 @@
 #version 450
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-#define VK_BOARD
 #define UNIT_SPLASH
 // SPLASH_LIGHTING
 layout(location=0) in vec2 uv;

@@ -53,6 +53,7 @@ import megamek.client.ui.clientGUI.tooltip.HexTooltip;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
 import megamek.client.ui.panels.phaseDisplay.DeploymentHelper;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
+import megamek.client.ui.panels.phaseDisplay.WeaponDeclarationDisplay;
 import megamek.client.ui.tileset.MMStaticDirectoryManager;
 import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.client.ui.util.UIUtil;
@@ -91,7 +92,7 @@ import megamek.common.units.EntityVisibilityUtils;
 import megamek.common.units.Infantry;
 import megamek.common.units.LandAirMek;
 import megamek.common.units.Mek;
-import megamek.common.units.MobileStructure;
+import megamek.common.units.ProneCause;
 import megamek.common.units.QuadVee;
 import megamek.common.units.Targetable;
 import megamek.common.units.Terrain;
@@ -119,8 +120,8 @@ final class GpuBoardSource implements BoardSource {
      * MegaMek's movement envelope stays.
      */
     private final BoardTacticalMarks tacticalMarks = new BoardTacticalMarks();
-    /** The work under way as ghosts, and the marks and tiles they were built from (EDT); see {@link #workGhosts}. */
-    private volatile GpuEditorPreview.Data workGhosts = GpuEditorPreview.Data.NONE;
+    /** The work under way as ghosts, and the marks and tiles they were built from (EDT). */
+    private GpuEditorPreview.Data workGhosts = GpuEditorPreview.Data.NONE;
     private List<TacticalMark> workMarks = List.of();
     private List<BoardScene.Tile> workTiles = List.of();
     private Map<Coords, Integer> workDigging = Map.of();
@@ -150,13 +151,15 @@ final class GpuBoardSource implements BoardSource {
     private final GpuFirePreview preview;
     private final GpuChat chat;
     private final GpuToasts toasts = new GpuToasts(this);
+    /** Published at END_OF_GAME, before the first victory frame. */
+    volatile GpuBattleResults.Model results;
     private final GpuLosResult los = new GpuLosResult(this);
     private final GpuPlayers players = new GpuPlayers(this);
     private final GpuBots bots = new GpuBots(this);
     private final GpuBotOrders botOrders = new GpuBotOrders(this, bots, GpuBotOrders.clientOf(this));
     /** EDT: the last published panel bundle, kept while every part is equal. */
     private GpuHudData panels = GpuHudData.EMPTY;
-    /** Set by the GL thread; each capture uses them only while the unit is still identified or owned. */
+    /** Set by the render thread; each capture uses them only while the unit is still identified or owned. */
     private volatile int cardUnit = Entity.NONE;
     private volatile int ownCardUnit = Entity.NONE;
     private volatile int focusUnit = Entity.NONE;
@@ -214,7 +217,7 @@ final class GpuBoardSource implements BoardSource {
     private volatile long userCenter = -1;
     /** EDT-confined stack of native modal dialogs; only the newest is shown, so they are answered LIFO. */
     private final Deque<PendingDialog> pendingDialogs = new ArrayDeque<>();
-    /** Its newest unanswered dialog for the GL thread, read without any monitor and never part of a {@link Frame}. */
+    /** Its newest unanswered dialog for the render thread, read without any monitor and never part of a {@link Frame}. */
     private volatile GpuBoardWindow.DialogRequest dialog;
     private Runnable detachDialogs;
     private long dialogSequence;
@@ -235,7 +238,7 @@ final class GpuBoardSource implements BoardSource {
     private Coords contextCoords;
     private int contextUnitId = Entity.NONE;
     private boolean contextSelectionCleared;
-    /** One pointer sample from the GL thread, captured together on the EDT. */
+    /** One pointer sample from the render thread, captured together on the EDT. */
     private record HoverPoint(Coords coords, float pointedZ) { }
     private volatile HoverPoint hoverPoint = new HoverPoint(null, Float.NaN);
     /** The deployment ghost's hex and facing while a press-drag aims it, or null while it follows the pointer. */
@@ -263,21 +266,21 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: holds the deployment ghost on {@code hex} facing {@code facing} (a press-drag turning it before the
+     * Render thread: holds the deployment ghost on {@code hex} facing {@code facing} (a press-drag turning it before the
      * placement), instead of under the pointer facing the board's centre.
      */
     void pinDeploymentPreview(Coords hex, int facing) {
         deployPin = hex == null ? null : new DeployPin(hex, facing);
     }
 
-    /** GL thread: hides deployment's ghost while the HUD's selection is cleared and no unit is being deployed. */
+    /** Render thread: hides deployment's ghost while the HUD's selection is cleared and no unit is being deployed. */
     void holdDeploymentPreview(boolean held) {
         previewHeld = held;
     }
 
     private volatile boolean previewHeld;
 
-    /** GL thread: the deployment ghost follows the pointer again. */
+    /** Render thread: the deployment ghost follows the pointer again. */
     void unpinDeploymentPreview() {
         DeployPin pin = deployPin;
         if (pin != null) {
@@ -335,7 +338,7 @@ final class GpuBoardSource implements BoardSource {
 
     private volatile HeightChoice heightChoice = HeightChoice.NONE;
 
-    /** GL thread: the placed unit's height choice, {@link HeightChoice#NONE} while there is none. */
+    /** Render thread: the placed unit's height choice, {@link HeightChoice#NONE} while there is none. */
     HeightChoice heightChoice() {
         return heightChoice;
     }
@@ -370,7 +373,7 @@ final class GpuBoardSource implements BoardSource {
 
     private volatile FormChoice formChoice = FormChoice.NONE;
 
-    /** GL thread: the deploying or entering unit's starting mode choice, {@link FormChoice#NONE} while there is none. */
+    /** Render thread: the deploying or entering unit's starting mode choice, {@link FormChoice#NONE} while there is none. */
     FormChoice formChoice() {
         return formChoice;
     }
@@ -404,7 +407,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: starts the deploying unit {@code unitId} in conversion {@code mode} instead, if it still deploys, or
+     * Render thread: starts the deploying unit {@code unitId} in conversion {@code mode} instead, if it still deploys, or
      * has the walk-on unit enter in it, if it still may choose.
      */
     void setStartingMode(int unitId, int mode) {
@@ -435,7 +438,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: deploys the placed unit {@code unitId} at {@code height} instead, if it is still the one placed, or
+     * Render thread: deploys the placed unit {@code unitId} at {@code height} instead, if it is still the one placed, or
      * has the walk-on unit enter at it, if it still may choose.
      */
     void setPlacedHeight(int unitId, int height) {
@@ -456,7 +459,7 @@ final class GpuBoardSource implements BoardSource {
         });
     }
 
-    /** GL thread: turns the placed unit {@code unitId} one hexside, left for a negative step, if it is still placed. */
+    /** Render thread: turns the placed unit {@code unitId} one hexside, left for a negative step, if it is still placed. */
     void turnPlaced(int unitId, int step) {
         SwingUtilities.invokeLater(() -> {
             if (!acceptsInput()) {
@@ -471,10 +474,21 @@ final class GpuBoardSource implements BoardSource {
         });
     }
 
+    void facePlaced(int unitId, Coords at, int board, int facing) {
+        command(() -> {
+            if (phasePanel.get() instanceof DeploymentDisplay deployment) {
+                Entity unit = deployment.currentEntity();
+                if (unit != null && unit.getId() == unitId && at.equals(unit.getPosition()) && unit.getBoardId() == board) {
+                    deployment.facePlaced(facing);
+                }
+            }
+        });
+    }
+
     private volatile GpuDeploySetup.Choice setupChoice = GpuDeploySetup.Choice.NONE;
 
     /**
-     * GL thread: the deploying unit's starting setup tiles, or a walk-on unit's while it sets up its entry;
+     * Render thread: the deploying unit's starting setup tiles, or a walk-on unit's while it sets up its entry;
      * {@link GpuDeploySetup.Choice#NONE} while it has none.
      */
     GpuDeploySetup.Choice setupChoice() {
@@ -491,7 +505,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: sets the deploying unit {@code unitId}'s setup tile {@code tileId} to its state {@code index}, if the
+     * Render thread: sets the deploying unit {@code unitId}'s setup tile {@code tileId} to its state {@code index}, if the
      * unit still deploys, or still sets up its walk-on entry, and has that choice.
      */
     void setSetup(int unitId, String tileId, int index) {
@@ -534,7 +548,7 @@ final class GpuBoardSource implements BoardSource {
 
     private volatile WalkOnEntry walkOnEntry = WalkOnEntry.NONE;
 
-    /** GL thread: the selected walk-on unit's entry, {@link WalkOnEntry#NONE} for any other unit. */
+    /** Render thread: the selected walk-on unit's entry, {@link WalkOnEntry#NONE} for any other unit. */
     WalkOnEntry walkOnEntry() {
         return walkOnEntry;
     }
@@ -554,7 +568,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: has the walk-on unit {@code unitId}, placed on its entry hex, enter, its setup settled, so the move is
+     * Render thread: has the walk-on unit {@code unitId}, placed on its entry hex, enter, its setup settled, so the move is
      * planned next; or ({@code enter} false) takes it back to setting up its entry.
      */
     void setEntered(int unitId, boolean enter) {
@@ -568,7 +582,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: a deployment double click's second half, after its click: MegaMek's Done deploys the unit, while the
+     * Render thread: a deployment double click's second half, after its click: MegaMek's Done deploys the unit, while the
      * click left it placed on {@code coords} of the shown board. A click that placed nothing deploys nothing.
      */
     void deployAt(Coords coords) {
@@ -646,7 +660,11 @@ final class GpuBoardSource implements BoardSource {
                 onSwing(() -> {
                     if (!closed) {
                         captureReports();
-                        reports.live(event.getReport(), view.game.getRoundCount(), view.game.getPhase());
+                        if (event.isMovementCheck()) {
+                            reports.movementChecks(event.getReports(), view.game.getRoundCount());
+                        } else {
+                            reports.live(event.getReport(), view.game.getRoundCount(), view.game.getPhase());
+                        }
                         refresh();
                     }
                 });
@@ -902,14 +920,24 @@ final class GpuBoardSource implements BoardSource {
                 points.add(point);
             }
         }
-        // A walk-on replay starts a hex beyond the board edge, so the unit walks in rather than appearing there.
+        boolean vectorFlight = entity.isAero() && board.isSpace() && view.game.useVectorMove()
+              && (type == EntityMovementType.MOVE_SAFE_THRUST || type == EntityMovementType.MOVE_OVER_THRUST);
+        if (vectorFlight) {
+            vectorTravel(points);
+        }
+        BoardScene.Waypoint vectorApproach = null;
         if (walkedOn && start == null && !points.isEmpty() && points.getFirst().footprint().size() <= 1) {
             BoardScene.Waypoint entry = points.getFirst();
             Coords beyond = offBoardBehind(entry.coords(), Math.round(entry.facing()), view.getBoard()::contains);
             if (beyond != null) {
-                points.addFirst(new BoardScene.Waypoint(beyond, entry.elevation(), entry.facing(), entry.proneCause(),
+                var approach = new BoardScene.Waypoint(beyond, entry.elevation(), entry.facing(), entry.proneCause(),
                       entry.aeroState(), entry.footprint().isEmpty() ? List.of() : List.of(beyond), entry.form(),
-                      entry.fallSide(), entry.hullDown()));
+                      entry.fallSide(), entry.hullDown());
+                if (vectorFlight && points.size() > 1) {
+                    vectorApproach = approach;
+                } else {
+                    points.addFirst(approach);
+                }
             }
         }
         // An infantry path carries no posture: troops that hit the deck lie down where their movement ends.
@@ -948,9 +976,45 @@ final class GpuBoardSource implements BoardSource {
                   && frame.scene().units().stream()
                         .anyMatch(unit -> unit.id() == entityId && samePlace(unit.location(), captured.location()));
             if (view == movingView && !shown) {
+                // Keep the artificial approach separate so normal corner smoothing cannot bend the drift.
+                if (vectorApproach != null && captured != null) {
+                    var entry = points.getFirst();
+                    queueMovement(entity, captured.at(entry), List.of(vectorApproach, entry), type, jumpMP, movementMP);
+                }
                 queueMovement(entity, captured, points, type, jumpMP, movementMP);
             }
             publishScene(next, false);
+        }
+    }
+
+    /** The server lists crossed hexes for the rules. Replay the rotations at departure, then one straight drift. */
+    private static void vectorTravel(List<BoardScene.Waypoint> points) {
+        if (points.size() < 2) {
+            return;
+        }
+        Coords origin = points.getFirst().coords();
+        int first = 1;
+        while (first < points.size() && points.get(first).coords().equals(origin)) {
+            first++;
+        }
+        if (first == points.size()) {
+            return;
+        }
+        var departure = points.get(first - 1);
+        var arrival = points.getLast();
+        for (int i = first; i < points.size(); i++) {
+            var point = points.get(i);
+            if (point.aeroState() != BoardScene.AeroState.AIRBORNE || !Objects.equals(point.form(), departure.form())
+                  || UnitMotion.changesPosture(departure, point)) {
+                return;
+            }
+        }
+        points.subList(first, points.size() - 1).clear();
+        if (departure.facing() != arrival.facing()) {
+            // Some updates include the new facing only on the first hex of travel.
+            points.add(first, new BoardScene.Waypoint(origin, departure.elevation(), arrival.facing(),
+                  departure.proneCause(), departure.aeroState(), departure.footprint(), departure.form(),
+                  departure.fallSide(), departure.hullDown()));
         }
     }
 
@@ -1030,7 +1094,7 @@ final class GpuBoardSource implements BoardSource {
               (attacker != null) && visible(attacker));
     }
 
-    /** Copy authorized, then-visible appearance once; no Entity reaches the GL thread. */
+    /** Copy authorized, then-visible appearance once; no Entity reaches the render thread. */
     private void captureCombat(megamek.common.event.GameAttackResolvedEvent event) {
         requireSwingThread();
         var result = event.result();
@@ -1071,9 +1135,10 @@ final class GpuBoardSource implements BoardSource {
         var firing = unit(attacker, firingPart,
               firingPart < 0 ? result.attacker().coords() : attacker.getSecondaryPositions().get(firingPart), false, usedImages);
         if (result.shot() != null && result.shot().launch() != null) {
-            firing = inForm(firing, attacker, unitWaypoint(attacker, result.attacker().coords(),
-                  result.attacker().elevation(), result.attacker().facing(), attacker.getAltitude(), result.attacker().form()),
-                  result.attacker().form());
+            var launch = result.shot().launch();
+            var pose = unitWaypoint(attacker, launch.coords(), launch.elevation(), launch.facing(),
+                  attacker.getAltitude(), launch.form());
+            firing = inForm(result.shot().flightPass() ? firing.at(pose) : firing, attacker, pose, launch.form());
         }
         // A building drawn hex by hex is hit on the armed hex shot at; a shot at an unarmed hex has only its impact point.
         boolean targetByHex = target != null && drawnByHex(target);
@@ -1105,10 +1170,26 @@ final class GpuBoardSource implements BoardSource {
             // No death plays after an attack resolved after it.
             queueDeaths(true);
             var combat = new BoardScene.Combat(result, firing, receiving, destination,
-                  target != null && target.isConventionalInfantry(), attacker.isOffBoard(), attacker.isClan());
+                  target != null && target.isConventionalInfantry(), attacker.isOffBoard(), attacker.isClan(),
+                  flightLeg(attacker, result));
             if (result.kind() == megamek.common.ResolvedAttack.Kind.DEATH) { deaths.add(combat); }
             else { queueAnimation(combat); }
         }
+    }
+
+    private BoardScene.FlightLeg flightLeg(Entity actor, megamek.common.ResolvedAttack result) {
+        if (result.shot() == null || !result.shot().flightPass() || actor.getGroundAttack() == null) { return null; }
+        var launch = result.shot().launch();
+        var track = actor.getPassedThrough();
+        int index = actor.getGroundAttack().launchIndex(track, result.target().coords());
+        if (index < 0 || !track.get(index).equals(launch.coords())) { return null; }
+        return new BoardScene.FlightLeg(index == 0 ? null : flightPoint(actor, launch, track.get(index - 1)),
+              index + 1 == track.size() ? null : flightPoint(actor, launch, track.get(index + 1)));
+    }
+
+    private BoardScene.Waypoint flightPoint(Entity actor, UnitLocation launch, Coords cell) {
+        if (launch.coords().distance(cell) != 1 || !board.contains(cell)) { return null; }
+        return unitWaypoint(actor, cell, launch.elevation(), launch.facing(), actor.getAltitude(), launch.form());
     }
 
     /**
@@ -1352,7 +1433,7 @@ final class GpuBoardSource implements BoardSource {
         if (frame != null && frame.boardGeneration() == next.boardGeneration()) {
             queueAttachments(frame.scene(), next.scene());
         }
-        // The trees the attack being resolved took down break away from it as this checkpoint shows (GpuTerrain#breakTrees);
+        // The trees the attack being resolved took down break away from it as this checkpoint shows;
         // a strike's its own completion fells.
         boolean attacking = !treeHexes.isEmpty() && view.game.getRoundCount() == treeHitRound
               && view.game.getPhase() == treeHitPhase;
@@ -1412,11 +1493,8 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * The units whose weight brings down the structure they step or jump onto in the movement phase. A walker's path
-     * stops before that step, and the server sends only where it fell (MovePathHandler): it walks on from where it was
-     * last shown onto the structure's deck, or into the building at the height it came from ({@code steps}). A jump's
-     * path lands on the roof, and its walk ends there, before the fall the capture appended to it. Each stands on the
-     * structure as a load of the returned transition and falls with it ({@code falls}).
+     * Split a walk or jump onto a structure at the last upright point on the deck. If the route stops one hex
+     * short, reconstruct the step onto it from the old board. The unit loads the structure before it falls with it.
      */
     private BoardScene.TileTransition stepsOnto(BoardScene.TileTransition transition, Frame next,
           List<BoardScene.Movement> steps, List<BoardScene.Movement> falls) {
@@ -1442,7 +1520,8 @@ final class GpuBoardSource implements BoardSource {
                 int landed = -1;
                 for (int index = 0; index < path.size(); index++) {
                     var point = path.get(index);
-                    if (point.coords().equals(collapse.coords()) && point.elevation() > before.elevation()) { landed = index; }
+                    if (point.coords().equals(collapse.coords()) && point.elevation() > before.elevation()
+                          && point.proneCause() != ProneCause.FORCED) { landed = index; }
                 }
                 if (landed < 1) { continue; }
                 on = path.get(landed);
@@ -1975,7 +2054,7 @@ final class GpuBoardSource implements BoardSource {
         // The movement plan before the tactical capture, which leaves out what the plan draws (G4).
         // A hex pick takes the board's clicks, so the pointer previews no move or shot meanwhile.
         Coords hover = view.getHexPick() == null ? pointer.coords() : null;
-        GpuMovePlan.Snapshot move = moves.capture(panel, hover, pointer.pointedZ());
+        GpuMovePlan.Snapshot move = moves.capture(panel, hover, pointer.pointedZ(), status);
         Point light = view.getTerrainLightDirection();
         var rulerSnapshot = los.capture();
         // MegaMek's own path steps stay hidden while the plan draws the route, and while a walk-on unit sets up its entry
@@ -2000,17 +2079,17 @@ final class GpuBoardSource implements BoardSource {
         BoardScene scene = new BoardScene(view.getBoardId(), board.getWidth(), board.getHeight(), markedTiles(board, roster), roster,
               List.of(), actorId, view.game.getPhase().localizedName(), commands,
               light == null || light.x == 0 && light.y == 0 ? null : new BoardScene.Light(light.x, -light.y),
-              firingLines(), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(
+              firingLines(panel), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(
                     range.coords(), range.borders(), TacticalStyle.rangeColor(range.bracket()).getRGB(),
                     TacticalStyle.rangeText(range.bracket()))).toList(),
-              markers, tacticalMarks.capture(view, ownSteps, move.active() && move.traits().flight() != null,
+              markers, tacticalMarks.capture(view, ownSteps,
+                    move.active() && move.traits().flight() != null ? move.entityId() : Entity.NONE,
                     Stream.concat(transportMarks(move).stream(), spheroidReach(board, move).stream()).toList())
                     .withRuler(rulerSnapshot.ruler()),
               view.getRangeLabels().stream().map(label -> new BoardScene.RangeLabel(label.coords(),
                     TacticalStyle.rangeColor(label.bracket()).getRGB(),
                     TacticalStyle.rangeText(label.bracket()))).toList(), fieldOfView,
-              view.electronicWarfare(), designations(), starShells());
-        captureWorkGhosts(board, units);
+              view.electronicWarfare(), designations(), starShells(), null, captureWorkGhosts(board, units));
         // The report log before the chat, whose round lines read it with the status (plan O6).
         GpuReportLog.Snapshot log = sbf != null ? sbf.reports() : captureReports();
         chat.roundLines(status, log);
@@ -2043,8 +2122,17 @@ final class GpuBoardSource implements BoardSource {
                   : new MapMenu.ContextTools(status.myTurn() && status.phase().isMovement() && move.planner(),
                   move.mode() != GpuMovePlan.Mode.JUMP, status.myTurn() && actorId != Entity.NONE ? actorId : focus,
                   target != null && !target.primary(), target != null, false, true);
-            nextContext = new BoardScene.Context(contextCoords, contextUnitId,
-                  actions.contextCommands(contextCoords, contextUnitId, tools), contextSelectionCleared);
+            var context = actions.contextCommands(contextCoords, contextUnitId, tools);
+            Entity unit = view.game.getEntity(contextUnitId);
+            // The read-only network view lists allies too, but only an operational Nova of our own grants access.
+            if (unit != null && owned(unit) && unit.hasNovaCEWS()) {
+                BoardScene.Command nova = GpuBoardActions.menuItem(nextGlobal, ClientGUI.VIEW_NOVA_NETWORKS);
+                if (nova != null) {
+                    context = new ArrayList<>(context);
+                    context.add(nova);
+                }
+            }
+            nextContext = new BoardScene.Context(contextCoords, contextUnitId, context, contextSelectionCleared);
         }
         if (sbf == null) {
             // The enemy's arcs are the TW status's own (an SBF formation has no facing)
@@ -2189,13 +2277,13 @@ final class GpuBoardSource implements BoardSource {
      * EDT: bridges being built, hexes being fortified, rubble being cleared and trenches being dug, as the hexes will be
      * when the work is done; rebuilt when that work or the board's tiles change.
      */
-    private void captureWorkGhosts(Board board, List<BoardScene.Unit> units) {
+    private GpuEditorPreview.Data captureWorkGhosts(Board board, List<BoardScene.Unit> units) {
         List<TacticalMark> work = view.getMarks().stream().filter(mark -> mark instanceof TacticalMark.BridgeBuild
               || mark instanceof TacticalMark.Fortify || mark instanceof TacticalMark.RubbleClear
               || mark instanceof TacticalMark.DugIn dugIn && !dugIn.complete()).toList();
         // A trench being dug shows the holes of the figures digging it.
         Map<Coords, Integer> digging = digging(board, units);
-        if (work.equals(workMarks) && tiles == workTiles && digging.equals(workDigging)) { return; }
+        if (work.equals(workMarks) && tiles == workTiles && digging.equals(workDigging)) { return workGhosts; }
         workMarks = work;
         workTiles = tiles;
         workDigging = digging;
@@ -2216,6 +2304,7 @@ final class GpuBoardSource implements BoardSource {
             BoardScene.Tile tile = terrain.preview(board, coords, hex, at -> done.getOrDefault(at, board.getHex(at)));
             return tile != null && digging.containsKey(coords) ? BoardFeatures.withTrench(tile, digging.get(coords)) : tile;
         });
+        return workGhosts;
     }
 
     /** The hex {@code work} leaves when it is done, by its coords; null where it would build nothing. */
@@ -2239,9 +2328,6 @@ final class GpuBoardSource implements BoardSource {
             default -> null;
         };
     }
-
-    @Override
-    public GpuEditorPreview.Data workGhosts() { return workGhosts; }
 
     /**
      * EDT: the enemy whose arcs the Tactical View shades: the listed, identified enemy under the
@@ -2485,7 +2571,9 @@ final class GpuBoardSource implements BoardSource {
         return entity.isDestroyed() || entity.isDoomed() && view.game.getPhase().isReport();
     }
 
-    private List<BoardScene.FiringLine> firingLines() {
+    private List<BoardScene.FiringLine> firingLines(JComponent panel) {
+        // The board also receives the local attack queue before the player submits it.
+        var drafts = panel instanceof WeaponDeclarationDisplay display ? display.getAttacks() : List.of();
         List<BoardScene.FiringLine> result = new ArrayList<>();
         for (AttackAction action : view.getAttacks()) {
             Entity weaponEntity = view.game.getEntity(action.getEntityId());
@@ -2495,20 +2583,25 @@ final class GpuBoardSource implements BoardSource {
                   || !board.contains(attacker.getPosition()) || !board.contains(target.getPosition())) {
                 continue;
             }
-            // A destroyed unit's lines go with it: the game keeps its attacks until the round's end.
-            if (gone(attacker) || target instanceof Entity struck && gone(struck)) { continue; }
+            // An order can outlive either unit's visibility.
+            if (gone(attacker) || !identified(attacker)
+                  || target instanceof Entity struck && (gone(struck) || !identified(struck))) { continue; }
             // ArtilleryAttackAction also represents direct artillery declared in the firing phase.
             boolean indirect = action instanceof ArtilleryAttackAction && switch (view.game.getPhase()) {
                 case TARGETING, TARGETING_REPORT, OFFBOARD, OFFBOARD_REPORT -> true;
                 default -> false;
             };
             if (action instanceof WeaponAttackAction weaponAttack) {
+                // The run is already marked on the ground. A line from the parked fighter would point backwards.
+                if (weaponAttack.isDeclaredInMovement() && !attacker.getGroundAttackHexes().isEmpty()) {
+                    continue;
+                }
                 var weapon = weaponEntity.getEquipment(weaponAttack.getWeaponId());
                 indirect |= weapon != null && weapon.curMode().isIndirect();
             }
             result.add(new BoardScene.FiringLine(firingEndpoint(attacker), firingEndpoint(target),
                   attacker.getOwner().getColour().getColour().getRGB(), indirect, attacker.getId(),
-                  TargetKey.of(target)));
+                  TargetKey.of(target), drafts.stream().anyMatch(draft -> draft == action)));
         }
         // Multiple weapons on one target share a trace, but direct and indirect fire remain distinct.
         return result.stream().distinct().toList();
@@ -2520,7 +2613,7 @@ final class GpuBoardSource implements BoardSource {
      */
     private List<BoardScene.Designation> designations() {
         GamePhase phase = view.game.getPhase();
-        boolean isOffboard = phase.isOffboard() || phase.isOffboardReport();
+        boolean isOffboard = phase.isOffboard() || (phase == GamePhase.OFFBOARD_REPORT);
         boolean isFiring = phase.isFiring() || phase.isFiringReport();
         if (!isOffboard && !isFiring) {
             return List.of();
@@ -2579,11 +2672,8 @@ final class GpuBoardSource implements BoardSource {
     private BoardScene.Unit wreck(Entity entity, int part, Coords coords, Map<Image, Boolean> usedImages) {
         var captured = unit(entity, part, coords, false, usedImages);
         var model = captured.model();
-        var state = model == null ? UnitModelState.capture(entity, null, part) : model.state();
-        var pose = state.pose();
-        var dead = new UnitModelState(state.structure(), state.appearance(),
-              new UnitModelState.Pose(pose.proneCause(), pose.facing(), pose.secondaryFacing(), pose.form(), true,
-                    pose.armsFlipped(), pose.hullDown(), pose.canHullDown()));
+        var state = model == null ? UnitModelState.capture(entity, null, part, null) : model.state();
+        var dead = state.withDead(true);
         model = model == null ? new BoardScene.UnitModel("", "", "", 1, 0, BoardScene.LocationDamage.NONE, dead)
               : new BoardScene.UnitModel(model.asset(), model.fallback(), model.variant(), model.figures(), model.twist(), model.damage(), dead);
         // The 3D board has no wreck artwork: the unit keeps its own artwork and mesh, fallen and fully damaged.
@@ -2657,11 +2747,16 @@ final class GpuBoardSource implements BoardSource {
         }
         // An armed building's turret stands on its roof, a mobile structure's raised on what it moves on or set in the
         // water (BuildingElevation#roof); its wall casemates hang from there (GpuUnitModel.walls).
-        int elevation = !sensor && entity instanceof AbstractBuildingEntity building
-              && UnitModelEquipment.armedStructure(building)
-              ? building instanceof MobileStructure ? BuildingElevation.roof(building, coords)
-                    : entity.getElevation() + building.getHeight(coords)
-              : entity.getElevation();
+        int elevation = entity.getElevation();
+        BuildingMounts.Hull hull = null;
+        if (!sensor && entity instanceof AbstractBuildingEntity building && UnitModelEquipment.armedStructure(building)) {
+            elevation = BuildingElevation.roof(building, coords);
+            if (!tiles.isEmpty() && building.isIn(coords)) {
+                var terrainScene = new BoardScene(view.getBoardId(), board.getWidth(), board.getHeight(), tiles,
+                      List.of(), List.of(), -1, "", List.of());
+                hull = BuildingMounts.Hull.capture(terrainScene, coords, facing);
+            }
+        }
         BoardScene.Waypoint location = airborne
               ? unitWaypoint(entity, coords, facing)
               : footprint.size() > 1 && UnitFootprint.terrainSupported(entity.getMovementMode())
@@ -2688,7 +2783,7 @@ final class GpuBoardSource implements BoardSource {
               sensor ? 1 : entity.height() + 1, airborne,
               GpuUnitModels.ENABLED
                     ? camouflage.resolve(UnitModelSelection.capture(entity, part, sensor, MMStaticDirectoryManager.getMekTileset(),
-                          sensor ? 0 : UnitModelSelection.twist(entity.getFacing(), facing))) : null,
+                          sensor ? 0 : UnitModelSelection.twist(entity.getFacing(), facing), hull)) : null,
               outline.getRGB(), footprint, null, sensor || !entity.tracksHeat() ? -1 : Math.max(0, entity.heat));
     }
 
@@ -2819,7 +2914,7 @@ final class GpuBoardSource implements BoardSource {
     GpuBoardWindow.DialogAnswer ask(GpuBoardWindow.DialogRequest request) {
         requireSwingThread();
         if (Thread.holdsLock(this)) {
-            // The GL thread takes this monitor in takeFrame(); it could never show the dialog to be answered.
+            // The Render thread takes this monitor in takeFrame(); it could never show the dialog to be answered.
             throw new IllegalStateException("A native dialog must not wait while holding the board source monitor");
         }
         if (closed) {
@@ -2843,14 +2938,14 @@ final class GpuBoardSource implements BoardSource {
               .findFirst().orElse(null);
     }
 
-    /** GL thread: never blocks. The answer completes its dialog on the EDT, inside that dialog's nested loop. */
+    /** Render thread: never blocks. The answer completes its dialog on the EDT, inside that dialog's nested loop. */
     void answer(long dialogId, GpuBoardWindow.DialogAnswer answer) {
         Objects.requireNonNull(answer);
         SwingUtilities.invokeLater(() -> pendingDialogs.stream().filter(pending -> pending.request.id() == dialogId)
               .findFirst().ifPresent(pending -> pending.complete(answer)));
     }
 
-    /** GL thread: the newest pending dialog, or null. A volatile read without any monitor. */
+    /** Render thread: the newest pending dialog, or null. A volatile read without any monitor. */
     GpuBoardWindow.DialogRequest dialog() {
         return dialog;
     }
@@ -2866,7 +2961,7 @@ final class GpuBoardSource implements BoardSource {
     }
 
     /**
-     * GL thread: posts a HUD service command to the EDT. There it runs only while {@link #acceptsInput()} holds, so a
+     * Render thread: posts a HUD service command to the EDT. There it runs only while {@link #acceptsInput()} holds, so a
      * command queued before a dialog appeared is dropped; after it runs, the frame is republished.
      */
     void command(Runnable action) {
@@ -2878,7 +2973,7 @@ final class GpuBoardSource implements BoardSource {
         });
     }
 
-    /** GL thread: centres the board on {@code coords} at the player's request (the context menu's Center Here). */
+    /** Render thread: centres the board on {@code coords} at the player's request (the context menu's Center Here). */
     void centerOnHex(Coords coords) {
         command(() -> {
             view.centerOnHex(coords);
@@ -2888,7 +2983,7 @@ final class GpuBoardSource implements BoardSource {
 
     /**
      * EDT: the board's latest centre request came from the player (a locate or select click, Center Here), not from a
-     * phase display or another player's turn. Deployment's camera follows only these (GpuBattleView#updateCameraFocus).
+     * phase display or another player's turn. Deployment's camera follows only these.
      */
     private void requestedCenter() {
         userCenter = view.getCenterRequest().sequence();
@@ -2905,23 +3000,23 @@ final class GpuBoardSource implements BoardSource {
         return (state == null) ? null : state.expectedMinefield();
     }
 
-    /** GL thread: the unit on the unit card and record sheet. */
+    /** Render thread: the unit on the unit card and record sheet. */
     void setCardUnit(int id) {
         cardUnit = id;
     }
 
-    /** GL thread: the unit deployment peeks at under the pointer, whose record the next capture takes. */
+    /** Render thread: the unit deployment peeks at under the pointer, whose record the next capture takes. */
     void setPeekUnit(int id) {
         peekUnit = id;
     }
 
-    /** GL thread: the peeked unit's record as last captured; the empty one while none is peeked. */
+    /** Render thread: the peeked unit's record as last captured; the empty one while none is peeked. */
     GpuUnitRecord.Snapshot peekRecord() {
         return peekRecord;
     }
 
     /**
-     * GL thread: leaves the game as closing the window does. The client asks whether to save first and stays in the
+     * Render thread: leaves the game as closing the window does. The client asks whether to save first and stays in the
      * game when the player cancels.
      */
     void quitGame() {
@@ -2933,12 +3028,12 @@ final class GpuBoardSource implements BoardSource {
         });
     }
 
-    /** GL thread: the own unit whose glance card stays beside an inspection. */
+    /** Render thread: the own unit whose glance card stays beside an inspection. */
     void setOwnCardUnit(int id) {
         ownCardUnit = id;
     }
 
-    /** GL thread: the own focus unit, which the fire preview follows and whose draft the fire orders show (H33). */
+    /** Render thread: the own focus unit, which the fire preview follows and whose draft the fire orders show (H33). */
     void setFocusUnit(int id) {
         focusUnit = id;
     }
@@ -3122,6 +3217,7 @@ final class GpuBoardSource implements BoardSource {
         }
         if (closed) { return; }
         closed = true;
+        results = null;
         // A closing window always releases the EDT: every pending ask returns the cancelled answer.
         if (detachDialogs != null) {
             detachDialogs.run();
@@ -3171,7 +3267,7 @@ final class GpuBoardSource implements BoardSource {
         reportedBusy = busy;
         SwingUtilities.invokeLater(() -> {
             if (!isCurrentView(view) || consumed.boardGeneration() != boardGeneration) { return; }
-            // A later packet may already have queued movement that this GL frame has not consumed.
+            // A later packet may already have queued movement that the current frame has not consumed.
             if (busy || serial == animationsQueued) { view.setMovingUnits(busy); }
         });
     }

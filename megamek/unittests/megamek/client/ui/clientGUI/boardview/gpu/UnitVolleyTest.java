@@ -28,9 +28,9 @@ class UnitVolleyTest {
         var animation = new UnitAttack(new BoardScene.Combat(resolved, base.attacker(), base.target(), base.destination()));
         var origin = BoardGeometry.center(base.attacker().location().coords(), 0);
         assertEquals(BoardGeometry.center(landing.coords(), landing.elevation()),
-              animation.endpoint(null, origin, new com.badlogic.gdx.math.Vector3()));
-        var halfway = UnitAttack.projectile(origin, animation.endpoint(null, origin, new com.badlogic.gdx.math.Vector3()),
-              .5f, true, new com.badlogic.gdx.math.Vector3());
+              animation.endpoint(null, origin, new org.megamek.render.math.Vector3()));
+        var halfway = UnitAttack.projectile(origin, animation.endpoint(null, origin, new org.megamek.render.math.Vector3()),
+              .5f, true, new org.megamek.render.math.Vector3());
         assertTrue(halfway.z > BoardGeometry.LEVEL * 1.5f);
     }
 
@@ -62,7 +62,7 @@ class UnitVolleyTest {
         defensive.seconds = defensive.contactSeconds;
         assertEquals(0, defensive.impact(), "Counterfire cannot rock or damage the attacking unit");
         var start = BoardGeometry.center(defender.location().coords(), 0);
-        var endpoint = defensive.endpoint(null, start, new com.badlogic.gdx.math.Vector3());
+        var endpoint = defensive.endpoint(null, start, new org.megamek.render.math.Vector3());
         assertTrue(start.dst(endpoint) < start.dst(BoardGeometry.center(shooter.location().coords(), 0)) * .5f);
         playback.accept(List.of(counter), scene, ignored -> false);
         playback.advance(0, UnitMotion.Speed.INSTANT);

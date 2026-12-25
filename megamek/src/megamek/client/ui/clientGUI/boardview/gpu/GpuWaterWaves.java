@@ -6,11 +6,11 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 
-import com.badlogic.gdx.math.ConvexHull;
-import com.badlogic.gdx.math.DelaunayTriangulator;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.ConvexHull;
+import org.megamek.render.math.Delaunay;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Vector3;
 
 /** Render-only wave sampling. The canonical shoreline, bed, flowing bulge and picking surface remain unchanged. */
 final class GpuWaterWaves {
@@ -21,8 +21,8 @@ final class GpuWaterWaves {
     /**
      * A level surface resampled on a world-aligned triangular lattice, so waves keep their shape across every hex
      * and chunk. Every boundary sample is kept at every LOD but the most distant, so neighbours still share their
-     * edges; concave bays keep only triangles inside their outline. Sloping channels keep their rounded descent down to
-     * MEDIUM; coarser, their outline as it is and MEDIUM's lattice at the descent's height there.
+     * edges; concave bays keep only triangles inside their outline. On a descent the canonical rings suffice at
+     * MEDIUM. Up close, sample the same profile more finely so the surface can carry short breaking waves.
      */
     static List<BoardSurface.Face> faces(List<BoardSurface.Face> source, TerrainLod lod) {
         return faces(source, lod, false);
@@ -48,7 +48,7 @@ final class GpuWaterWaves {
             area += Math.abs(cross(face.a(), face.b(), face.c()));
         }
         if (!level) {
-            if (molten || lod.compareTo(TerrainLod.COARSE) < 0) { return source; }
+            if (molten || lod == TerrainLod.MEDIUM || boundary.size() == edges.size()) { return source; }
             // Of a descent only the outline's points: the lattice replaces those inside.
             boundary.clear();
             for (var face : source) {
@@ -64,15 +64,15 @@ final class GpuWaterWaves {
         var rim = List.copyOf(boundary);
         var points = new FloatArray(boundary.size() * 2);
         for (Vector3 point : boundary) { points.add(point.x, point.y); }
-        float[] hull = new ConvexHull().computePolygon(points, false).toArray();
+        float[] hull = ConvexHull.of(points);
         boolean convex = Math.abs(Math.abs(hullArea(hull)) - area) <= Math.max(.01, area * .0001);
         if (level && lod.distant()) {
             if (!convex) { return source; }
             // Displacement fades before this LOD's refinement threshold, including its hysteresis. Edge samples cannot
             // affect its flat silhouette, so a distant open hex needs four triangles rather than seventy. The hull
-            // closes on its first point; of the samples along a straight shore it keeps only the ends.
+            // keeps only the ends of a straight shore.
             points.clear();
-            int count = hull.length / 2 - 1;
+            int count = hull.length / 2;
             for (int i = 0; i < count; i++) {
                 int before = (i + count - 1) % count * 2, at = i * 2, after = (i + 1) % count * 2;
                 if (BoardSurface.turns(hull[before], hull[before + 1], hull[at], hull[at + 1], hull[after],
@@ -82,12 +82,12 @@ final class GpuWaterWaves {
             }
         } else {
             addLattice(points, source, edges.keySet(), BoardRelief.metres(switch (lod) {
-                case FULL -> molten ? 1.65f : 3;
+                case FULL -> molten ? 1.65f : level ? 3 : 1.05f;
                 case MEDIUM -> molten ? 3.3f : 6;
                 default -> level ? 12 : 6;
             }));
         }
-        var indices = new DelaunayTriangulator().computeTriangles(points, false);
+        var indices = Delaunay.triangulate(points.items, points.size);
         var vertices = new Vector3[points.size / 2];
         for (int i = 0; i < vertices.length; i++) {
             float x = points.get(i * 2), y = points.get(i * 2 + 1);
@@ -127,7 +127,7 @@ final class GpuWaterWaves {
                 if (!inside(source, x, y)) { continue; }
                 boolean clear = true;
                 for (Segment edge : outline) {
-                    if (Intersector.distanceSegmentPoint(edge.ax, edge.ay, edge.bx, edge.by, x, y) < clearance) {
+                    if (BoardRelief.distance(x, y, edge.ax, edge.ay, edge.bx, edge.by) < clearance) {
                         clear = false;
                         break;
                     }
@@ -147,7 +147,9 @@ final class GpuWaterWaves {
 
     private static double hullArea(float[] hull) {
         double area = 0;
-        for (int i = 0; i < hull.length - 2; i += 2) { area += (double) hull[i] * hull[i + 3] - (double) hull[i + 2] * hull[i + 1]; }
+        for (int i = 0, last = hull.length - 2; i < hull.length; last = i, i += 2) {
+            area += (double) hull[last] * hull[i + 1] - (double) hull[i] * hull[last + 1];
+        }
         return area;
     }
 
@@ -160,10 +162,4 @@ final class GpuWaterWaves {
     }
 
     private static float cross(Vector3 a, Vector3 b, Vector3 c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
-
-    static String vertex(String source) {
-        String waves = GpuShaderSource.read("water-waves.vert");
-        return source.replace("void main() {", waves + "\nvoid main() {")
-              .replace("gl_Position = u_projViewTrans * pos;", "waterDisplace(pos);\ngl_Position = u_projViewTrans * pos;");
-    }
 }

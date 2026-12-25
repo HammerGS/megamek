@@ -9,11 +9,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /** Sample the rendered current in texel steps about an actual waterline, including both sides of a chunk seam. */
 class GpuWaterObstaclesTest {
@@ -50,6 +50,37 @@ class GpuWaterObstaclesTest {
 
     private static Vector2 at(WaterField field, Vector3 point, float x, float y) {
         return sampledCurrent(field, point.cpy().add(x * field.spacing(), y * field.spacing(), 0));
+    }
+
+    @Test
+    void aConnectedHullHasOneExteriorAndOnlyAtTheWaterline() {
+        for (int foot : new int[] { 0, 3, 5 }) {
+            var scene = BoardScenes.scene(at -> {
+                if (!at.equals(AT) && !at.equals(NEXT)) {
+                    return BoardScenes.tile(at, BoardScene.Surface.GRASS, 0, 4, 0);
+                }
+                int exits = at.equals(AT) ? 8 : 1;
+                var feature = new BoardScene.Feature(BoardFeatures.MOBILE_STRUCTURE, 0, 0, 0, 1, 3, foot,
+                      BoardScene.FeatureKind.BUILDING, exits, false);
+                var cover = new BoardScene.Cover(0, false, 2, exits, 40, 0, 2);
+                return new BoardScene.Tile(at, BoardScene.Tile.Ground.plain(0, 4, BoardScene.Surface.GRASS),
+                      List.of(feature), cover, true, false, List.of(), null, null, BoardFireSmoke.NONE, false, null);
+            });
+            var pools = new WaterField.Pools(scene, Map.of(), Map.of());
+            var middle = BoardGeometry.center(AT, 0).lerp(BoardGeometry.center(NEXT, 0), .5f);
+            float[] sample = new float[4];
+            for (float offset : new float[] { -.25f, 0, .25f }) {
+                pools.sample(middle.x, middle.y + offset * BoardGeometry.height(), sample);
+                if (foot == 3) {
+                    assertTrue(sample[0] < -.12f, "No water or foam on the shared side");
+                } else {
+                    assertTrue(sample[0] > .3f, "A submerged or raised body leaves open water");
+                }
+            }
+            pools.sample(middle.x + .48f * BoardGeometry.width(), middle.y, sample);
+            assertTrue(sample[0] > 0, "Keep the water in the recess between the two hexes");
+            if (foot == 3) { assertTrue(sample[0] < .25f, "Follow the exposed wall"); }
+        }
     }
 
     @Test
@@ -105,19 +136,23 @@ class GpuWaterObstaclesTest {
     void aShaftSplitsTheStreamAndShedsOpposingEddiesWhicheverWayItRuns() {
         var scene = bridge(true);
         var center = BoardGeometry.center(AT, 0).lerp(BoardGeometry.center(NEXT, 0), .5f);
+        // The shaft is a wall along the stream, its noses four texels up and down from the joint.
+        int nose = 4;
         for (int sign : new int[] { -1, 1 }) {
             var water = field(scene, AT, sign * .11f);
-            float free = sign * at(water, center, -10 * sign, 0).x;
+            float free = sign * at(water, center, -(nose + 9) * sign, 0).x;
             assertEquals(14, free, 1);
-            assertEquals(0, at(water, center, 0, 0).len(), .01, "No current through the shaft");
-            for (int side : new int[] { -1, 1 }) {
-                assertTrue(at(water, center, -3 * sign, side).y * side > 1, "Split on approach");
-                assertTrue(at(water, center, 0, 2 * side).x * sign > free * 1.1f, "Speed up on both flanks");
-                assertTrue(at(water, center, 3 * sign, .65f * side).y * side > 1, "Roll back out");
-                assertTrue(at(water, center, 6 * sign, 1.5f * side).y * side < 0, "Turn in downstream");
+            for (int along = 1 - nose; along < nose; along++) {
+                assertEquals(0, at(water, center, along, 0).len(), .01, "No current through the shaft");
             }
-            assertTrue(at(water, center, 3 * sign, 0).x * sign < -1, "Return flow in the lee");
-            assertEquals(free, at(water, center, 10 * sign, 0).x * sign, 1, "Rejoin the river");
+            for (int side : new int[] { -1, 1 }) {
+                assertTrue(at(water, center, -(nose + 2) * sign, side).y * side > 1, "Split on approach");
+                assertTrue(at(water, center, 0, 2 * side).x * sign > free * 1.1f, "Speed up on both flanks");
+                assertTrue(at(water, center, (nose + 2) * sign, .65f * side).y * side > 1, "Roll back out");
+                assertTrue(at(water, center, (nose + 5) * sign, 1.5f * side).y * side < 0, "Turn in downstream");
+            }
+            assertTrue(at(water, center, (nose + 2) * sign, 0).x * sign < -1, "Return flow in the lee");
+            assertEquals(free, at(water, center, (nose + 9) * sign, 0).x * sign, 1, "Rejoin the river");
         }
     }
 

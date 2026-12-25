@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Configuration;
 import megamek.common.Hex;
@@ -21,6 +20,7 @@ import megamek.common.board.HexTile;
 import megamek.common.board.RailRoute;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /** The road's width, paint and rail inset all follow its shared corridor footprint. */
 class BoardRoadRailTest {
@@ -95,9 +95,9 @@ class BoardRoadRailTest {
                 return new Vector3(p[0], p[1], 0);
             }).toList();
             var layout = new BoardRail.Layout(RailRoute.Kind.RAIL, List.of(), List.of(path), List.of(List.of(false, false, false)));
-            var mesh = BoardRail.model(layout).meshes.first();
+            var mesh = BoardRail.model(layout).meshes.getFirst();
             float center = line.at(.5f)[0], ballast = 0, sleeper = 0, head = 0;
-            for (int i = 0; i < mesh.vertices.length; i += 7) {
+            for (int i = 0; i < mesh.vertices.length; i += RigidGlb.STRIDE) {
                 float x = Math.abs(mesh.vertices[i] - center), z = mesh.vertices[i + 2];
                 ballast = Math.max(ballast, x);
                 if (Math.abs(z - .9f * 1.3f) < .001f) { sleeper = Math.max(sleeper, x); }

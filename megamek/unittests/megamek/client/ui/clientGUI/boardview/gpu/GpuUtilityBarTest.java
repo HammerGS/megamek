@@ -12,7 +12,7 @@ import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.util.KeyCommandBind;
 import org.junit.jupiter.api.Test;
 
-/** The Menu utility's tooltip names the keys that open the Menu (no GL). */
+/** The Menu utility's tooltip names the keys that open the Menu (no rendering required). */
 class GpuUtilityBarTest {
 
     @Test

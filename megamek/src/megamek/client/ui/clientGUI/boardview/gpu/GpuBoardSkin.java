@@ -1,20 +1,20 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiTheme.ACCENT;
-import static megamek.client.ui.gdx.UiTheme.AMBER;
-import static megamek.client.ui.gdx.UiTheme.CORAL;
-import static megamek.client.ui.gdx.UiTheme.FILL;
-import static megamek.client.ui.gdx.UiTheme.MAIN;
-import static megamek.client.ui.gdx.UiTheme.MINT;
-import static megamek.client.ui.gdx.UiTheme.MUTED;
-import static megamek.client.ui.gdx.UiTheme.QUIET;
-import static megamek.client.ui.gdx.UiTheme.RAIL;
-import static megamek.client.ui.gdx.UiTheme.TEXT;
-import static megamek.client.ui.gdx.UiTheme.alpha;
-import static megamek.client.ui.gdx.UiTheme.pad;
-import static megamek.client.ui.gdx.UiTheme.rgba;
-import static megamek.client.ui.gdx.UiTheme.tint;
+import static megamek.client.ui.toolkit.UiTheme.ACCENT;
+import static megamek.client.ui.toolkit.UiTheme.AMBER;
+import static megamek.client.ui.toolkit.UiTheme.CORAL;
+import static megamek.client.ui.toolkit.UiTheme.FILL;
+import static megamek.client.ui.toolkit.UiTheme.MAIN;
+import static megamek.client.ui.toolkit.UiTheme.MINT;
+import static megamek.client.ui.toolkit.UiTheme.MUTED;
+import static megamek.client.ui.toolkit.UiTheme.QUIET;
+import static megamek.client.ui.toolkit.UiTheme.RAIL;
+import static megamek.client.ui.toolkit.UiTheme.TEXT;
+import static megamek.client.ui.toolkit.UiTheme.alpha;
+import static megamek.client.ui.toolkit.UiTheme.pad;
+import static megamek.client.ui.toolkit.UiTheme.rgba;
+import static megamek.client.ui.toolkit.UiTheme.tint;
 
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -22,12 +22,11 @@ import java.nio.ByteBuffer;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Palette;
 import megamek.client.ui.design.HudFonts;
-import megamek.client.ui.gdx.UiPixels;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTheme.EdgeBox;
-import megamek.client.ui.gdx.UiTheme.HudFrame;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTheme.EdgeBox;
+import megamek.client.ui.toolkit.UiTheme.HudFrame;
 import megamek.client.ui.widgets.CheckBox;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
@@ -38,6 +37,7 @@ import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TiledDrawable;
 import megamek.client.ui.widgets.UiFont;
 import megamek.common.Configuration;
+import org.megamek.render.math.Color;
 
 /**
  * The battle window's skin: the toolkit's UiTheme, plus the battle HUD's own drawables and enemy icon, the 3D hex
@@ -51,7 +51,7 @@ final class GpuBoardSkin {
     static final Color BAND_LONG = Color.valueOf("9FB2F0");
     /** The hex labels' font size in texels: UiTheme.worldFont rasterises the 15 units of default-font at 4x. */
     static final int FONT_RESOLUTION = 60;
-    /** The hex labels' outline font: default-font with a white border, which GpuHexText tints under each label. */
+    /** The hex labels' outline font: default-font with a white border, which VulkanHexLabels tints under each label. */
     static final String OUTLINE_FONT = "default-font-outline";
     /** Its border in texels: 0.05 of the font size, a little over the ring BoardHexText draws (0.04). */
     static final int OUTLINE = 3;
@@ -66,12 +66,17 @@ final class GpuBoardSkin {
     /** The palette its token styles are in. */
     private Palette palette = DesignTokens.palette();
 
+    /** A board may need the typefaces for its loading screen before creating any widgets or textures. */
+    static HudFonts loadFonts() { return new HudFonts(Configuration.fontsDir()); }
+
     GpuBoardSkin() { this(false); }
 
     /** {@code shared}: GpuHost's skin for every scene of its window ({@link GpuHost#skin}). */
-    GpuBoardSkin(boolean shared) {
+    GpuBoardSkin(boolean shared) { this(shared, loadFonts()); }
+
+    GpuBoardSkin(boolean shared, HudFonts fonts) {
         this.shared = shared;
-        theme = new UiTheme(Configuration.fontsDir());
+        theme = new UiTheme(fonts);
         skin = theme.skin;
         // Noto Sans stays the default font: the 3D hex labels and the window's loading message use it.
         UiFont font = worldFonts(theme);
@@ -289,7 +294,7 @@ final class GpuBoardSkin {
         if (!shared) { dispose(); }
     }
 
-        public void dispose() {
+    public void dispose() {
         theme.dispose();
     }
 }

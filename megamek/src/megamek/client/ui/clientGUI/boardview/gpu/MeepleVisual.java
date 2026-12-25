@@ -1,48 +1,28 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelBatch;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
-import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 /** Token-only geometry, paint and attachment points. Shared renderers still own buffers, textures and effects. */
 final class MeepleVisual {
-    private static final VertexAttributes ATTRIBUTES = new VertexAttributes(
-          VertexAttribute.Position(), VertexAttribute.Normal(), VertexAttribute.TexCoords(0));
     static final String ROOT = "meeple";
     static final String ARTWORK = "meeple-artwork";
     static final float HEIGHT = 32;
+    /** The depth interval reserved for flat artwork by the tactical Vulkan shader. */
+    static final float ICON_DEPTH = .001f;
     /** How bright the token's plain underside is, as a share of its walls' colour. */
     private static final float UNDERSIDE = .4f;
     // Reuse the four body overlays, limiting coverage so even heavy damage preserves the player's camouflage.
     static final float DAMAGE_OPACITY = .5f;
-    /**
-     * Unit icons' depth range ends here, nearer than anything on the board; route lines draw at it, so under them alone. The
-     * scene's water and effects see the board beneath an icon: its depth follows them (GpuUnitVisibility.renderDepth).
-     */
-    static final float ICON_DEPTH = .001f;
-
     private MeepleVisual() { }
 
-    static boolean isMeeple(ModelInstance instance) {
-        return instance != null && instance.getNode(ROOT) != null;
+    static boolean isMeeple(UnitPose instance) {
+        return instance != null && instance.joint(ROOT) != null;
     }
 
     static Vector3 nozzle(BoundingBox bounds, Matrix4 placement, int side) {
@@ -52,89 +32,51 @@ final class MeepleVisual {
 
     /** Rock about the grip, rather than letting a swarmer drift across the carrier's surface. */
     static void swarm(Matrix4 socket, Vector3 suitSize, float clock, int id, float grip, boolean meepleHost) {
-        float pulse = Math.max(0, com.badlogic.gdx.math.MathUtils.sin(clock * 7 + id)) * 5 * grip;
-        var orientation = UnitAttachments.rotation(socket);
-        var scale = UnitAttachments.scale(socket);
+        float pulse = Math.max(0, MathUtils.sin(clock * 7 + id)) * 5 * grip;
+        var orientation = socket.getRotation(new Quaternion(), true).nor();
+        var scale = socket.getScale(new Vector3());
         var reach = new Vector3(0, suitSize.z * (meepleHost ? .25f : .34f), suitSize.z * .55f);
         var anchor = socket.getTranslation(new Vector3()).add(reach.cpy().mul(orientation));
-        orientation.mul(new com.badlogic.gdx.math.Quaternion(Vector3.X, pulse));
+        orientation.mul(new Quaternion(Vector3.X, pulse));
         socket.set(anchor.sub(reach.mul(orientation)), orientation, scale);
     }
 
-    /** A null region builds a CPU-only token for placement, picking and Vulkan upload. */
-    static Model build(BoardScene.Pixels pixels, TextureRegion region) { return token(pixels, region, false); }
-
-    /** The Tactical View's token: the unit's icon alone, flat, over the board and its markers. */
-    static Model icon(BoardScene.Pixels pixels, TextureRegion region) { return token(pixels, region, true); }
-
-    /** What overdraws the whole scene but the Tactical View's unit icons: a path. */
-    static DepthTestAttribute overScene() { return new DepthTestAttribute(GL20.GL_LEQUAL, ICON_DEPTH, ICON_DEPTH, false); }
-
-    /** Links the icons' unlit program, for artwork in {@code texture}, behind the loading stage (GpuBattleView's warm-up): the first T links none. */
-    static void prepareIcon(ModelBatch units, Texture texture) {
-        GpuUnitShader.prepareUnlit(units, artwork(texture, true), ATTRIBUTES);
-    }
-
-    /** Whether {@code material} is one of a 3D meeple token's solid parts: its artwork cap, walls or underside. */
-    static boolean solid(Material material) {
-        return "paint".equals(material.id) || "underside".equals(material.id)
-              || ARTWORK.equals(material.id) && !material.has(DepthTestAttribute.Type);
-    }
-
-    private static Material artwork(Texture texture, boolean icon) {
-        var artwork = new Material(ARTWORK, new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE));
-        if (texture != null) { artwork.set(TextureAttribute.createDiffuse(texture)); }
-        if (icon) { artwork.set(new DepthTestAttribute(GL20.GL_LEQUAL, 0, ICON_DEPTH, false)); }
-        return artwork;
-    }
-
-    private static Model token(BoardScene.Pixels pixels, TextureRegion region, boolean icon) {
-        var builder = new ModelBuilder();
-        builder.begin();
-        builder.node().id = ROOT;
+    /** Placement, picking and the token upload share the same normalized contour geometry. */
+    static UnitPose build(BoardScene.Pixels pixels) {
+        var pose = new UnitPose();
+        var root = new UnitPose.Joint(ROOT);
+        pose.roots.add(root);
         var cutout = GpuStandee.build(pixels, HEIGHT);
-        if (cutout == null) { return builder.end(); }
-        builder.part("cutout", mesh(cutout.front(), region), GL20.GL_TRIANGLES,
-              artwork(region == null ? null : region.getTexture(), icon));
-        if (icon) { return builder.end(); }
-        var rgb = cutout.paint();
-        builder.part("sides", mesh(cutout.walls(), region), GL20.GL_TRIANGLES,
-              new Material("paint", ColorAttribute.createDiffuse(rgb[0], rgb[1], rgb[2], 1), new GpuLinearColors(),
-                    IntAttribute.createCullFace(GL20.GL_NONE)));
-        builder.part("underside", mesh(cutout.back(), region), GL20.GL_TRIANGLES,
-              new Material("underside", ColorAttribute.createDiffuse(rgb[0] * UNDERSIDE, rgb[1] * UNDERSIDE,
-                    rgb[2] * UNDERSIDE, 1), new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE)));
-        return builder.end();
+        if (cutout != null) {
+            var rgb = cutout.paint();
+            root.parts.add(part(ARTWORK, cutout.front(), 1, 1, 1));
+            root.parts.add(part("paint", cutout.walls(), rgb[0], rgb[1], rgb[2]));
+            root.parts.add(part("underside", cutout.back(), rgb[0] * UNDERSIDE, rgb[1] * UNDERSIDE, rgb[2] * UNDERSIDE));
+        }
+        return pose;
     }
 
-    /** Only GL uploads use an atlas. The CPU pose and Vulkan upload share normalized vertices. */
-    private static Mesh mesh(GpuStandee.Part part, TextureRegion region) {
-        var vertices = part.vertices();
-        var indices = part.indices();
-        if (region == null) { return new UnitMesh(ATTRIBUTES, vertices, indices); }
-        for (int i = 6; i < vertices.length; i += GpuStandee.STRIDE) {
-            vertices[i] = MathUtils.lerp(region.getU(), region.getU2(), vertices[i]);
-            vertices[i + 1] = MathUtils.lerp(region.getV(), region.getV2(), vertices[i + 1]);
-        }
-        return new Mesh(true, vertices.length / GpuStandee.STRIDE, indices.length, ATTRIBUTES)
-              .setVertices(vertices).setIndices(indices);
+    private static UnitPose.Part part(String id, GpuStandee.Part part, float red, float green, float blue) {
+        var geometry = new UnitGeometry(part.vertices(), part.indices(), GpuStandee.STRIDE, 0, 3, 6, -1);
+        var finish = new UnitGeometry.Finish(red, green, blue, 1, 0, .85f, 0, null);
+        return new UnitPose.Part(new UnitGeometry.Range(geometry, 0, part.indices().length),
+              new UnitGeometry.Material(id, finish));
     }
 
-    /** Caps already contain the tileset's clean camouflage; paint only the walls through the shared material path. */
-    static void appearance(ModelInstance instance, GpuUnitModel model, UnitModelState.Appearance appearance,
-          float preview, int id, GpuUnitCamouflage camouflage, UnitDamageDisplay damage) {
-        if (appearance != null) { camouflage.apply(instance, model.instance, appearance); }
-        var stage = preview >= 0 ? UnitDamageDisplay.bodyStage(preview) : appearance == null ? null
-              : appearance.bodyStage();
-        var texture = stage == null ? null : damage.overlay(stage);
-        for (var part : instance.getNode(ROOT).parts) {
-            if (!"paint".equals(part.material.id)) { continue; }
-            part.material = part.material.copy();
-            part.material.remove(UnitDamageDisplay.Overlay.TYPE);
-            if (texture != null) {
-                part.material.set(new UnitDamageDisplay.Overlay(texture, id, DAMAGE_OPACITY));
-            }
+    /** Both caps have the same outline. Only the lower visible one can touch the ground. */
+    static float bottom(UnitPose.Joint root, Matrix4 placement) {
+        if (root.parts.isEmpty()) { return 0; }
+        var m = placement.val;
+        float x = m[Matrix4.M20], y = m[Matrix4.M21], z = m[Matrix4.M22];
+        var underside = root.parts.getLast();
+        var face = (z > 0 && underside.enabled() ? underside : root.parts.getFirst()).range;
+        // Upright, or lying flat on one edge, a single extent suffices. During a roll a box
+        // corner can be empty space far outside the cutout, leaving the figure floating.
+        if (x == 0 || y == 0) {
+            return x * face.center.x + y * face.center.y + z * face.center.z
+                  - Math.abs(x) * face.halfExtents.x - Math.abs(y) * face.halfExtents.y;
         }
+        return UnitBounds.Floor.project(face, x, y, z);
     }
 
     /** Actual alpha-contour grips: friendly riders use the rear, hostile swarmers the front. */
@@ -157,8 +99,8 @@ final class MeepleVisual {
             var surface = picking.surface(host, "*", origin, index + (hostile ? 71 : 13));
             if (surface != null) { surface.world(host, point); }
         }
-        var turn = UnitAttachments.rotation(frame).mul(new com.badlogic.gdx.math.Quaternion(Vector3.Z, hostile ? 180 : 0));
+        var turn = frame.getRotation(new Quaternion(), true).nor().mul(new Quaternion(Vector3.Z, hostile ? 180 : 0));
         point.add(new Vector3(0, -suitSize.z * .25f, -suitSize.z * .55f).mul(turn));
-        return new Matrix4(point, turn, UnitAttachments.scale(suit));
+        return new Matrix4(point, turn, suit.getScale(new Vector3()));
     }
 }

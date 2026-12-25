@@ -15,14 +15,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardGeometryPickingTest {
     @Test
@@ -189,7 +187,23 @@ class BoardGeometryPickingTest {
         for (int i = 0; i < source.size(); i++) { assertSame(source.get(i), retained.get(i)); }
     }
 
-    /** The editor's object picks look through water to its bed (GpuTerrain#decorationHit); lava stays opaque. */
+    /** The editor's object picks look through water to its bed; lava stays opaque. */
+    @Test
+    void obliqueRayStaysOnFlatMagmaAcrossALargeMap() {
+        var scene = BoardScenes.scene("Calibration/32x34 Terrain Material Calibration.board");
+        var tile = scene.tile(26, 28);
+        // An isometric pixel near hex 2729's centre crosses a long, thin fan triangle.
+        var ray = new Ray();
+        ray.origin.set(7746.6436f, -8137.5913f, 6191.591f);
+        ray.direction.set(-.57735026f, .57735026f, -.57735026f);
+        var hit = BoardGeometry.hit(scene, ray, List.of(tile), BoardGeometry.floor(scene), new BoardSurface.Cache());
+        assertNotNull(hit);
+        assertEquals(tile.coords(), hit.coords());
+        assertNull(hit.face());
+        var point = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance()));
+        assertEquals(BoardGeometry.waterZ(tile), point.z, .001f);
+    }
+
     @Test
     void throughWaterLooksPastTheWaterSurfaceToItsBedButNotPastLava() {
         List<BoardScene.Tile> tiles = new ArrayList<>();
@@ -244,11 +258,6 @@ class BoardGeometryPickingTest {
             }
         }
         return new BoardScene(0, 7, 7, tiles, List.of(), List.of(), -1, "", List.of());
-    }
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
     }
 
     @Test

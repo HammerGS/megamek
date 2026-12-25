@@ -54,11 +54,11 @@ import megamek.logging.MMLogger;
 import org.lwjgl.system.Platform;
 
 /**
- * MegaMek's start screen, the first scene of the one native (libGDX) window ({@link GpuHost}): the greeting, the art
+ * MegaMek's start screen, the first scene of the one native window ({@link GpuHost}): the greeting, the art
  * and the main menu. The Swing main frame stays hidden and owns the forms the menu opens, which the window adopts
  * natively so they stay above it. A board, the map editor or the UI library takes the window's place when it opens
  * and the start screen comes back, without the greeting, when they close; so does the game lobby, from hosting or
- * joining a game until leaving it. There is no Swing fallback: if OpenGL cannot start, MegaMek says so and exits.
+ * joining a game until leaving it. There is no Swing fallback: if Vulkan cannot start, MegaMek says so and exits.
  *
  * <p>Other programs of the suite show their own start screen the same way: they {@link #install(JFrame,
  * StartScreenContent) install} what it shows and {@link #uninstall} it once their own windows take over.</p>
@@ -258,8 +258,6 @@ public final class GpuStartWindow {
 
         @Override
         public void started(long windowHandle) {
-            // The start screen draws no board: the window's board assets go (GpuHost#assets), the last scene is gone.
-            GpuHost.discardAssets();
             nativeOwner = GpuNativeDialogOwner.forGlfwWindow(windowHandle);
             SwingUtilities.invokeLater(GpuStartWindow.this::shown);
         }
@@ -773,7 +771,7 @@ public final class GpuStartWindow {
             String title = content.title();
             if (!GpuHost.everOpened()) {
                 JOptionPane.showMessageDialog(null,
-                      Messages.getString("StartScreen.glFailure", String.valueOf(failure), title), title,
+                      Messages.getString("StartScreen.vulkanFailure", String.valueOf(failure), title), title,
                       JOptionPane.ERROR_MESSAGE);
                 System.exit(1);
             }

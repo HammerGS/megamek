@@ -17,8 +17,6 @@ import java.util.concurrent.FutureTask;
 import java.util.stream.Stream;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.tileset.HexTileset;
@@ -28,6 +26,8 @@ import megamek.common.board.Coords;
 import megamek.common.game.Game;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardIceTest {
     @Test
@@ -101,6 +101,19 @@ class BoardIceTest {
             }
             return null;
         });
+    }
+
+    @Test
+    void frozenLandKeepsTheBankAndSublevelMaterialsUnderTheIce() {
+        var scene = BoardScenes.scene(c -> BoardScenes.newTile(c, c.equals(BoardScenes.CENTER) ? 0 : -1,
+              -1, true, 0, BoardScene.Surface.LUNAR, List.of(), List.of()));
+        var upper = scene.tile(BoardScenes.CENTER);
+        assertTrue(BoardSurfaceBlend.naturalBank(upper), "Keep the lunar slope under the coating");
+        assertFalse(BoardSurfaceBlend.natural(upper), "The frozen top stays covered");
+        var plan = new GroundCoverPlan();
+        plan.survey(scene);
+        assertTrue(plan.needsProfile());
+        assertEquals(1 << BoardScene.Surface.LUNAR.ordinal(), plan.lowerFamilies());
     }
 
     @Test

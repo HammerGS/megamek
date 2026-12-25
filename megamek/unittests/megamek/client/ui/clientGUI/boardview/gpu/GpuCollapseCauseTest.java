@@ -45,6 +45,7 @@ import megamek.common.net.packets.Packet;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.BuildingTarget;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementType;
 import megamek.common.units.ProneCause;
 import megamek.common.units.Targetable;
 import megamek.server.Server;
@@ -79,7 +80,7 @@ class GpuCollapseCauseTest {
     /** A light building two levels tall on level grass at 1209, two hexes west of 1409. */
     private static final Coords ROOF = new Coords(11, 8);
 
-    /** Straight onto the span from beside it, or a hex's walk and a turn first, which the server does send. */
+    /** The complete walk, including its last step, must play once before the span gives way. */
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void theSpanGivesWayUnderTheUnitThatStepsOntoIt(boolean walksFirst) throws Exception {
@@ -94,16 +95,15 @@ class GpuCollapseCauseTest {
         }, Map.of());
         var events = frames.moved().timeline();
         var step = comesDownUnder(frames, SPAN, 1);
-        assertEquals(BESIDE, step.path().getFirst().coords(), "It steps on from where it was last shown");
-        var earlier = events.subList(0, events.indexOf(step)).stream()
-              .filter(event -> event instanceof BoardScene.Movement move && move.entityId() == MOVER).toList();
+        assertEquals(walksFirst ? EntityMovementType.MOVE_RUN : EntityMovementType.MOVE_WALK, step.type());
+        assertEquals(walksFirst ? List.of(new Coords(10, 7), BESIDE, BESIDE, SPAN) : List.of(BESIDE, SPAN),
+              step.path().stream().map(BoardScene.Waypoint::coords).toList());
         if (walksFirst) {
-            assertEquals(1, earlier.size(), "The walk the server sent comes first: " + earlier);
-            assertEquals(BESIDE, ((BoardScene.Movement) earlier.getFirst()).path().getLast().coords());
-            assertEquals(((BoardScene.Movement) earlier.getFirst()).type(), step.type(), "The step keeps the walk's pace");
-        } else {
-            assertEquals(List.of(), earlier, "No other move shows the Atlas before the span gives way");
+            assertEquals(4, step.path().get(1).facing());
+            assertEquals(5, step.path().get(2).facing());
         }
+        assertEquals(2, events.stream().filter(event -> event instanceof BoardScene.Movement move
+              && move.entityId() == MOVER).count(), "Only the walk and the fall should play");
     }
 
     /**
@@ -206,7 +206,7 @@ class GpuCollapseCauseTest {
     /**
      * The Atlas clears the light woods at 1209, shot after shot: the server names the hex on the attack that took the woods
      * down (ResolvedAttack#cleared), whose checkpoint names every tree the hex had, to break away from the Atlas as its
-     * hit lands (GpuTerrain#breakTrees).
+     * hit lands.
      */
     @Test
     void theTreesAnAttackTakesDownBreakAwayFromIt() throws Exception {
@@ -329,7 +329,7 @@ class GpuCollapseCauseTest {
         var playback = new UnitPlayback();
         playback.accept(frames.initial().timeline(), frames.initial().scene(), ignored -> false);
         playback.accept(events, frames.moved().scene(), ignored -> false);
-        com.badlogic.gdx.math.Vector3 atCollapse = null;
+        org.megamek.render.math.Vector3 atCollapse = null;
         boolean arrived = false;
         for (int tick = 0; tick < 2000 && playback.busy(); tick++) {
             playback.advance(.02, UnitMotion.Speed.NORMAL);
@@ -338,7 +338,7 @@ class GpuCollapseCauseTest {
             assertTrue(there || !arrived, "Once on the structure it stays there");
             arrived |= there;
             if (atCollapse == null && playback.transition() == transition) {
-                atCollapse = new com.badlogic.gdx.math.Vector3(playback.motions.get(MOVER).position());
+                atCollapse = new org.megamek.render.math.Vector3(playback.motions.get(MOVER).position());
             }
         }
         assertFalse(playback.busy());

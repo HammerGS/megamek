@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -15,15 +15,14 @@ import java.util.Set;
 
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPlaybackHistory.Step;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuReportLog.Entry;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ChangeListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.InputEvent;
@@ -31,10 +30,10 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
-import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector2;
 
 /**
  * The combat log and round report in the right column (C.1 G11; r1 3.15, r2 6; shots 08, 10): the round's events as
@@ -228,7 +227,7 @@ final class GpuLogPanel implements GpuHud.Component {
             totalNumbers.add(ui.label("", "hud-name", 18, Color.WHITE));
             totalCaptions.add(ui.label("", "hud-caption", 10.5f, UiTheme.MUTED));
         }
-        totalsCell = root.add((Actor) null).growX().pad(8, 14, 6, 14);
+        totalsCell = root.add((Actor) null).growX();
         root.row();
 
         list.top();
@@ -418,11 +417,8 @@ final class GpuLogPanel implements GpuHud.Component {
         keywordCell.setActor(shown.keywords() ? keywordRow : null);
         keywordSelect.setText(shown.keyword());
         filterSelect.setText(shown.filterKeyword().isEmpty() ? text(KEYWORD_FILTER) : shown.filterKeyword());
-        boolean showTotals = !earlier && !source.strategic();
-        totalsCell.setActor(showTotals ? totals : null);
-        if (showTotals) {
-            totals(log);
-        }
+        boolean showTotals = !earlier && !source.strategic() && updateTotals(log);
+        totalsCell.setActor(showTotals ? totals : null).pad(showTotals ? 8 : 0, 14, showTotals ? 6 : 0, 14);
 
         List<Card> all = cards(log, shown.round(), earlier);
         List<Card> listed = all.stream().filter(card -> shown.tab() == FULL_LOG
@@ -454,6 +450,9 @@ final class GpuLogPanel implements GpuHud.Component {
             group("GpuBoard.hud.log.weaponAttacks", listed, GpuReportLog.Kind.WEAPON, cards);
             group("GpuBoard.hud.log.physical", listed, GpuReportLog.Kind.PHYSICAL, cards);
             group("GpuBoard.hud.log.pilotingRolls", listed, GpuReportLog.Kind.PSR, cards);
+            group("GpuBoard.hud.log.launchChecks", listed, GpuReportLog.Kind.LAUNCH, cards);
+            group("GpuBoard.hud.log.highG", listed, GpuReportLog.Kind.HIGH_G, cards);
+            group("GpuBoard.hud.log.controlRolls", listed, GpuReportLog.Kind.CONTROL, cards);
             group("GpuBoard.hud.log.heatStatus", listed, GpuReportLog.Kind.HEAT, cards);
             if (!artillery.isEmpty()) {
                 section(text("GpuBoard.hud.log.artilleryInFlight"), String.valueOf(artillery.size()));
@@ -531,7 +530,10 @@ final class GpuLogPanel implements GpuHud.Component {
                 movesAdded = true;
             }
             List<Step> steps = history.steps(entry);
-            if (steps.isEmpty() || steps.stream().anyMatch(history::played)) {
+            if (entry.kind() == GpuReportLog.Kind.CONTROL && steps.size() > 1) {
+                // The server groups a unit's control rolls under one target breakdown.
+                steps.stream().filter(history::played).forEach(step -> cards.add(card(entry, List.of(step))));
+            } else if (steps.isEmpty() || steps.stream().anyMatch(history::played)) {
                 cards.add(card(entry, steps));
             }
         }
@@ -551,17 +553,21 @@ final class GpuLogPanel implements GpuHud.Component {
         String disc = step != null ? String.format(Locale.ROOT, "%02d", state.history.number(step))
               : entry.kind() == GpuReportLog.Kind.HEAT && entry.heat() != null ? String.valueOf(entry.heat()) : "";
         boolean current = opened == null ? steps.contains(shown.cursor()) : opened.equals(entry);
+        String report = current ? entry.text() : "";
+        if (current && step != null && step.roll() != null
+              && step.roll().kind() == GpuReportLog.CheckKind.PILOT_INJURY && !entry.rolls().isBlank()) {
+            report += "\n" + entry.rolls();
+        }
         return new Card(entry, disc, false, actor != Entity.NONE && !shown.friendly().contains(actor),
               GpuEventLine.who(entry, actor), GpuEventLine.what(entry, step), roll(entry, step),
-              current ? extras(entry, step) : List.of(), current ? entry.text() : "", steps,
+              current ? extras(entry, step) : List.of(), report, steps,
               step != null ? step.unitId() : subject, current, entry.equals(shown.match()));
     }
 
     /** The roll line: the target number and the roll of the attack, the piloting roll or the first heat check. */
     private static String roll(Entry entry, Step step) {
         if (step != null && step.roll() != null) {
-            return step.roll().targetNumber() == TargetRoll.AUTOMATIC_FAIL ? ""
-                  : text("GpuBoard.hud.log.roll", step.roll().targetNumber(), step.roll().roll());
+            return GpuEventLine.dice(step.roll());
         }
         return entry.targetNumber() == null || entry.roll() == null ? ""
               : text("GpuBoard.hud.log.roll", entry.targetNumber(), entry.roll());
@@ -752,7 +758,7 @@ final class GpuLogPanel implements GpuHud.Component {
     }
 
     /** The totals (K5): hits and misses of the attacks presented so far, and the round's heat alerts. */
-    private void totals(GpuReportLog.Snapshot log) {
+    private boolean updateTotals(GpuReportLog.Snapshot log) {
         int round = Math.max(1, log.round());
         List<GpuReportLog.CombatEvent> attacks = state.history.playedAttacks().stream()
               .filter(attack -> attack.round() == round
@@ -760,6 +766,10 @@ final class GpuLogPanel implements GpuHud.Component {
         int hits = (int) attacks.stream().filter(GpuReportLog.CombatEvent::hit).count();
         int alerts = (int) log.entries().stream().filter(entry -> entry.round() == round && entry.heatAlert())
               .count();
+        // Leave room for control rolls instead of empty attack and heat counters during movement.
+        if (log.phase().isMovement() && attacks.isEmpty() && alerts == 0) {
+            return false;
+        }
         int[] values = { hits, attacks.size() - hits, alerts };
         String[] keys = { "GpuBoard.hud.log.hits", "GpuBoard.hud.log.misses", "GpuBoard.hud.log.heatAlerts" };
         for (int index = 0; index < values.length; index++) {
@@ -776,6 +786,7 @@ final class GpuLogPanel implements GpuHud.Component {
             cell.add(totalCaptions.get(index)).padBottom(shown.narrow() ? 0 : 3).bottom();
         }
         totalNumbers.get(2).setColor(alerts > 0 ? UiTheme.AMBER : Color.WHITE);
+        return true;
     }
 
     /** The shown cards for the clipboard: MegaMek's report text of each entry, the lines of the other cards. */

@@ -193,6 +193,46 @@ class ClientSettingsFormTest {
     }
 
     @Test
+    void graphicsSearchAndResetLeaveTheHardwareChoiceAlone() {
+        String key = GUIPreferences.BOARD_VIEW_3D_GRAPHICS_CARD;
+        ClientSettingsForm form = new ClientSettingsForm(store, client, () -> { },
+              List.of("Intel(R) Graphics", "NVIDIA GeForce RTX 5090"));
+        SettingsForm.Page display = form.page(ClientSettingsForm.DISPLAY);
+        for (String query : List.of("graphics adapter", "graphics card", "gpu", "Intel", "5090")) {
+            form.search(query);
+            assertTrue(form.visibleSections(display).stream()
+                  .flatMap(section -> form.visibleRows(display, section).stream())
+                  .anyMatch(row -> row.name().equals(key)), query);
+        }
+        assertEquals("DISCRETE", form.text(key));
+        assertFalse(form.changed(key));
+        form.apply().run();
+        assertEquals("", store.getString(key), "opening the settings does not answer the startup prompt");
+        form.text(key, "INTEGRATED");
+        form.apply().run();
+        assertEquals("INTEGRATED", store.getString(key));
+        form.text(key, "");
+        form.defaults(display);
+        form.apply().run();
+        assertEquals("INTEGRATED", store.getString(key), "reset cannot clear the adapter choice");
+        form.revert().run();
+        assertEquals("", store.getString(key), "Cancel restores the original unset preference");
+    }
+
+    @Test
+    void noAdapterPairLeavesTheSavedChoiceAlone() {
+        String key = GUIPreferences.BOARD_VIEW_3D_GRAPHICS_CARD;
+        store.setValue(key, "INTEGRATED");
+        for (List<String> names : List.of(List.<String>of(), List.of("Intel(R) Graphics"))) {
+            ClientSettingsForm form = new ClientSettingsForm(store, client, () -> { }, names);
+            assertFalse(form.editable(key));
+            form.defaults(form.page(ClientSettingsForm.DISPLAY));
+            form.apply().run();
+            assertEquals("INTEGRATED", store.getString(key));
+        }
+    }
+
+    @Test
     void theLanguageIsOneMegaMekHasTextsIn() {
         client.setLocale("en_US");
         ClientSettingsForm form = new ClientSettingsForm(store, client);

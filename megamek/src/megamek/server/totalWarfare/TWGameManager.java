@@ -44,6 +44,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -281,9 +282,36 @@ public class TWGameManager extends AbstractGameManager {
     private final Vector<Report> mainPhaseReport = new Vector<>();
 
     private final SpecialReportDispatcher specialReportDispatcher = new SpecialReportDispatcher(this);
+    private Set<Long> movementChecks;
 
     public Vector<Report> getMainPhaseReport() {
         return mainPhaseReport;
+    }
+
+    /** A move can involve several units. Publish its checks after their updates, excluding nested moves. */
+    void withMovementChecks(Runnable movement) {
+        Set<Long> previous = movementChecks;
+        Set<Long> ids = new HashSet<>();
+        int start = mainPhaseReport.size();
+        movementChecks = ids;
+        try {
+            movement.run();
+        } finally {
+            movementChecks = previous;
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        Vector<Report> checks = new Vector<>();
+        for (int index = start; index < mainPhaseReport.size(); index++) {
+            Report line = mainPhaseReport.get(index);
+            if (ids.contains(line.checkId)) {
+                checks.add(line);
+            }
+        }
+        if (!checks.isEmpty()) {
+            sendSpecialReport(checks);
+        }
     }
 
     /**
@@ -1253,7 +1281,8 @@ public class TWGameManager extends AbstractGameManager {
                   game.getPhase().isOffboard() ||
                   game.getPhase().isPhysical()) {
                 // can't go above, need board to have been sent
-                send(connectionId, packetHelper.createAttackPacket(getGame().getActionsVector(), false));
+                send(connectionId, packetHelper.createAttackPacket(visibleWeaponAttacks(player,
+                      getGame().getActionsVector()), false));
                 send(connectionId, packetHelper.createAttackPacket(getGame().getChargesVector(), true));
                 send(connectionId, packetHelper.createAttackPacket(getGame().getRamsVector(), true));
                 send(connectionId, packetHelper.createAttackPacket(getGame().getTeleMissileAttacksVector(), true));
@@ -2858,6 +2887,9 @@ public class TWGameManager extends AbstractGameManager {
 
     @Override
     protected void executeCurrentPhase() {
+        if (game.getPhase().isFiring()) {
+            queueMovementAttacks();
+        }
         switch (game.getPhase()) {
             case EXCHANGE:
                 resetPlayersDone();
@@ -4170,7 +4202,10 @@ public class TWGameManager extends AbstractGameManager {
             game.setTurnVector(new ArrayList<>());
         } else {
             for (Entity entity : game.getEntitiesVector()) {
-                if (!entity.isEligibleFor(phase)) {
+                if (phase.isFiring() && game.getMovementAttack(entity.getId()) != null) {
+                    // Reserve the turn now. Publish the shots after clients have entered Firing and cleared actions.
+                    entity.setDone(true);
+                } else if (!entity.isEligibleFor(phase)) {
                     assistants.addElement(entity);
                 } else if (!Game.rulesManager.getRulesGame().eligibleForPhase(entity, phase)) {
                     // determineTurnOrder gives this unit no turn, so it must not stay selectable: a unit that can
@@ -4659,42 +4694,31 @@ public class TWGameManager extends AbstractGameManager {
             return true;
         }
 
-        boolean success;
-
         if (vReport == null) {
             vReport = new Vector<>();
         }
-
-        // okay, print the info
-        Report report = new Report(9605);
-        report.subject = entity.getId();
-        report.addDesc(entity);
-        report.add(roll.getLastPlainDesc(), true);
-        vReport.add(report);
-
-        // roll
-        final Roll diceRoll = Compute.rollD6(2);
-        report = new Report(9606);
-        report.subject = entity.getId();
-        report.add(roll.getValueAsString());
-        report.add(roll.getDesc());
-        report.add(diceRoll);
-        success = diceRoll.getIntValue() >= roll.getValue();
-        report.choose(success);
-        vReport.add(report);
-
-        int mof = roll.getValue() - diceRoll.getIntValue();
-
-        if (!success) {
-            executeCrashLanding(entity, mof, vReport);
+        SkillCheck check = skillCheck(new Report(9605).with(entity), 9606, roll, Compute.rollD6(2), vReport);
+        if (!check.passed()) {
+            executeCrashLanding(entity, check.margin(), vReport, check.result().checkId);
         }
-        return success;
+        return check.passed();
     }
 
 
     void executeCrashLanding(Entity entity, int mof, Vector<Report> vReport) {
+        executeCrashLanding(entity, mof, vReport, 0);
+    }
+
+    private int reportControlDamage(Entity entity, int mof, Vector<Report> vReport, long checkId) {
         int damage = 10 * mof;
-        vReport.add(new Report(9609).indent().addDesc(entity).add(damage).add(mof));
+        Report total = new Report(9609).indent().with(entity).add(damage).add(mof);
+        total.checkId = checkId;
+        vReport.add(total);
+        return damage;
+    }
+
+    private void executeCrashLanding(Entity entity, int mof, Vector<Report> vReport, long checkId) {
+        int damage = reportControlDamage(entity, mof, vReport, checkId);
         int side = entity.isSpheroid() ? ToHitData.SIDE_REAR : ToHitData.SIDE_FRONT;
         while (damage > 0) {
             HitData hit = entity.rollHitLocation(ToHitData.HIT_NORMAL, side);
@@ -4748,8 +4772,24 @@ public class TWGameManager extends AbstractGameManager {
         }
     }
 
+    /** A 2 on 2d6 destroys the door. Record the check against the carrier, not the departing craft. */
+    boolean checkLaunchDoor(Entity carrier, int bay, int door, Roll dice) {
+        int target = 3;
+        var reason = new Report(9612).indent(2).with(carrier).add(Messages.getString("Launch.bayDoor", bay, door + 1));
+        var result = Report.subjectReport(9613, carrier.getId()).add(target);
+        SkillCheck check = recordCheck(reason, result, target, dice, mainPhaseReport);
+        check.result().newlines++;
+        return check.passed();
+    }
+
     boolean launchUnit(Entity unloader, Targetable unloaded, Coords pos, int facing, int velocity, int altitude,
           int[] moveVec, int bonus) {
+        return launchUnit(unloader, unloaded, pos, facing, velocity, altitude, moveVec, bonus, this::entityUpdate);
+    }
+
+    /** Movement queues launched craft behind the carrier's path; standalone launches publish immediately. */
+    boolean launchUnit(Entity unloader, Targetable unloaded, Coords pos, int facing, int velocity, int altitude,
+          int[] moveVec, int bonus, IntConsumer publish) {
 
         if (!(unloaded instanceof Entity unit)) {
             return false;
@@ -4814,19 +4854,10 @@ public class TWGameManager extends AbstractGameManager {
         if (bonus > 0) {
             PilotingRollData psr = unit.getBasePilotingRoll();
             psr.addModifier(bonus, "safe launch rate exceeded");
-            Roll diceRoll = Compute.rollD6(2);
-            report = new Report(9375);
-            report.subject = unit.getId();
-            report.add(unit.getDisplayName());
-            report.add(psr);
-            report.add(diceRoll);
-            report.indent(1);
-
-            if (diceRoll.getIntValue() < psr.getValue()) {
-                report.choose(false);
-                addReport(report);
-                // damage the unit
-                int damage = 10 * (psr.getValue() - diceRoll.getIntValue());
+            SkillCheck check = skillCheck(new Report(9600).indent().with(unit), 9611, psr, Compute.rollD6(2),
+                  mainPhaseReport);
+            if (!check.passed()) {
+                int damage = reportControlDamage(unit, check.margin(), mainPhaseReport, check.result().checkId);
                 HitData hit = unit.rollHitLocation(ToHitData.HIT_NORMAL, ToHitData.SIDE_FRONT);
                 Vector<Report> reports = damageEntity(unit, hit, damage);
                 Report.indentAll(reports, 1);
@@ -4840,10 +4871,7 @@ public class TWGameManager extends AbstractGameManager {
                     send(createRemoveEntityPacket(unit.getId()));
                 }
             } else {
-                // avoided damage
-                report.choose(true);
-                report.newlines++;
-                addReport(report);
+                check.result().newlines++;
             }
         } else {
             report = new Report(9374);
@@ -4878,8 +4906,9 @@ public class TWGameManager extends AbstractGameManager {
             }
         }
 
-        // Update the unloaded unit.
-        entityUpdate(unit.getId());
+        if (!unit.isDestroyed()) {
+            publish.accept(unit.getId());
+        }
 
         // Set the turn mask. We need to be specific otherwise we run the risk
         // of having iAero unit of another class consume the turn and leave the
@@ -5169,6 +5198,20 @@ public class TWGameManager extends AbstractGameManager {
                 send(connectionId, packetHelper.createTurnListPacket());
                 send(connectionId, packetHelper.createTurnIndexPacket(connectionId));
                 return;
+            }
+
+            MovementAttack attack = movePath.getMovementAttack();
+            if (attack != null) {
+                // Never trust client-supplied step positions, velocity or altitude for a declaration.
+                MovePath checked = movePath.clone();
+                checked.compile(game, entity, false);
+                if (game.getMovementAttack(entity.getId()) != null || !checked.isMoveLegal()
+                      || !attack.canDeclare(checked)) {
+                    LOGGER.warn("Refusing invalid movement attack from {}", entity.getId());
+                    sendServerChat(connectionId, Messages.getString("MovementAttack.changed"));
+                    new TWRequestResync(this).turnRefused(connectionId, entity, false);
+                    return;
+                }
             }
 
             // looks like mostly everything's okay
@@ -9485,33 +9528,12 @@ public class TWGameManager extends AbstractGameManager {
         return vPhaseReport;
     }
 
-    /**
-     * Do a roll to avoid pilot damage from g-forces
-     *
-     * @param entity       The <code>Entity</code> that should make the PSR
-     * @param targetNumber The <code>int</code> to be used for this PSR.
-     */
-    void resistGForce(Entity entity, int targetNumber) {
-        // okay, print the info
-        Report r = new Report(9330);
-        r.subject = entity.getId();
-        r.addDesc(entity);
-        addReport(r);
-
-        // roll
-        final Roll diceRoll = Compute.rollD6(2);
-        r = new Report(9335);
-        r.subject = entity.getId();
-        r.add(Integer.toString(targetNumber));
-        r.add(diceRoll);
-
-        if (diceRoll.getIntValue() < targetNumber) {
-            r.choose(false);
-            addReport(r);
+    /** Roll to avoid pilot damage from G-forces. */
+    void resistGForce(Entity entity, PilotingRollData target) {
+        Report result = Report.subjectReport(9335, entity.getId()).add(target, true);
+        if (!recordCheck(new Report(9330).with(entity), result, target.getValue(), Compute.rollD6(2),
+              mainPhaseReport).passed()) {
             addReport(damageCrew(entity, 1));
-        } else {
-            r.choose(true);
-            addReport(r);
         }
     }
 
@@ -9528,33 +9550,7 @@ public class TWGameManager extends AbstractGameManager {
             return true;
         }
 
-        // okay, print the info
-        Report r = new Report(9320);
-        r.subject = entity.getId();
-        r.addDesc(entity);
-        r.add(roll.getLastPlainDesc(), true);
-        addReport(r);
-
-        // roll
-        final Roll diceRoll = Compute.rollD6(2);
-        r = new Report(9325);
-        r.subject = entity.getId();
-        r.add(roll.getValueAsString());
-        r.add(roll.getDesc());
-        r.add(diceRoll);
-        boolean suc;
-
-        if (diceRoll.getIntValue() < roll.getValue()) {
-            r.choose(false);
-            addReport(r);
-            suc = false;
-        } else {
-            r.choose(true);
-            addReport(r);
-            suc = true;
-        }
-
-        return suc;
+        return skillCheck(new Report(9320).with(entity), 9325, roll, Compute.rollD6(2), mainPhaseReport).passed();
     }
 
     /**
@@ -9658,46 +9654,49 @@ public class TWGameManager extends AbstractGameManager {
         return suc;
     }
 
-    /**
-     * Do a piloting skill check in space to do a successful maneuver Failure means moving forward half velocity
-     *
-     * @param entity The <code>Entity</code> that should make the PSR
-     * @param roll   The <code>PilotingRollData</code> to be used for this PSR.
-     *
-     * @return true if check succeeds, false otherwise.
-     */
-    boolean doSkillCheckManeuver(Entity entity, PilotingRollData roll) {
+    private record SkillCheck(int margin, Report result) {
+        boolean passed() {
+            return margin == 0;
+        }
+    }
+
+    /** The rule chooses the dice and consequences. Record the actual roll once for live and phase reporting. */
+    private SkillCheck skillCheck(Report reason, int resultId, PilotingRollData target, Roll dice,
+          Vector<Report> reports) {
+        reason.add(target.getLastPlainDesc(), true);
+        Report result = Report.subjectReport(resultId, reason.subject).add(target.getValueAsString()).add(target.getDesc());
+        return recordCheck(reason, result, target.getValue(), dice, reports);
+    }
+
+    private SkillCheck recordCheck(Report reason, Report result, int target, Roll dice, Vector<Report> reports) {
+        int value = dice.getIntValue();
+        int margin = value >= target ? 0 : target - value;
+        result.add(dice).choose(margin == 0);
+        result.checkResult = true;
+        if (reports == mainPhaseReport && movementChecks != null && game.getPhase().isMovement()) {
+            // Negative keys cannot collide with a client's round/index keys, even for identical repeated rolls.
+            result.checkId = UUID.randomUUID().getLeastSignificantBits();
+            reason.checkId = result.checkId;
+            movementChecks.add(result.checkId);
+        }
+        reports.add(reason);
+        reports.add(result);
+        return new SkillCheck(margin, result);
+    }
+
+    boolean doSkillCheckManeuver(Entity entity, PilotingRollData roll, Report announcement) {
+        int start = mainPhaseReport.size();
+        addReport(announcement);
         if (roll.getValue() == TargetRoll.AUTOMATIC_SUCCESS) {
+            sendSpecialReport(new Vector<>(List.of(announcement)));
             return true;
         }
-
-        // okay, print the info
-        Report r = new Report(9600);
-        r.subject = entity.getId();
-        r.addDesc(entity);
-        r.add(roll.getLastPlainDesc(), true);
-        addReport(r);
-
-        // roll
-        final Roll diceRoll = Compute.rollD6(2);
-        r = new Report(9601);
-        r.subject = entity.getId();
-        r.add(roll.getValueAsString());
-        r.add(roll.getDesc());
-        r.add(diceRoll);
-        boolean suc;
-
-        if (diceRoll.getIntValue() < roll.getValue()) {
-            r.choose(false);
-            addReport(r);
-            suc = false;
-        } else {
-            r.choose(true);
-            addReport(r);
-            suc = true;
+        SkillCheck check = skillCheck(new Report(9600).with(entity), 9601, roll, Compute.rollD6(2), mainPhaseReport);
+        announcement.checkId = check.result().checkId;
+        if (announcement.checkId == 0) {
+            sendSpecialReport(new Vector<>(mainPhaseReport.subList(start, mainPhaseReport.size())));
         }
-
-        return suc;
+        return check.passed();
     }
 
     /**
@@ -9730,33 +9729,15 @@ public class TWGameManager extends AbstractGameManager {
             return true;
         }
 
-        // okay, print the info
-        Report r = new Report(2180);
-        r.subject = entity.getId();
-        r.addDesc(entity);
-        r.add(roll.getLastPlainDesc(), true);
-        skillReport.add(r);
-
-        // roll
-        final Roll diceRoll = entity.getCrew().rollPilotingSkill();
-        r = new Report(2185);
-        r.subject = entity.getId();
-        r.add(roll.getValueAsString());
-        r.add(roll.getDesc());
-        r.add(diceRoll);
-        boolean suc;
-
-        if (diceRoll.getIntValue() < roll.getValue()) {
-            r.choose(false);
-            skillReport.add(r);
+        SkillCheck check = skillCheck(new Report(2180).with(entity), 2185, roll,
+              entity.getCrew().rollPilotingSkill(), skillReport);
+        if (!check.passed()) {
             if ((entity instanceof Mek) &&
                   game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_FALLING_EXPANDED) &&
                   (entity.getCrew().getPiloting() < 6) &&
                   !entity.isHullDown() &&
                   entity.canGoHullDown()) {
-                if ((entity.getCrew().getPiloting() > 1) && ((roll.getValue() - diceRoll.getIntValue()) < 2)) {
-                    entity.setHullDown(true);
-                } else if ((entity.getCrew().getPiloting() <= 1) && ((roll.getValue() - diceRoll.getIntValue()) < 3)) {
+                if (check.margin() < (entity.getCrew().getPiloting() > 1 ? 2 : 3)) {
                     entity.setHullDown(true);
                 }
             }
@@ -9765,22 +9746,16 @@ public class TWGameManager extends AbstractGameManager {
             } else {
                 ServerHelper.sinkToBottom(entity);
 
-                r = new Report(2317);
+                Report r = new Report(2317);
                 r.subject = entity.getId();
                 r.add(entity.getDisplayName());
                 skillReport.add(r);
             }
 
-            suc = false;
             // failed a PSR, possibly check for engine stalling
             entity.doCheckEngineStallRoll(skillReport);
-        } else {
-            r.choose(true);
-            skillReport.add(r);
-            suc = true;
         }
-
-        return suc;
+        return check.passed();
     }
 
     /**
@@ -9893,23 +9868,10 @@ public class TWGameManager extends AbstractGameManager {
             r.add(dest.getBoardNum(), true);
         }
 
-        // Finish the info.
-        r.add(roll.getLastPlainDesc(), true);
-        skillReport.add(r);
-
-        // roll
-        final Roll diceRoll = entity.getCrew().rollPilotingSkill();
-        r = new Report(2185);
-        r.subject = entity.getId();
-        r.add(roll.getValueAsString());
-        r.add(roll.getDesc());
-        r.add(diceRoll);
-
-        if (diceRoll.getIntValue() < roll.getValue()) {
+        SkillCheck check = skillCheck(r, 2185, roll, entity.getCrew().rollPilotingSkill(), skillReport);
+        if (!check.passed()) {
             // Does failing the PSR result in a fall.
             if (isFallRoll && entity.canFall()) {
-                r.choose(false);
-                skillReport.add(r);
                 skillReport.addAll(doEntityFallsInto(entity,
                       entityElevation,
                       fallsInPlace ? dest : src,
@@ -9917,18 +9879,14 @@ public class TWGameManager extends AbstractGameManager {
                       roll,
                       true));
             } else {
-                r.messageId = 2190;
-                r.choose(false);
-                skillReport.add(r);
+                check.result().messageId = 2190;
                 entity.setPosition(fallsInPlace ? src : dest);
             }
             // failed a PSR, possibly check for engine stalling
             entity.doCheckEngineStallRoll(mainPhaseReport);
-            return roll.getValue() - diceRoll.getIntValue();
+            return check.margin();
         }
-        r.choose(true);
-        r.newlines = 2;
-        skillReport.add(r);
+        check.result().newlines = 2;
         return 0;
     }
 
@@ -10954,7 +10912,12 @@ public class TWGameManager extends AbstractGameManager {
             return;
         }
 
-        // looks like mostly everything's okay
+        if (entity.hasPassedGroundAttack() && actionList != null && actionList.stream().anyMatch(action ->
+              action instanceof WeaponAttackAction shot && shot.isAirToGround(game))) {
+            sendServerChat(connectionId, Messages.getString("GroundRun.passed"));
+            new TWRequestResync(this).turnRefused(connectionId, entity, false);
+            return;
+        }
         announceStrafingRun(entity, actionList);
         processAttack(entity, actionList);
 
@@ -10964,6 +10927,25 @@ public class TWGameManager extends AbstractGameManager {
         }
 
         endCurrentTurn(entity);
+    }
+
+    /** Once per firing phase, including a phase with no remaining turns. */
+    void queueMovementAttacks() {
+        for (var entry : game.takeMovementAttacks().entrySet()) {
+            Entity actor = game.getEntity(entry.getKey());
+            if (actor == null) {
+                continue;
+            }
+            MovementAttack attack = entry.getValue();
+            if (!actor.isActive() || actor.isDoomed() || actor.isDestroyed() || !actor.isEligibleForFiring()
+                  || !Game.rulesManager.getRulesGame().eligibleForPhase(actor, GamePhase.FIRING)
+                  || !attack.canFire(actor)) {
+                actor.setDone(true);
+                addReport(new Report(9618).with(actor));
+                continue;
+            }
+            processAttack(actor, new ArrayList<>(attack.attacks(actor)), true);
+        }
     }
 
     /**
@@ -10994,6 +10976,10 @@ public class TWGameManager extends AbstractGameManager {
      * Process a batch of entity attack (or twist) actions by adding them to the proper list to be processed later.
      */
     private void processAttack(Entity entity, List<EntityAction> entityActions) {
+        processAttack(entity, entityActions, false);
+    }
+
+    private void processAttack(Entity entity, List<EntityAction> entityActions, boolean declaredInMovement) {
         // Convert any null vectors to empty vectors to avoid NPEs.
         if (entityActions == null) {
             entityActions = new Vector<>(0);
@@ -11017,6 +11003,9 @@ public class TWGameManager extends AbstractGameManager {
             if (attacker.getId() != entity.getId()) {
                 LOGGER.error("Attack packet has wrong attacker");
                 continue;
+            }
+            if (ea instanceof WeaponAttackAction shot) {
+                shot.setDeclaredInMovement(declaredInMovement);
             }
             datasetLogger.append(game, ea, withHeader);
             withHeader = false;
@@ -11086,7 +11075,7 @@ public class TWGameManager extends AbstractGameManager {
                 } // End check-for-available-ap-pod
 
                 // Keep track of altitude loss for weapon attacks
-                if (entity.isAero()) {
+                if (entity.isAero() && !declaredInMovement) {
                     IAero aero = (IAero) entity;
                     if (waa.getAltitudeLoss(game) > aero.getAltLoss()) {
                         aero.setAltLoss(waa.getAltitudeLoss(game));
@@ -11191,8 +11180,8 @@ public class TWGameManager extends AbstractGameManager {
             }
         }
 
-        // Apply altitude loss
-        if (entity.isAero()) {
+        // A run committed in movement has already descended and checked its total drop.
+        if (entity.isAero() && !declaredInMovement) {
             IAero aero = (IAero) entity;
             if (aero.getAltLoss() > 0) {
                 Report r = new Report(9095);
@@ -11214,6 +11203,15 @@ public class TWGameManager extends AbstractGameManager {
         }
         entityUpdate(entity.getId());
 
+        if (declaredInMovement && (doBlind() || game.getOptions().booleanOption(OptionsConstants.ADVANCED_HIDDEN_UNITS))) {
+            for (Player player : game.getPlayersList()) {
+                List<EntityAction> visible = visibleWeaponAttacks(player, entityActions);
+                if (!visible.isEmpty()) {
+                    send(player.getId(), packetHelper.createAttackPacket(visible, false));
+                }
+            }
+            return;
+        }
         Packet p = packetHelper.createAttackPacket(entityActions, false);
         if (getGame().getPhase().isSimultaneous(getGame())) {
             // Update attack only to player who declared it & observers
@@ -11227,6 +11225,28 @@ public class TWGameManager extends AbstractGameManager {
             // a "charge" attack. It doesn't matter to the client.
             send(p);
         }
+    }
+
+    /** Server-expanded orders can hit units the player may not know are there, including on reconnect. */
+    private List<EntityAction> visibleWeaponAttacks(Player viewer, List<EntityAction> actions) {
+        if (viewer.canIgnoreDoubleBlind() || viewer.isObserver()) {
+            return actions;
+        }
+        return actions.stream().filter(action -> {
+            if (!(action instanceof WeaponAttackAction shot) || !shot.isDeclaredInMovement()) {
+                return true;
+            }
+            Entity attacker = game.getEntity(shot.getEntityId());
+            if (attacker == null || (game.getPhase().isSimultaneous(game) && viewer.getId() != attacker.getOwnerId())) {
+                return false;
+            }
+            return identified(viewer, attacker)
+                  && (!(shot.getTarget(game) instanceof Entity target) || identified(viewer, target));
+        }).toList();
+    }
+
+    private boolean identified(Player viewer, Entity unit) {
+        return !unit.getOwner().isEnemyOf(viewer) || (!unit.isHidden() && unit.hasSeenEntity(viewer));
     }
 
     /**
@@ -16621,7 +16641,7 @@ public class TWGameManager extends AbstractGameManager {
         r.subject = ae.getId();
         r.add(diceRoll2);
 
-        if (diceRoll2.getIntValue() >= 11) {
+        if (diceRoll2.getIntValue() >= RamAttackAction.PILOT_RESOLVE_TARGET) {
             r.choose(true);
             addReport(r);
         } else {

@@ -6,48 +6,32 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.FloatBuffer;
-
-import com.badlogic.gdx.graphics.Color;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
 
 class BoardLightingSkyTest {
     @Test
-    void actualDiffuseAtlasRetainsTheBudgetAndMatchesCosineIntegrationOnSlopes() {
+    void generatedPanoramaPreservesRadianceAndWrapsTheSeamAtEveryTimeOfDay() {
+        int width = BoardLightingSky.WIDTH;
+        int height = BoardLightingSky.HEIGHT;
         for (float hour : new float[] { 0, 6, 12, 18 }) {
             var sky = BoardLightingSky.generate(BoardAtmosphere.lighting(
                   settings(hour, true, Atmosphere.STANDARD, AtmosphericTaint.BREATHABLE)).skySource());
             var image = GpuLightingEnvironment.generated(sky);
-            var atlas = FloatBuffer.allocate(512 * 512 * 4);
-            image.write(atlas, 512, GpuLightingEnvironment.TOP);
-            float[] budget = { sky.upward().r, sky.upward().g, sky.upward().b };
-            for (int x = 0; x < 128; x++) {
-                for (int c = 0; c < 3; c++) {
-                    assertEquals(budget[c], atlas.get(((197 * 512) + 261 + x) * 4 + c), 1e-7f);
-                }
-            }
-            for (int x : new int[] { 16, 48, 80, 112 }) {
-                for (int y : new int[] { 16, 31, 47 }) {
-                    double theta = Math.PI * (y + .5) / 64, phi = 2 * Math.PI * ((x + .5) / 128 - .5);
-                    double nx = Math.sin(theta) * Math.cos(phi), ny = Math.sin(theta) * Math.sin(phi), nz = Math.cos(theta);
-                    double[] expected = new double[3];
-                    for (int sy = 0; sy < 32; sy++) {
-                        double st = Math.PI * (sy + .5) / 64;
-                        double area = 2.0 / 128 * (Math.cos(Math.PI * sy / 64) - Math.cos(Math.PI * (sy + 1) / 64));
-                        for (int sx = 0; sx < 128; sx++) {
-                            double sp = 2 * Math.PI * ((sx + .5) / 128 - .5);
-                            double weight = Math.max(0, nx * Math.sin(st) * Math.cos(sp)
-                                  + ny * Math.sin(st) * Math.sin(sp) + nz * Math.cos(st)) * area;
-                            for (int c = 0; c < 3; c++) { expected[c] += sky.radiance()[(sy * 128 + sx) * 3 + c] * weight; }
-                        }
-                    }
+            assertColor(sky.upward(), image.upwardIrradiance(), 0);
+            int[] pixels = image.panorama();
+            assertEquals((width + 2) * (height + 2) * 4, pixels.length);
+            for (int y = 0; y < height + 2; y++) {
+                for (int x = 0; x < width + 2; x++) {
+                    int sx = x == 0 ? width - 1 : x == width + 1 ? 0 : x - 1;
+                    int sy = Math.max(0, Math.min(height - 1, y - 1));
+                    int pixel = (y * (width + 2) + x) * 4;
                     for (int c = 0; c < 3; c++) {
-                        double actual = atlas.get((((197 + y) * 512) + 261 + x) * 4 + c);
-                        assertEquals(expected[c], actual, Math.max(1e-7, budget[c] * .015),
-                              "Compact diffuse atlas deviates from direct cosine quadrature at " + hour + "/" + x + "/" + y);
+                        assertEquals(sky.radiance()[(sy * width + sx) * 3 + c], Float.intBitsToFloat(pixels[pixel + c]));
                     }
+                    assertEquals(1, Float.intBitsToFloat(pixels[pixel + 3]));
                 }
             }
         }

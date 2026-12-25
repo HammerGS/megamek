@@ -15,8 +15,6 @@ import java.util.Map;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.common.board.Board;
 import megamek.common.board.BoardFile;
@@ -25,6 +23,7 @@ import megamek.common.board.HexTile;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /** The reported four three-hex domes: logical links can cross extra geometric share cuts when fitted to a ring. */
 class DomeConnectionTest {
@@ -33,7 +32,6 @@ class DomeConnectionTest {
 
     @BeforeAll
     static void reportedBoard() throws Exception {
-        GdxNativesLoader.load();
         scene = scene(reported());
         for (var tile : scene.tiles()) {
             var feature = tile.features().stream().filter(f -> BoardMultiHexBuilding.supports(f.asset())).findFirst().orElse(null);

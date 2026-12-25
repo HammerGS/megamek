@@ -9,12 +9,12 @@ import java.util.function.Supplier;
 
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.UnitConfigForm;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
@@ -26,6 +26,7 @@ import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.board.Board;
+import org.megamek.render.math.Color;
 
 /**
  * The unit bay's deployment zone as a picture of the game's board: its terrain, the chosen zone's hexes tinted over
@@ -120,7 +121,7 @@ final class LobbyZoneMap extends Stack {
 
     /** GPU thread: installs the background image without rebuilding the zone controls or selection. */
     void picture(BufferedImage picture) {
-        Texture next = GpuStartScreen.texture(picture, false);
+        Texture next = UiPixels.rgba(picture, Texture.Filter.LINEAR);
         if (terrain != null) { terrain.dispose(); }
         terrain = next;
         base.setDrawable(new TextureRegionDrawable(terrain));
@@ -170,8 +171,8 @@ final class LobbyZoneMap extends Stack {
             return;
         }
         int longSide = Math.round(Math.max(width, height) * 2);
-        zone = GpuStartScreen.texture(LobbyMapThumbnail.bakeZone(shown, LobbyMapThumbnail.chosenStyle(), longSide),
-              false);
+        zone = UiPixels.rgba(LobbyMapThumbnail.bakeZone(shown, LobbyMapThumbnail.chosenStyle(), longSide),
+              Texture.Filter.LINEAR);
         overlay.setDrawable(new TextureRegionDrawable(zone));
     }
 

@@ -13,8 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
@@ -25,6 +23,8 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.Mek;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -403,7 +403,12 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         if (!timeline.playback.reviewing() || !timeline.apply(board, false)) {
             throw new AssertionError("Missing artillery review at contact");
         }
-        if (!withBlades.equals(settledGround(timeline, idle))) { throw new AssertionError("Review changed the crater"); }
+        var replayed = settledGround(timeline, idle);
+        int mismatch = withBlades.mismatch(replayed);
+        if (mismatch >= 0) {
+            throw new AssertionError("Artillery review changed "
+                  + VulkanBoardPreview.difference(target, withBlades, replayed, mismatch));
+        }
 
         // The second shot touches different image layers. Growing the atlas must keep the first mark.
         skipImpact(timeline, idle, actor, second, 823);
@@ -441,8 +446,18 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         }
         if (board.damage().painting()) { throw new AssertionError("Unfinished ground damage"); }
         var image = copyFrame();
-        if (board.combatDraws() != 0 || !image.equals(render(board, target, commands, readback, 0))) {
-            throw new AssertionError("Ground damage did not settle on redraw");
+        int effects = board.combatDraws();
+        var redraw = render(board, target, commands, readback, 0);
+        if (effects != 0 || board.combatDraws() != 0) {
+            throw new AssertionError("Settled ground damage still drew combat effects (" + effects
+                  + " draws, then " + board.combatDraws() + ")");
+        }
+        int mismatch = image.mismatch(redraw);
+        if (mismatch >= 0) {
+            var ground = board.damage().ground;
+            throw new AssertionError("Ground damage redraw changed "
+                  + VulkanBoardPreview.difference(target, image, redraw, mismatch)
+                  + " with " + ground.marks() + " marks across " + ground.tileCount() + " layers");
         }
         return image;
     }
@@ -519,7 +534,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             var posed = units.combatInstances().get(source.id() + ":" + source.part());
             if (!(posed instanceof GpuUnitInstance model) || model.visual().equipment().stream()
                   .filter(attack::fires).flatMap(binding -> binding.emitters().stream())
-                  .noneMatch(e -> effect.equals(e.effect()) && model.getNode(e.node()) != null)) {
+                  .noneMatch(e -> effect.equals(e.effect()) && model.joint(e.node()) != null)) {
                 throw new AssertionError("Missing model emitter for " + effect);
             }
             save(image, output);
@@ -635,7 +650,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var from = center(enemy.location());
         var empty = new VulkanScene.Picking(initial.withUnits(List.of()), Map.of(), Map.of(), List.of(), 0,
               TerrainSettings.capture());
-        try (var vacant = new VulkanUnits(empty, UnitDisplayMode.DEFAULT, view.assets().models, false)) {
+        try (var vacant = new VulkanUnits(empty, UnitDisplayMode.DEFAULT, view.assets().models, new VulkanArtwork(), false)) {
             if (vacant.present(initial, playback)) { throw new AssertionError("Empty board accepted unknown artwork"); }
         }
         timeline.accept(fixture.start(), 0, false);
@@ -740,35 +755,33 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var picking = new UnitPicking();
         for (var unit : scene.units()) {
             id++;
-            var icon = GpuUnitModel.icon(unit.image(), null);
-            try {
-                var center = center(unit.location());
-                var tile = scene.tile(unit.location().coords());
-                UnitPlacement.ground(scene, tile, tile, center, false, board.picking().bridges()::get);
-                MeepleAnimator.place(icon, icon.restPose(), unit, UnitMotion.Sample.STILL, camera.camera.up,
-                      center, 60 * unit.location().facing(), null, true);
-                var oval = GpuUnitBases.oval(scene, unit);
-                for (int angle = 0; angle < 360; angle += 15) {
-                    var rim = oval.rim(angle);
-                    for (float radius : new float[]{.25f, .5f, .75f, .95f}) {
-                        var p = center.cpy().add(rim.x * radius, rim.y * radius, 0).prj(camera.camera.combined);
-                        int x = (int) ((1 + p.x) * .5f * w), y = (int) ((1 - p.y) * .5f * h);
-                        if (x < 0 || y < 0 || x >= w || y >= h) { continue; }
-                        var ray = VulkanCamera.ray(camera, x, y, w, h);
-                        boolean cap = Float.isFinite(picking.distance(icon.restPose(), ray));
-                        boolean drawn = frame.getInt(4 * (w * h + x + y * w)) == id;
-                        boolean picked = unit.equals(board.pickUnit(x, y, w, h));
-                        var resolved = board.selection(x, y, w, h);
-                        if (cap != picked || drawn != cap || resolved.entityId() != unit.id()) {
-                            throw new AssertionError("Tactical " + unit.id() + " at " + x + "," + y + " cap " + cap
-                                  + " drawn " + drawn + " picked " + picked + " resolved " + resolved);
-                        }
-                        if (cap) { ink++; }
-                        else { base++; }
+            var icon = GpuUnitModel.meeple(unit.image());
+            var capNode = icon.restPose().joint(MeepleVisual.ROOT);
+            capNode.parts.removeIf(part -> !MeepleVisual.ARTWORK.equals(part.material()));
+            var center = center(unit.location());
+            var tile = scene.tile(unit.location().coords());
+            UnitPlacement.ground(scene, tile, tile, center, false, board.picking().bridges()::get);
+            MeepleAnimator.place(icon, icon.restPose(), unit, UnitMotion.Sample.STILL, camera.camera.up,
+                  center, 60 * unit.location().facing(), null, true);
+            var oval = GpuUnitBases.oval(scene, unit);
+            for (int angle = 0; angle < 360; angle += 15) {
+                var rim = oval.rim(angle);
+                for (float radius : new float[]{.25f, .5f, .75f, .95f}) {
+                    var p = center.cpy().add(rim.x * radius, rim.y * radius, 0).prj(camera.camera.combined);
+                    int x = (int) ((1 + p.x) * .5f * w), y = (int) ((1 - p.y) * .5f * h);
+                    if (x < 0 || y < 0 || x >= w || y >= h) { continue; }
+                    var ray = VulkanCamera.ray(camera, x, y, w, h);
+                    boolean cap = Float.isFinite(picking.distance(icon.restPose(), ray));
+                    boolean drawn = frame.getInt(4 * (w * h + x + y * w)) == id;
+                    boolean picked = unit.equals(board.pickUnit(x, y, w, h));
+                    var resolved = board.selection(x, y, w, h);
+                    if (cap != picked || drawn != cap || resolved.entityId() != unit.id()) {
+                        throw new AssertionError("Tactical " + unit.id() + " at " + x + "," + y + " cap " + cap
+                              + " drawn " + drawn + " picked " + picked + " resolved " + resolved);
                     }
+                    if (cap) { ink++; }
+                    else { base++; }
                 }
-            } finally {
-                icon.dispose();
             }
         }
         if (ink < 8 || base < 8) { throw new AssertionError("Missing tactical icon or free base samples"); }
@@ -952,9 +965,22 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             board.units(icy.withUnits(List.of(friend)), playback);
             board.status(status.preview());
             var occupied = copyFrame();
-            board.units(icy.withUnits(List.of(friend, mover.at(friend.location()))), playback);
+            var pair = icy.withUnits(List.of(friend, mover.at(friend.location())));
+            board.units(pair, playback);
             board.status(status.preview());
             int red = preview(occupied, true);
+            // Same roster, different deployment state. A solid mover shares the hex and both poses are pickable.
+            board.status(status.placed());
+            var solidPair = render(board, target, commands, readback, 0);
+            var shifts = UnitPlacement.stackOffsets(pair, ignored -> false);
+            for (int i = 0; i < pair.units().size(); i++) {
+                var unit = pair.units().get(i);
+                var shift = shifts.get(unit.id());
+                var expected = center(unit.location()).add(shift.x(), shift.y(), 0);
+                footprint(solidPair, pair.tiles().size() + 1 + i, unit, expected);
+            }
+            board.status(status.preview());
+            preview(occupied, true);
             System.out.printf("Verified %d cyan and %d red preview pixels, stack, picks and re-deployment%n", cyan, red);
         } finally {
             board.status(null);
@@ -1060,10 +1086,10 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
               List.of(new BoardMarker(BoardMarker.Kind.COLLAPSE_WARNING, hex, s.tile(hex).elevation()),
                     new BoardMarker(objective, open, s.tile(open).elevation(), objective.rgb(), "Lance Hold")),
               s.tactical(), s.rangeLabels(), s.fieldOfView(), s.electronicWarfare(), s.designations(), s.starShells(),
-              s.ground());
+              s.ground(), s.workGhosts());
         var plain = copyFrame();
         var roof = BoardGeometry.center(hex, 0);
-        roof.z = UnitBounds.world(view.units().posed(unit.id())).max.z;
+        roof.z = view.units().posed(unit.id()).world().max.z;
         roof.prj(camera.camera.combined);
         if (!board.units(marked, playback)) {
             view.replaceUnits(marked);
@@ -1099,8 +1125,13 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var dragged = copyFrame();
         for (int y = cy - 2; y <= cy + 2; y++) {
             for (int x = cx - 2; x <= cx + 2; x++) {
-                int at = 4 * (size + x + y * w);
-                if (dragged.getInt(at) == empty && coins.getInt(at) != empty) { carried++; }
+                // The flag and the ground behind its new position can share the home hex's ID.
+                // A visible flag also changes the colour and comes closer in reversed depth.
+                int at = 4 * (x + y * w), bytes = 4 * size;
+                if (dragged.getInt(bytes + at) == empty && dragged.getInt(at) != coins.getInt(at)
+                      && dragged.getFloat(2 * bytes + at) > coins.getFloat(2 * bytes + at)) {
+                    carried++;
+                }
             }
         }
         board.carry(null, null);

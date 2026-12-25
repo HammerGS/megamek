@@ -4,12 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.OrientedBoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.common.board.Coords;
+import org.megamek.render.math.OrientedBoundingBox;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * The handle that turns the Select tool's selection about the vertical axis through its {@code pivot}: one object or
@@ -24,7 +24,7 @@ record GpuEditorRotation(Vector3 pivot, Vector3 base, Vector3 tip, float radius,
           Function<Coords, List<BoardEditorGeometry.ObjectShape>> objects) {
         if (state == null || state.tool() != megamek.client.ui.boardeditor.BoardEditorSession.Tool.SELECT
               || state.selection().isEmpty() || state.selection().size() > 1 && state.group().isEmpty()) { return null; }
-        var box = new com.badlogic.gdx.math.collision.BoundingBox().inf();
+        var box = new org.megamek.render.math.BoundingBox().inf();
         OrientedBoundingBox outline = null;
         Vector3 pivot = new Vector3();
         double from = 0;

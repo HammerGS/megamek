@@ -10,32 +10,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Intersector;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardGeometryTest {
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
-
     @Test
     void aVerticalPickInTheWallPlaneReachesTheRoof() {
         var ray = new Ray(new Vector3(971, -423, 250), new Vector3(0, 0, -1));
         var wall = List.of(new Vector3(971, -426, 0), new Vector3(971, -420, 0), new Vector3(971, -423, 20));
-        assertEquals(Float.POSITIVE_INFINITY, BoardGeometry.meshDistance(ray, wall));
+        assertEquals(Float.POSITIVE_INFINITY, Intersector.meshDistance(ray, wall));
         var a = new Vector3(970, -424, 19.2f);
         var b = new Vector3(972, -424, 19.2f);
         var c = new Vector3(971, -422, 19.2f);
         var surfaces = List.of(wall.get(0), wall.get(1), wall.get(2), a, b, c);
-        assertEquals(230.8f, BoardGeometry.meshDistance(ray, surfaces), .001f);
-        assertEquals(230.8f, BoardGeometry.triangleDistance(ray, c, b, a), .001f);
+        assertEquals(230.8f, Intersector.meshDistance(ray, surfaces), .001f);
+        assertEquals(230.8f, Intersector.triangleDistance(ray, c, b, a), .001f);
         ray.origin.z = 0;
-        assertEquals(Float.POSITIVE_INFINITY, BoardGeometry.meshDistance(ray, surfaces));
+        assertEquals(Float.POSITIVE_INFINITY, Intersector.meshDistance(ray, surfaces));
     }
 
     @Test

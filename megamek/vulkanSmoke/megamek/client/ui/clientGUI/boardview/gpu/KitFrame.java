@@ -6,22 +6,23 @@ import static de.javagl.jgltf.model.GltfConstants.GL_CLAMP_TO_EDGE;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.Hex;
+import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
 import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
-/** Fixed reference layouts and assets for Vulkan/OpenGL comparison. */
+/** Fixed layouts and assets for the Vulkan draw checks. */
 final class KitFrame {
     private KitFrame() { }
 
@@ -124,6 +125,7 @@ final class KitFrame {
         }
         // Rubble is already in kit space. Check its direct packing against the indexed kit at each detail.
         var at = new Coords(11, 5);
+        var scratch = new HashMap<String, FloatArray>();
         for (int standing : List.of(0, 2)) {
             var hex = new Hex(0, "building:2:1;bldg_elev:5;bldg_cf:30", "");
             hex.setStandingFloors(standing);
@@ -133,7 +135,31 @@ final class KitFrame {
             var layout = BuildingRubble.layout(features.stream().filter(BoardScene.Feature::buildingRubble)
                   .findFirst().orElseThrow(), at);
             for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
-                verifyPlacement(VulkanModel.baked(layout.model(lod)), VulkanModel.rubble(layout, lod));
+                var mesh = new GeneratedMesh(lod, scratch);
+                verifyPlacement(VulkanModel.baked(layout.model(lod)), VulkanModel.rubble(layout, mesh));
+            }
+        }
+        // Check a broken wing with separate translucent panes as well as a solid one.
+        for (var asset : List.of("buildings/standard/building-medium", "buildings/frontier/frontier@greenhouse")) {
+            var kit = GpuBuilding.kit(asset);
+            var layout = GpuBuilding.recipe(kit, GpuBuilding.hasJunctions(kit), 3, new int[6],
+                  GpuBuilding.seed(at, asset), BuildingInteriors.YES, false, null, KitDoors.Layout.NONE,
+                  BoardScene.Ruin.CONCRETE);
+            for (int lod = 0; lod < kit.lods().size(); lod++) {
+                var walls = KitDoors.assemble(kit, lod, GpuBuilding.placements(kit, layout, lod), layout.doors(), asset);
+                var direct = VulkanModel.Parts.of(walls);
+                var indexed = VulkanModel.Parts.of(walls.bake(), new Matrix4());
+                verifyPlacement(indexed.solid(), direct.solid());
+                for (var range : direct.solid().ranges()) {
+                    var material = range.material();
+                    if (material.buildingPaint() != walls.data().buildingPaint.contains(material.id())) {
+                        throw new AssertionError("Lost the authored paint region on " + material.id());
+                    }
+                }
+                if ((indexed.glass() == null) != (direct.glass() == null)) {
+                    throw new AssertionError("Changed glass pass for " + asset);
+                }
+                if (indexed.glass() != null) { verifyPlacement(indexed.glass(), direct.glass()); }
             }
         }
         System.out.println("Verified repeated and mirrored model placement and collapsed building meshes");
@@ -161,7 +187,7 @@ final class KitFrame {
         }
         // Mirroring can split a pair across a 16-bit part boundary. Both builders must keep that pair.
         var parent = new ModelNode();
-        parent.children = source.nodes.toArray(ModelNode.class);
+        parent.children = source.nodes.toArray(ModelNode[]::new);
         parent.translation = new Vector3(10, 7, -2);
         parent.rotation = new Quaternion(Vector3.Z, 30);
         parent.scale = new Vector3(-2, 1, .65f);

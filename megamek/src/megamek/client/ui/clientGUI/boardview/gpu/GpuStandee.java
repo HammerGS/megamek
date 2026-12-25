@@ -3,9 +3,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.image.BufferedImage;
 
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.ShortArray;
 import jakarta.annotation.Nullable;
+import org.megamek.render.FloatArray;
+import org.megamek.render.ShortArray;
 
 /**
  * A picture's alpha contour extruded into the cutout shared by board tokens and standalone previews.

@@ -7,32 +7,27 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
 
 import java.awt.geom.Area;
 import java.awt.geom.Rectangle2D;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.stream.Stream;
+import java.util.Set;
+import java.util.concurrent.ForkJoinPool;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.TextureArray;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 class BoardRoadTest {
 
@@ -153,6 +148,37 @@ class BoardRoadTest {
     }
 
     @Test
+    void cliffEndsKeepOneTyreProfileAsTheAsphaltBreaksIntoGravel() {
+        for (int d = 0; d < 6; d++) {
+            var scene = BoardScenes.roadScene(false, d, true, false, 3);
+            var tile = scene.tile(BoardScenes.FIRST);
+            var road = BoardRoad.of(scene, tile);
+            var painted = GpuRoads.painted(scene, tile, road);
+            var patches = GpuRoads.patches(scene, tile, painted, road);
+            var asphalt = patches.stream()
+                  .filter(p -> p.texture().equals("roads/asphalt") && p.lift() == GpuRoads.SURFACE_LIFT).toList();
+            assertEquals(1, asphalt.size(), "Splitting the mask leaves a line of grass across the wheel paths");
+            var coat = asphalt.getFirst();
+            assertTrue(coat.fade().wheels() && coat.fade().landing());
+            var mask = GpuRoads.mask(painted, coat);
+            var rim = gate(tile.coords(), d);
+            float join = rim.len() - painted.endDistance(rim.x, rim.y) - BoardBridgeFooting.apronLength();
+            var along = rim.cpy().nor();
+            var across = new Vector3(-rim.y, rim.x, 0).nor();
+            for (float side : new float[] { -1, 0, 1 }) {
+                for (float offset = -1; offset <= 1; offset += .125f) {
+                    var p = along.cpy().scl(join + offset).mulAdd(across, side * BoardRoad.WHEEL_OFFSET);
+                    assertTrue(BoardScenes.maskAlpha(mask, p.x, p.y) > .94f, "Solid pavement through the apron join");
+                }
+            }
+            float cover = BoardScenes.maskAlpha(mask, rim.x, rim.y);
+            assertTrue(cover > 0 && cover < .5f, "Only fragments of pavement reach the cliff edge");
+            assertTrue(patches.stream().anyMatch(p -> p.texture().equals("roads/gravel") && p.fade().landing()
+                  && p.shape().contains(rim.x, rim.y) && GpuRoads.coverage(painted, p, rim.x, rim.y) > cover));
+        }
+    }
+
+    @Test
     void riverCoastRoadWearsOutOnLandBeforeTheBeach() {
         var scene = BoardScenes.scene("unofficial/SimonLandmine/River+Coast/16x17 River+Coast-river+coast-2.board");
         var at = new Coords(5, 7);
@@ -215,7 +241,7 @@ class BoardRoadTest {
             var patches = GpuRoads.patches(tile, road);
             assertEquals(1, patches.size(), "The shader builds the wheel tracks, crown and shoulder of one coat");
             var coat = patches.getFirst();
-            assertEquals(-5, GpuRoadMaterial.attribute(coat).value);
+            assertEquals(-5, GpuRoads.finish(coat));
             // A dirt track's coat ends where its ruts' loose soil can reach; its B measures its ruts (BoardRoad#ruts), which
             // for one course runs as a gravel road's does across its whole width.
             float edge = kind == BoardRoad.Kind.DIRT ? BoardRoad.RUT_OFFSET + BoardRoad.RUT_REACH
@@ -298,7 +324,7 @@ class BoardRoadTest {
     }
 
     private static Area track(List<GpuRoads.Patch> patches) {
-        return patches.stream().filter(p -> GpuRoadMaterial.attribute(p).value == -5).findFirst().orElseThrow().shape();
+        return patches.stream().filter(p -> GpuRoads.finish(p) == -5).findFirst().orElseThrow().shape();
     }
 
     @Test
@@ -317,7 +343,7 @@ class BoardRoadTest {
                 assertTrue(patches.stream().allMatch(p -> p.texture().equals(GpuRoads.SLABS)),
                       () -> "The slabs' own maps carry kerbs, joints and lamps: no verge or paint: "
                             + patches.stream().map(GpuRoads.Patch::texture).toList());
-                assertTrue(patches.stream().allMatch(p -> GpuRoadMaterial.attribute(p).value == -8));
+                assertTrue(patches.stream().allMatch(p -> GpuRoads.finish(p) == -8));
                 // Its mask carries the phase along the road (RG, a unit vector), not a heading.
                 int texel = BoardScenes.maskTexel(GpuRoads.mask(here, patches.getFirst()), 0, 0);
                 double angle = Math.atan2(((texel >>> 16 & 255) - 128) / 127.0, ((texel >>> 24 & 255) - 128) / 127.0);
@@ -427,7 +453,7 @@ class BoardRoadTest {
             assertTrue(GpuRoads.coverage(dirt, prints, wheel.x, wheel.y) > .01f, "The tyres carry dirt onto the gravel");
             wheel.mulAdd(across, BoardRoad.RUT_REACH);
             assertEquals(0, GpuRoads.coverage(dirt, prints, wheel.x, wheel.y), "The shoulder stays clean");
-            assertEquals(-5, GpuRoadMaterial.attribute(spread).value, "The gravel spreads on as a track, not a transition coat");
+            assertEquals(-5, GpuRoads.finish(spread), "The gravel spreads on as a track, not a transition coat");
             float dx = (BoardGeometry.centerX(BoardScenes.CENTER) - BoardGeometry.centerX(next)) / BoardGeometry.hexScale();
             float dy = (BoardGeometry.centerY(BoardScenes.CENTER) - BoardGeometry.centerY(next)) / BoardGeometry.hexScale();
             for (float offset = -12; offset <= 12; offset += 4) {
@@ -579,9 +605,7 @@ class BoardRoadTest {
     }
 
     @Test
-    void repeatedRoadsShareMaterialsWithoutSharingWorldCoordinates() {
-        Texture texture = mock(Texture.class);
-        var region = new GpuRoadMaskAtlas.Place(texture, 16 / 512f, 32 / 512f, 128 / 512f, 96 / 512f);
+    void repeatedRoadsShareCoverageWithoutSharingWorldCoordinates() {
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.GRASS));
         var road = BoardRoad.of(scene, scene.tile(BoardScenes.CENTER));
         var patch = GpuRoads.patches(scene.tile(BoardScenes.CENTER), road).stream()
@@ -590,30 +614,17 @@ class BoardRoadTest {
         var masks = new GpuRoads.Masks();
         assertSame(data, masks.share(data));
         assertSame(data, masks.share(GpuRoads.mask(road, patch)), "Identical roads in different chunks share mask storage");
-        var first = new Material("surface", new GpuRoadMaterial.Mask(region, data));
-        assertEquals(first, new Material("surface", new GpuRoadMaterial.Mask(region, data)), "Repeated roads share one material batch");
-        assertEquals(first, new Material(first), "Chunk rebuilds preserve the atlas region and mask coordinates");
-        assertEquals(first.hashCode(), new Material(first).hashCode());
-        var moved = new Material("surface",
-              new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, 160 / 512f, 200 / 512f, 128 / 512f, 96 / 512f), data));
-        assertNotEquals(first, moved, "Edit metadata retains each mask's placement");
-        assertEquals(GpuRoadMaterial.batchMaterial(first), GpuRoadMaterial.batchMaterial(moved), "Regions on one page share a draw");
-        assertEquals(GpuRoadMaterial.batchMaterial(first).hashCode(), GpuRoadMaterial.batchMaterial(moved).hashCode());
         float[] previous = null;
         for (var coords : List.of(BoardScenes.CENTER, BoardScenes.CENTER.translated(0))) {
             var tile = scene.tile(coords);
             var surface = new BoardSurface(scene, tile);
-            var mesh = new MeshBuilder();
-            mesh.begin(GpuRoadMaterial.VERTICES, GL20.GL_TRIANGLES);
+            var mesh = new VulkanMeshWriter(GpuRoads.COAT_FLOATS);
             var triangles = GpuRoads.drape(tile, surface, patch);
-            var writer = new GpuMeshWriter(mesh);
-            GpuRoadMaterial.write(() -> writer, triangles, patch, new GpuRoadMaterial.Mask(region, data), surface, tile.coords(), false,
-                  Color.WHITE.toFloatBits(), 1, false, null);
-            assertEquals(triangles.size() * 3, mesh.getNumIndices(), "Mask UVs do not require additional geometry");
-            int stride = mesh.getAttributes().vertexSize / Float.BYTES;
-            int maskOffset = mesh.getAttributes().findByUsage(VertexAttributes.Usage.Generic).offset / Float.BYTES;
-            float[] vertices = new float[mesh.getNumVertices() * stride];
-            mesh.getVertices(vertices, 0);
+            var coat = new TerrainRoutes.RoadPatch(patch, data, triangles, false, tile, surface);
+            GpuRoads.write(() -> mesh, coat, new GpuRoads.Normals(), new float[mesh.stride()], patch.textureRepeat(1));
+            assertEquals(triangles.size() * 3, mesh.indices.size, "Mask UVs do not require additional geometry");
+            int stride = mesh.stride(), maskOffset = 8;
+            float[] vertices = mesh.vertices.toArray();
             if (previous != null) {
                 assertEquals(previous.length, vertices.length);
                 assertNotEquals(previous[1], vertices[1], "The two carriers occupy different hexes");
@@ -628,32 +639,51 @@ class BoardRoadTest {
     }
 
     @Test
-    void allCoatsOnAMaskPageShareOneDrawAndCarryTheirOwnAppearanceInTheirVertices() {
-        Texture page = mock(Texture.class);
+    void packedCoatsKeepTheirAppearanceAndGeometryWhenTheStreetIsReused() {
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.GRASS));
         var road = BoardRoad.of(scene, scene.tile(BoardScenes.CENTER));
-        var maps = new GpuAssets.MaterialArrays(mock(TextureArray.class), mock(TextureArray.class));
-        var coats = new GpuRoadMaterial.Coats(maps,
-              new GpuAssets.MaterialArrays(mock(TextureArray.class), mock(TextureArray.class)));
-        var patches = GpuRoads.patches(scene.tile(BoardScenes.CENTER), road);
-        List<Material> batches = new ArrayList<>();
-        for (int i = 0; i < patches.size(); i++) {
-            var mask = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(page, i / 8f, 0, 1 / 8f, 1 / 8f), GpuRoads.mask(road, patches.get(i)));
-            batches.add(GpuRoadMaterial.batchMaterial(new Material("surface", coats, GpuRoadMaterial.attribute(patches.get(i)), mask)));
-        }
-        assertTrue(patches.stream().map(GpuRoadMaterial::attribute).distinct().count() > 2, "A paved road has several distinct coats");
-        assertEquals(1, batches.stream().distinct().count(), "One draw holds every coat on a mask page");
-        var track = new GpuRoads.Patch(new Area(), "roads/dirt", Color.WHITE, 1, GpuRoads.SURFACE_LIFT,
-              GpuRoads.Fade.track(0));
-        assertEquals(-5, GpuRoadMaterial.attribute(track).value);
-        for (var patch : Stream.concat(patches.stream(), Stream.of(track)).toList()) {
-            // The shader reads back exact bytes; the packed colour only loses alpha's lowest bit.
-            var color = new Color();
-            Color.abgr8888ToColor(color, GpuRoadMaterial.coat(4, patch, .15f));
-            assertEquals(4, Math.round(color.r * 255));
-            assertEquals(GpuRoadMaterial.attribute(patch).value + 8, Math.round(color.g * 255));
-            assertEquals(38, Math.round(color.b * 255));
-        }
+        var at = BoardScenes.CENTER;
+        var tile = scene.tile(at);
+        var surface = new BoardSurface(scene, tile);
+        var patches = GpuRoads.patches(tile, road).stream().map(p -> new TerrainRoutes.RoadPatch(
+              p, GpuRoads.mask(road, p), GpuRoads.drape(tile, surface, p), false, tile, surface)).toList();
+        var terrain = new PreparedTerrain(Map.of(at, surface), null, null, Map.of(), Map.of(), Map.of(),
+              Map.of(), Map.of(at, patches), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+        var assets = new GpuAssets();
+        var roads = new VulkanRoads(assets, scene, null, null);
+        var run = roads.queueMasks(terrain, List.of(at), ForkJoinPool.commonPool()).getFirst();
+        var section = roads.collect(run, true);
+        var finishes = new ArrayList<Integer>();
+        var packed = new ArrayList<float[]>();
+        var triangles = new ArrayList<short[]>();
+        var atlas = roads.pack((owner, material, vertices, count, indices, size) -> {
+            assertEquals(at, owner);
+            assertTrue(count > 0);
+            assertEquals(0, size % 3);
+            for (short index : indices) { assertTrue(Short.toUnsignedInt(index) < count); }
+            int tag = Math.round((-1 - vertices[14]) * 64);
+            finishes.add((tag & 15) - 8);
+            for (int i = 0; i < count; i++) { assertEquals(vertices[14], vertices[i * 16 + 14]); }
+            packed.add(Arrays.copyOf(vertices, count * 16));
+            triangles.add(indices);
+        }, Map.of());
+        assertEquals(1, atlas.layers());
+        assertEquals(atlas.width() * atlas.height() / 2, atlas.blocks().get().remaining(), "One BC4 mask layer");
+        assertTrue(finishes.stream().distinct().count() > 2);
+        assertEquals(run.patches().stream().map(p -> GpuRoads.finish(p.patch())).toList(), finishes);
+
+        var edited = new VulkanRoads(assets, scene, null, null);
+        var masks = new HashMap<BoardScene.Pixels, VulkanRoads.Encoded>();
+        section.index(masks);
+        edited.retain(scene, Map.of(at, section), masks, Set.of());
+        var cached = edited.queueMasks(null, List.of(at), ForkJoinPool.commonPool()).getFirst();
+        assertSame(section, edited.collect(cached, true), "A surviving street needs no refitting");
+        var repacked = edited.pack((owner, material, vertices, count, indices, size) -> {
+            assertSame(triangles.removeFirst(), indices);
+            assertArrayEquals(packed.removeFirst(), Arrays.copyOf(vertices, count * 16));
+        }, Map.of());
+        assertTrue(packed.isEmpty());
+        assertEquals(atlas.blocks().get(), repacked.blocks().get());
     }
 
     @Test

@@ -6,7 +6,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
  * ground holder, so its fitted outline and grades are computed once per ground, its planting, and the capture's record
  * of the hexes that have lost what shaped them ({@link #captured}); the history itself is in each tile
  * ({@link BoardScene.Tile.Footing}). Only the window thread updates the ground and planting. Workers read immutable
- * ground snapshots and the planting's explicitly shared construction data. No GL resources or authoritative game rules
+ * ground snapshots and the planting's explicitly shared construction data. No GPU resources or authoritative game rules
  * live here.
  */
 public final class GpuBoardState {

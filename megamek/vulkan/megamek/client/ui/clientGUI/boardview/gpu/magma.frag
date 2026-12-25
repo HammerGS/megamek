@@ -22,7 +22,7 @@ layout(set=1,binding=0) uniform sampler2D u_magmaOcean;
 #define u_magmaCoverage u_magmaParams.x
 #define u_magmaEmissionScale u_magmaParams.y
 const vec4 u_magmaLayers = vec4(0.0, 0.0, 1.0, 2.0);
-const vec3 u_magmaCrustLayers = vec3(1.0, 3.0, 4.0);
+const vec4 u_magmaCrustLayers = vec4(1.0, 3.0, 4.0, 5.0);
 #define magmaEmissionMapFlag
 #define specularAntialiasingFlag
 #define MAGMA_PASS
@@ -38,7 +38,8 @@ void main() {
     float shore = magmaShore(field);
     float bank;
     // Backtrace the displaced crust to its undisturbed position.
-    vec3 position = world / u_boardScale.z - motion.zwx;
+    MagmaProjection fixedBank = magmaProjectionFor(world / u_boardScale.z);
+    vec3 position = fixedBank.position - motion.zwx;
     vec4 sheet = surface.x == 1.0 ? vec4(texCoord, tint.rg) : vec4(0.0);
     if (surface.x != 1.0) shore = min(shore, tint.r);
     float coverage;
@@ -64,6 +65,10 @@ void main() {
         material.emission *= mix(vec3(1.0), vec3(.07, .004, .001), skin) * (1.0 - smoothstep(.35, .70, rind));
     }
     material = magmaChill(material, shore);
+    if (surface.x == 0.0) {
+        material = magmaRind(material, fixedBank, face, shore);
+        bankLighting = 1.0 - smoothstep(.008, MAGMA_MARGIN, shore);
+    }
     float variance = specularVariance(material.normal);
     vec3 N = shadingNormal(material.normal, geometric, V);
     float rough = boardRoughness(clamp(material.surface.g, MIN_ROUGHNESS, 1.0), variance);

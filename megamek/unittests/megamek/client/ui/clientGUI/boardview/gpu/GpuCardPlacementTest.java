@@ -9,9 +9,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import megamek.client.ui.widgets.Rectangle;
-import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
 
 /**
  * The target cards' placement against the prototype's own: each example below ran through the hud-v3 mock's layout.js

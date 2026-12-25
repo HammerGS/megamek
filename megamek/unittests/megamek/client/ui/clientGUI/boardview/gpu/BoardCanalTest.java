@@ -8,12 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /** Water standing above paving is a canal: one width all along, lined in concrete, cut into where a deck's ramp comes down. */
 class BoardCanalTest {

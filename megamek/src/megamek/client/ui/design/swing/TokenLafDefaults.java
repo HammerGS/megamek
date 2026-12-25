@@ -341,7 +341,7 @@ public final class TokenLafDefaults {
         values.put("Tree.selectionArc", rowArc);
         values.put("Tree.selectionInsets", rowInsets);
         values.put("Tree.rowHeight", number(tokens.size().get("control.sm")));
-        // Each level indents 16, as the libGDX tree does; the leading border keeps the chevrons clear of the marker
+        // Each level indents 16, as the Vulkan tree does; the leading border keeps the chevrons clear of the marker
         int halfIndent = Math.round(tokens.space().get("md"));
         values.put("Tree.leftChildIndent", Integer.toString(halfIndent));
         values.put("Tree.rightChildIndent", Integer.toString(halfIndent));

@@ -13,7 +13,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 
@@ -52,7 +51,7 @@ class TerrainSettingsTest {
         float shade = geometry.gridShade() == .5f ? .3f : .5f;
         try {
             BoardGeometry.tune(geometry.withGridShade(shade));
-            // Vulkan compares the revision and OpenGL the settings before rebuilding a board.
+            // Vulkan compares revisions before rebuilding a board.
             assertEquals(installed.revision(), BoardGeometry.liveRevision());
             assertTrue(TerrainEdits.sameSettings(installed, TerrainSettings.capture()));
             float drawn = installed.call(BoardGeometry::gridShade);
@@ -107,7 +106,6 @@ class TerrainSettingsTest {
 
     @Test
     void aRunningBuildKeepsItsGeometryWhenControlsChangeAndReleasesItsScope() throws Exception {
-        GdxNativesLoader.load();
         TerrainSettings original = TerrainSettings.capture();
         var scene = BoardScenes.reliefTerraces(BoardScene.Surface.SAND);
         var tile = scene.tile(new Coords(4, 4));

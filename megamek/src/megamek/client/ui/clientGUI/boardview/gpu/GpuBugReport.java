@@ -18,9 +18,9 @@ import megamek.client.ui.BugReportMessages;
 import megamek.client.ui.Messages;
 import megamek.client.ui.PackageBugReportAction;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
@@ -28,7 +28,7 @@ import megamek.common.util.BugReportBundle;
 import megamek.common.util.IssueReportUrl;
 
 /**
- * The libGDX Report a Bug card, which replaces the Swing {@code BugReportDialog} on the start screen, in the lobby and
+ * The Vulkan Report a Bug card, which replaces the Swing {@code BugReportDialog} on the start screen, in the lobby and
  * over the battle: the steps to report a bug, the Report a Bug button that packages the game and the logs, which
  * repository each kind of bug goes to with a button for each, and Discord. The packaging is
  * {@link PackageBugReportAction}'s, asking for the archive through the scene's file routes and answering with cards.

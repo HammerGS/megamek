@@ -196,6 +196,62 @@ class UnitMotionTest {
     }
 
     @Test
+    void consecutivePivotsCarryAngularSpeedAndPreserveLongAndReversedTurns() {
+        var start = new BoardScene.Waypoint(START.coords(), 0, 5);
+        var right = new BoardScene.Waypoint(START.coords(), 0, 1);
+        var end = new BoardScene.Waypoint(START.coords(), 0, 3);
+        var motion = new UnitMotion(start);
+        motion.append(List.of(start, START, right, end), EntityMovementType.MOVE_WALK, 0);
+        double duration = motion.remainingSeconds();
+        motion.advance(duration / 2 - .01, 1);
+        float before = motion.facing();
+        motion.advance(.01, 1);
+        assertEquals(60, motion.facing(), .01, "Four right turns must not collapse into two left turns");
+        motion.advance(.01, 1);
+        assertTrue(before < 59 && motion.facing() > 61, "Keep rotating through the intermediate facing");
+        motion.advance(duration / 2 - .01, 1);
+        assertEquals(180, motion.facing(), .001);
+        var reverse = new UnitMotion(start);
+        reverse.append(List.of(start, START, start), EntityMovementType.MOVE_WALK, 0);
+        reverse.advance(reverse.remainingSeconds() / 2, 1);
+        assertEquals(0, reverse.facing(), .001, "The turnaround still reaches its requested heading");
+    }
+
+    @Test
+    void pivotAndTravelKeepOneStrideClockEvenWhenBackingUp() {
+        var turn = new BoardScene.Waypoint(START.coords(), 0, 3);
+        var end = new BoardScene.Waypoint(point(1).coords(), 0, 3);
+        var endTurn = new BoardScene.Waypoint(point(1).coords(), 0, 4);
+        var motion = new UnitMotion(START);
+        motion.append(List.of(START, point(1), endTurn), EntityMovementType.MOVE_WALK, 0);
+        double walk = walk(1, 4).remainingSeconds();
+        motion.advance(walk - .001, 1);
+        var before = motion.sample();
+        motion.advance(.002, 1);
+        var after = motion.sample();
+        assertEquals(-1, before.stride(), .001);
+        assertEquals(before.stride(), after.stride(), .001, "Pivoting must not reverse distance already walked");
+        assertEquals(1, after.steps(), .001, "Effects still see unsigned distance");
+        assertTrue(before.pivots() > 0, "The torso starts to turn during the braking stride");
+        assertEquals(before.pivots(), after.pivots(), .01);
+
+        var forward = new UnitMotion(end);
+        forward.append(List.of(end, point(1), START), EntityMovementType.MOVE_WALK, 0);
+        forward.advance(forward.remainingSeconds() - walk - .001, 1);
+        before = forward.sample();
+        forward.advance(.002, 1);
+        after = forward.sample();
+        assertTrue(before.pivots() > 2.7f && before.pivots() < 3, "Finish turning as the first stride begins");
+        assertEquals(before.pivots(), after.pivots(), .01, "Pivot cycles must not disappear as walking begins");
+        assertEquals(before.stride(), after.stride(), .01);
+        var fall = new UnitMotion(START);
+        fall.append(List.of(START.withProneCause(ProneCause.NONE), turn.withProneCause(ProneCause.FORCED)),
+              EntityMovementType.MOVE_NONE, 0);
+        fall.advance(fall.remainingSeconds() / 2, 1);
+        assertEquals(0, fall.sample().pivots(), "A fall rotates the body without marching in place");
+    }
+
+    @Test
     void stationaryTurnsDoNotConsumeTheFollowingLegsAccelerationDistance() {
         var turned = new BoardScene.Waypoint(START.coords(), 0, 1);
         var end = new BoardScene.Waypoint(point(10).coords(), 0, 1);
@@ -432,6 +488,118 @@ class UnitMotionTest {
     }
 
     @Test
+    void recoveringMekStepsOrPivotsOutOfTheRiseWithoutChangingTheRouteClock() {
+        var up = new BoardScene.Waypoint(new Coords(4, 4), 0, 0, ProneCause.NONE);
+        for (var side : FallSide.values()) {
+            var down = up.withProneCause(ProneCause.FORCED).withFallSide(side);
+            for (int direction : List.of(0, 3, 1, 5)) {
+                boolean pivot = direction == 1 || direction == 5;
+                var end = pivot ? new BoardScene.Waypoint(up.coords(), 0, direction, ProneCause.NONE)
+                      : new BoardScene.Waypoint(up.coords().translated(direction), 0, 0, ProneCause.NONE);
+                for (int mp : List.of(3, 10)) {
+                    var walk = new UnitMotion(up);
+                    walk.append(List.of(up, end), EntityMovementType.MOVE_WALK, 0, false, mp);
+                    var motion = new UnitMotion(down);
+                    var path = List.of(down, up, end);
+                    motion.append(path, EntityMovementType.MOVE_WALK, 0, false, mp);
+                    assertEquals(UnitMotion.POSTURE_SECONDS + walk.remainingSeconds(), motion.remainingSeconds(), 1e-6);
+                    var start = motion.position().cpy();
+                    assertEquals(1, motion.sample().posture().fallen());
+                    assertEquals(0, motion.sample().activity());
+                    motion.advance(UnitMotion.POSTURE_SECONDS * .5, 1);
+                    assertEquals(.5, motion.sample().posture().fallen(), .0001);
+                    assertEquals(start, motion.position());
+                    assertEquals(0, motion.facing(), .0001);
+                    assertEquals(0, motion.sample().activity());
+                    motion.advance(UnitMotion.POSTURE_SECONDS * .4, 1);
+                    var step = motion.sample();
+                    assertTrue(step.posture().rising() && step.posture().fallen() > 0);
+                    assertTrue(step.activity() > 0 && step.activity() < 1);
+                    assertEquals(ProneCause.FORCED, step.proneCause());
+                    if (pivot) {
+                        assertEquals(start, motion.position());
+                        assertTrue(step.pivots() > 0 && step.pivots() < .5);
+                        assertEquals((direction == 5 ? -60 : 60) * step.pivots(), UpperBodyTurn.shortestTurn(motion.facing()), .001);
+                    } else {
+                        assertTrue(step.steps() > 0 && step.steps() < .2);
+                        assertEquals(direction == 3 ? -step.steps() : step.steps(), step.stride(), .0001);
+                        assertEquals(step.steps(), start.dst(motion.position()) / BoardGeometry.height(), .0001);
+                    }
+                    motion.advance(0, 1);
+                    assertEquals(step, motion.sample());
+                    motion.advance(motion.remainingSeconds(), 1);
+                    assertFalse(motion.isMoving());
+                    assertEquals(BoardGeometry.center(end.coords(), 0), motion.position());
+                    assertEquals(end.facing() * 60, motion.facing());
+                    assertEquals(ProneCause.NONE, motion.sample().proneCause());
+                }
+            }
+        }
+    }
+
+    @Test
+    void slippingOnTheFirstStepAfterStandingStillReachesTheRiverbed() {
+        var up = START.withProneCause(ProneCause.NONE);
+        var down = up.withProneCause(ProneCause.FORCED).withFallSide(FallSide.REAR);
+        var water = new BoardScene.Waypoint(point(1).coords(), -1, up.facing(), ProneCause.FORCED).withFallSide(FallSide.RIGHT);
+        var motion = new UnitMotion(down);
+        motion.append(List.of(down, up, water), EntityMovementType.MOVE_RUN, 0, false, 10);
+        double duration = motion.remainingSeconds();
+        float previous = 0;
+        for (int i = 0; i < 120; i++) {
+            var sample = motion.sample();
+            assertTrue(sample.steps() >= previous, "The first stride should never reverse");
+            previous = sample.steps();
+            if (sample.posture().fallen() > 0) {
+                assertEquals(sample.posture().rising() ? FallSide.REAR : FallSide.RIGHT, sample.posture().side());
+            }
+            motion.advance(duration / 120, 1);
+        }
+        motion.advance(motion.remainingSeconds(), 1);
+        assertEquals(ProneCause.FORCED, motion.sample().proneCause());
+        assertEquals(BoardGeometry.center(water.coords(), -1), motion.position());
+    }
+
+    @Test
+    void tryingToStandInPlaceNeverStartsAWalkingCycle() {
+        var up = START.withProneCause(ProneCause.NONE);
+        var down = up.withProneCause(ProneCause.FORCED).withFallSide(FallSide.LEFT);
+        for (var path : List.of(List.of(down, up), List.of(down, up, down))) {
+            var motion = new UnitMotion(down);
+            motion.append(path, EntityMovementType.MOVE_WALK, 0);
+            var origin = motion.position().cpy();
+            assertEquals((path.size() - 1) * UnitMotion.POSTURE_SECONDS, motion.remainingSeconds(), 1e-6);
+            while (motion.isMoving()) {
+                assertEquals(0, motion.sample().activity());
+                assertEquals(0, motion.sample().pivots());
+                assertEquals(0, motion.sample().steps());
+                assertEquals(origin, motion.position());
+                motion.advance(.01, 1);
+            }
+            assertEquals(path.getLast().proneCause(), motion.sample().proneCause());
+        }
+    }
+
+    @Test
+    void standingAndTurningInOneWaypointUsesTheSamePivotAsSeparateSteps() {
+        var up = new BoardScene.Waypoint(new Coords(4, 4), 0, 0, ProneCause.NONE);
+        var down = up.withProneCause(ProneCause.UNKNOWN);
+        var turned = new BoardScene.Waypoint(up.coords(), 0, 5, ProneCause.NONE);
+        var combined = new UnitMotion(down);
+        var separate = new UnitMotion(down);
+        combined.append(List.of(down, turned), EntityMovementType.MOVE_WALK, 0);
+        separate.append(List.of(down, up, turned), EntityMovementType.MOVE_WALK, 0);
+        assertEquals(separate.remainingSeconds(), combined.remainingSeconds(), 1e-6);
+        while (separate.isMoving()) {
+            assertEquals(separate.sample().activity(), combined.sample().activity(), .0001);
+            assertEquals(separate.sample().pivots(), combined.sample().pivots(), .0001);
+            assertEquals(0, UpperBodyTurn.shortestTurn(separate.facing() - combined.facing()), .0001);
+            separate.advance(.01, 1);
+            combined.advance(.01, 1);
+        }
+    }
+
+    @Test
     void hullDownKneelsAtArrivalAndStandsBeforeTravelWithoutMovingDuringEitherTransition() {
         var standing = START.withProneCause(ProneCause.NONE).withHullDown(false);
         var kneeling = point(2).withProneCause(ProneCause.NONE).withHullDown(true);
@@ -457,6 +625,75 @@ class UnitMotionTest {
         assertEquals(0, motion.sample().posture().kneel(), .001);
         motion.finish();
         assertEquals(BoardGeometry.center(standing.coords(), standing.elevation()), motion.position());
+    }
+
+    @Test
+    void aFailedStepAfterATurnKeepsTheApproachCurveAndThenFalls() {
+        var start = new BoardScene.Waypoint(new Coords(5, 5), 0, 0, ProneCause.NONE);
+        var corner = new BoardScene.Waypoint(start.coords().translated(0), 0, 0, ProneCause.NONE);
+        for (int direction : List.of(1, 2)) {
+            var turn = new BoardScene.Waypoint(corner.coords(), 0, direction, ProneCause.NONE);
+            var end = new BoardScene.Waypoint(corner.coords().translated(direction), 0, direction, ProneCause.NONE);
+            var down = new BoardScene.Waypoint(end.coords(), 0, direction + 3, ProneCause.FORCED).withFallSide(FallSide.REAR);
+            for (int mp : List.of(4, 10)) {
+                var pass = new UnitMotion(start);
+                var fail = new UnitMotion(start);
+                pass.append(List.of(start, corner, turn, end), EntityMovementType.MOVE_WALK, 0, false, mp);
+                fail.append(List.of(start, corner, turn, down), EntityMovementType.MOVE_WALK, 0, false, mp);
+                assertEquals(pass.remainingSeconds() + UnitMotion.POSTURE_SECONDS, fail.remainingSeconds(), .0001,
+                      "A failed check must not insert a stationary pivot at the preceding corner");
+                double frame = pass.remainingSeconds() / 500;
+                float lastFacing = fail.facing();
+                for (int i = 1; i <= 500; i++) {
+                    pass.advance(frame, 1);
+                    fail.advance(frame, 1);
+                    if (i < 175) {
+                        assertEquals(pass.facing(), fail.facing(), .001);
+                        assertTrue(pass.position().epsilonEquals(fail.position(), .001f));
+                    }
+                    assertTrue(Math.abs(UpperBodyTurn.shortestTurn(fail.facing() - lastFacing)) < 5);
+                    lastFacing = fail.facing();
+                }
+                fail.advance(UnitMotion.POSTURE_SECONDS, 1);
+                assertFalse(fail.isMoving());
+                assertEquals(down.facing() * 60, fail.facing());
+            }
+        }
+    }
+
+    @Test
+    void failedEntryBlendsTheLastStrideIntoTheFallWithoutMovingTheImpact() {
+        var standing = START.withProneCause(ProneCause.NONE);
+        var middle = point(1).withProneCause(ProneCause.NONE);
+        for (var type : List.of(EntityMovementType.MOVE_WALK, EntityMovementType.MOVE_RUN)) {
+            for (int level : List.of(0, -1)) {
+                var end = new BoardScene.Waypoint(point(2).coords(), level, 0, ProneCause.NONE);
+                var down = end.withProneCause(ProneCause.FORCED).withFallSide(FallSide.FRONT);
+                var normal = new UnitMotion(standing);
+                normal.append(List.of(standing, middle, end), type, 0);
+                var motion = new UnitMotion(standing);
+                motion.append(List.of(standing, middle, down), type, 0);
+                assertEquals(normal.remainingSeconds() + UnitMotion.POSTURE_SECONDS, motion.remainingSeconds(), .0001);
+                motion.advance(normal.remainingSeconds(), 1);
+                var step = motion.sample();
+                float remaining = motion.position().dst(BoardGeometry.center(end.coords(), level)) / BoardGeometry.height();
+                assertTrue(remaining > .005f && remaining < .25f, "Still finishing the last stride " + remaining);
+                assertTrue(step.activity() > .9f && step.posture().fallen() > .01f, "Already losing balance");
+                var same = new UnitMotion(standing);
+                same.append(List.of(standing, middle, down), type, 0);
+                for (int i = 0; i < 25; i++) { same.advance(normal.remainingSeconds() / 25, 1); }
+                assertEquals(step.posture().fallen(), same.sample().posture().fallen(), .0001);
+                assertEquals(step.activity(), same.sample().activity(), .0001);
+                assertEquals(step.stride(), same.sample().stride(), .0001);
+                motion.advance(UnitMotion.POSTURE_SECONDS / 2, 1);
+                assertEquals(0, motion.sample().activity(), .001);
+                assertEquals(UnitMotion.fall(.5f), motion.sample().posture().fallen(), .0001);
+                assertTrue(motion.position().epsilonEquals(BoardGeometry.center(end.coords(), level), .001f));
+                motion.advance(UnitMotion.POSTURE_SECONDS / 2, 1);
+                assertFalse(motion.isMoving());
+                assertEquals(ProneCause.FORCED, motion.sample().proneCause());
+            }
+        }
     }
 
     @Test

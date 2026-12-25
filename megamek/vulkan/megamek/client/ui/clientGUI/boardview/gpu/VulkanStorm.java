@@ -8,10 +8,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Random;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanEffects;
@@ -161,7 +161,7 @@ final class VulkanStorm implements AutoCloseable {
             if (hit == null || picking.scene().tile(hit.coords()).backdrop().present()) { continue; }
             ray.getEndPoint(foot, (float) Math.sqrt(hit.distance()));
             float viewHeight = camera.viewportHeight * BoardCamera.worldUnitsPerPixel(camera, foot);
-            span = MathUtils.clamp(viewHeight, 1.6f * width, 28 * width);
+            span = Math.clamp(viewHeight, 1.6f * width, 28 * width);
             // At the overhead pole show the oblique approach to the contact, even in a parallel view.
             source.set(foot).mulAdd(camera.up, span * (.86f - .68f * camera.up.z))
                   .add(random.nextFloat(-.26f, .26f) * span, random.nextFloat(-.22f, .22f) * span, span);
@@ -173,7 +173,7 @@ final class VulkanStorm implements AutoCloseable {
         }
         if (thunder != null) {
             pending = true;
-            thunder.play(count == 0 ? null : foot.cpy(), pan, MathUtils.clamp(distance * .0875f, .12f, 2) + LEADER - age,
+            thunder.play(count == 0 ? null : foot.cpy(), pan, Math.clamp(distance * .0875f, .12f, 2) + LEADER - age,
                   strength * (float) Math.sqrt(intensity));
         }
     }

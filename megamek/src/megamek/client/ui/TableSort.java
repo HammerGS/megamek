@@ -7,7 +7,7 @@ import java.util.function.Function;
 
 /**
  * The order of a sortable list: the key it sorts by and the direction. It is plain data with no toolkit, so the layer
- * that fills the list sorts with it on any thread, any view (libGDX or Swing) can share it, and the controls that set it
+ * that fills the list sorts with it on any thread, any view (Vulkan or Swing) can share it, and the controls that set it
  * (such as {@code UiSortControl} and {@code UiSortHeader}) only show it. A click on a key ({@link #click}) flips the
  * direction of the key in use and starts another key in its own default direction: numbers high first, text from A to
  * Z.

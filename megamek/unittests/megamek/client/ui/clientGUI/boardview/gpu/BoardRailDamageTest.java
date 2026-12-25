@@ -58,10 +58,10 @@ class BoardRailDamageTest {
                 assertEquals(tile.railCuts(), tile.withText(List.of()).withoutGroundCover(false).railCuts());
                 assertTrue(tile.features().stream().noneMatch(f -> f.asset().equals(RailRoute.BUFFER_STOP)));
                 assertNull(BoardRail.route(after.tile(lost)));
-                var mesh = BoardRail.model(layout).meshes.first();
+                var mesh = BoardRail.model(layout).meshes.getFirst();
                 float highest = 0, opposite = 0;
                 float[] border = RailRoute.border(d);
-                for (int i = 0; i < mesh.vertices.length; i += 7) {
+                for (int i = 0; i < mesh.vertices.length; i += RigidGlb.STRIDE) {
                     float z = mesh.vertices[i + 2];
                     highest = Math.max(highest, z);
                     if (mesh.vertices[i] * border[0] + mesh.vertices[i + 1] * border[1] < 0) { opposite = Math.max(opposite, z); }
@@ -72,10 +72,9 @@ class BoardRailDamageTest {
                 boolean gradient = false;
                 for (var part : mesh.parts) {
                     for (int i = 0; i < part.indices.length; i += 3) {
-                        int a = Short.toUnsignedInt(part.indices[i]) * 7, b = Short.toUnsignedInt(part.indices[i + 1]) * 7;
-                        int c = Short.toUnsignedInt(part.indices[i + 2]) * 7;
-                        if (Float.floatToRawIntBits(mesh.vertices[a + 6]) != Float.floatToRawIntBits(mesh.vertices[b + 6])
-                              || Float.floatToRawIntBits(mesh.vertices[a + 6]) != Float.floatToRawIntBits(mesh.vertices[c + 6])) {
+                        int a = Short.toUnsignedInt(part.indices[i]) * RigidGlb.STRIDE, b = Short.toUnsignedInt(part.indices[i + 1]) * RigidGlb.STRIDE;
+                        int c = Short.toUnsignedInt(part.indices[i + 2]) * RigidGlb.STRIDE;
+                        if (mesh.vertices[a + 6] != mesh.vertices[b + 6] || mesh.vertices[a + 6] != mesh.vertices[c + 6]) {
                             gradient = true; break;
                         }
                     }

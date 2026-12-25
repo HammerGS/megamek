@@ -10,9 +10,9 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.utils.IntArray;
 import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.IntArray;
 import org.megamek.render.vulkan.*;
 
 /** A world-aligned growth, owner and height map under the visible ribbons. Owned by one installed board. */
@@ -73,10 +73,11 @@ final class VulkanCover implements AutoCloseable {
                 int arid = revision.desertLayers();
                 int altitude = revision.altitudeLayers();
                 int metals = revision.terrainMetalMaps() ? 1 : 0;
+                int projected = revision.projectedOnly() ? 1 : 0;
                 // Do not capture the revision or its upload buffers in the background job.
                 IntConsumer install = index -> {
                     soil[index] = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, fragment,
-                          detail, level ? 1 : 0, arid, index, metals, altitude);
+                          detail, level ? 1 : 0, arid, index, metals, altitude, projected);
                     if (plainGround.length > 0) {
                         plain[index] = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, top,
                               detail, 1, arid, index, metals, altitude);
@@ -128,16 +129,16 @@ final class VulkanCover implements AutoCloseable {
         for (var layer : plan.layers) {
             var kind = layer.kind;
             if (!plan.has(kind)) { continue; }
-            int candidates = candidates(kind);
             for (int lod = 0; lod < kind.templates.length; lod++) {
+                int candidates = kind.candidates(lod);
                 var ribbon = kind.templates[lod];
                 first[kind.ordinal() * 2 + lod] = indices;
-                vertices += candidates * (ribbon.points().length / 7);
+                vertices += candidates * ribbon.vertices();
                 indices += candidates * ribbon.indices().length;
             }
         }
         if (vertices > 65536) { throw new IllegalStateException("Cover exceeds 16-bit indices"); }
-        indexBytes = vertices * 4 * Float.BYTES;
+        indexBytes = vertices * GroundCoverPlan.Ribbon.STRIDE * Float.BYTES;
         templates = new VulkanBuffer(gpu, indexBytes + indices * Short.BYTES,
               VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true);
         var data = templates.mapped();
@@ -145,12 +146,13 @@ final class VulkanCover implements AutoCloseable {
         var elements = data.slice(indexBytes, data.capacity() - indexBytes).order(data.order()).asShortBuffer();
         for (var layer : plan.layers) {
             if (!plan.has(layer.kind)) { continue; }
-            for (var ribbon : layer.kind.templates) {
+            for (int lod = 0; lod < layer.kind.templates.length; lod++) {
+                var ribbon = layer.kind.templates[lod];
                 float[] src = ribbon.points();
-                int count = candidates(layer.kind);
+                int count = layer.kind.candidates(lod);
                 for (int rank = 0; rank < count; rank++) {
-                    int base = points.position() / 4;
-                    for (int i = 0; i < src.length; i += 7) {
+                    int base = points.position() / GroundCoverPlan.Ribbon.STRIDE;
+                    for (int i = 0; i < src.length; i += GroundCoverPlan.Ribbon.STRIDE) {
                         // All part numbers fit in four bits. Both fields are exact in a float (terrain-grass.glsl).
                         points.put(src[i]).put(src[i + 1]).put((rank << 4) + src[i + 2]).put(src[i + 3]);
                     }
@@ -158,14 +160,6 @@ final class VulkanCover implements AutoCloseable {
                 }
             }
         }
-    }
-
-    private static int candidates(GroundCoverPlan.Kind kind) {
-        return switch (kind) {
-            case GRASS, WHEAT -> GroundCoverPlan.TILE_BLADES;
-            case TUSSOCK -> GroundCoverPlan.TUFTS * GroundCoverPlan.TUFT_BLADES;
-            case MAIZE -> 2 * GroundCoverPlan.CROP_CELLS * GroundCoverPlan.CROP_CELLS;
-        };
     }
 
     /** Preserve row order and holes in the growth map. Equal densities on different rows can now share one draw. */
@@ -180,7 +174,7 @@ final class VulkanCover implements AutoCloseable {
             float[] runs = layer.runs.items;
             for (int i = 0; i < layer.instances.size; i++) {
                 int x = (int) runs[3 * i], y = (int) runs[3 * i + 1], drawn = (int) runs[3 * i + 2];
-                if (drawn > candidates(layer.kind)) { throw new IllegalStateException("Invalid tile density"); }
+                if (drawn > layer.kind.candidates(lod)) { throw new IllegalStateException("Invalid tile density"); }
                 int count = layer.instances.items[i] / drawn;
                 draws.add(start, index, stride * drawn, tiles.size / 2, count);
                 for (int j = 0; j < count; j++) { tiles.add(x + j, y); }

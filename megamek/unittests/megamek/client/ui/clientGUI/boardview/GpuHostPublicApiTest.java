@@ -24,11 +24,21 @@ import org.junit.jupiter.api.Test;
 class GpuHostPublicApiTest {
     @Test
     void standaloneLoaderErrorReachesTheSceneOwner() throws Exception {
-        var error = new OutOfMemoryError("Simulated direct buffer exhaustion");
+        checkFailure(new OutOfMemoryError("Simulated direct buffer exhaustion"));
+        checkFailure(new UnsatisfiedLinkError("Simulated missing Vulkan loader"));
+        checkFailure(new IllegalStateException("Simulated device startup failure"));
+    }
+
+    private static void checkFailure(Throwable error) throws Exception {
         var result = new CompletableFuture<Throwable>();
         GpuHost.Scene scene = new GpuHost.Scene() {
             @Override public String title() { return "Board loader"; }
-            @Override public Runnable standalone() { return () -> { throw error; }; }
+            @Override public Runnable standalone() {
+                return () -> {
+                    if (error instanceof Error fatal) { throw fatal; }
+                    throw (RuntimeException) error;
+                };
+            }
             @Override public GpuHost.Screen screen() { throw new AssertionError("Unexpected desktop retry"); }
             @Override public void closeRequested() { GpuHost.end(this); }
             @Override public void ended(Throwable failure) { result.complete(failure); }
@@ -36,6 +46,7 @@ class GpuHostPublicApiTest {
         GpuHost.show(scene);
         assertSame(error, result.get(10, TimeUnit.SECONDS));
         assertFalse(GpuHost.isShowing(scene));
+        assertFalse(GpuHost.isOpen());
     }
 
     @Test

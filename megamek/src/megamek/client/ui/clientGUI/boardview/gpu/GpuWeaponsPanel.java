@@ -3,8 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.percent;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.shown;
-import static megamek.client.ui.gdx.UiKit.onChange;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.onChange;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,15 +12,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Attack;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Target;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.WeaponRow;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiFlow;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiList;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiFlow;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiList;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
@@ -28,7 +29,6 @@ import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.HorizontalGroup;
@@ -42,6 +42,7 @@ import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import org.megamek.render.math.Color;
 
 /**
  * Weapons panel in the right column during weapon declaration (C.1 G10; r1 3.12, r2 5, plan A.8 H8-H20, H39): the
@@ -98,6 +99,8 @@ final class GpuWeaponsPanel implements GpuHud.Component {
     private final GpuContextMenu menu;
     private final Table root;
     private final Label count;
+    private final Table orderTools = new Table();
+    private UiButton saveDefault;
     private final HorizontalGroup pills = new HorizontalGroup();
     private final Container<HorizontalGroup> pillBox;
     private final Cell<Actor> pillCell;
@@ -163,7 +166,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         root.setName("weapons-panel");
         count = ui.label("", "hud-medium", 12, UiTheme.MUTED);
         count.setName("weapons-count");
-        Table header = ui.header(text("GpuBoard.hud.common.weapons"), null, count);
+        Table header = ui.header(text("GpuBoard.hud.common.weapons"), null, count, orderTools);
         header.setName("weapons-header");
         root.add(header).growX().row();
         // .pills: wrapping, 6 apart, padding 0 14 6
@@ -240,6 +243,8 @@ final class GpuWeaponsPanel implements GpuHud.Component {
             list.clearChildren();
             rows.clear();
             shown = null;
+            orderTools.clearChildren();
+            saveDefault = null;
         }
         if (next.actorId() != actorId || !next.editable() || row(next.weapons(), state.armedWeapon) == null) {
             // A weapon stays armed only within its own unit's declaration (H16).
@@ -249,6 +254,20 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         fire = next;
         if (!visible) {
             return;
+        }
+        UnitStatus actor = state.presented(actorId);
+        BoardScene.Command save = GpuBoardActions.menuItem(inputs.frame().globalCommands(),
+              ClientGUI.FIRE_SAVE_WEAPON_ORDER);
+        if (next.editable() && actor != null && actor.side() == GpuBattleStatus.Side.OWN && save != null
+              && !next.weapons().isEmpty()) {
+            if (saveDefault == null) {
+                saveDefault = orderButton(ui, source, actor);
+                orderTools.add(saveDefault);
+            }
+            saveDefault.setDisabled(!save.enabled() || list.busy() || actor.model().isBlank());
+        } else if (saveDefault != null) {
+            orderTools.clearChildren();
+            saveDefault = null;
         }
         if (!list.busy()) {
             View view = new View(next.editable(), next.actorId(), next.focus(), next.selectedWeapon(), next.weapons(),
@@ -269,6 +288,19 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         // Laid out at the column's width now, so its wrapped pills and lines give the HUD its height this frame.
         root.setWidth(inputs.metrics().right());
         root.validate();
+    }
+
+    /** Both reorderable lists save the shown unit's full order, never just the weapons in the current phase. */
+    static UiButton orderButton(UiKit ui, GpuBoardSource source, UnitStatus unit) {
+        UiButton button = ui.button("hud-mini", null, text("GpuBoard.hud.unit.orderDefault"), null);
+        button.setName(ClientGUI.FIRE_SAVE_WEAPON_ORDER);
+        ui.tip(button).setText(text("GpuBoard.hud.unit.orderDefaultTip", unit.chassis(), unit.model()));
+        onChange(button, () -> {
+            if (!button.isDisabled()) {
+                source.record().saveWeaponOrder(unit.id());
+            }
+        });
+        return button;
     }
 
     /** A dragged row goes home before Esc closes any of the HUD's panels. */
@@ -685,7 +717,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
 
     /**
      * H39: the selected weapon's row and the margin above it come into view, scrolling as little as it can. The
-     * rectangle's y is its top edge, as ScrollPane.scrollTo measures it (libGDX 1.14.2).
+     * rectangle's y is its top edge, as ScrollPane.scrollTo measures it.
      */
     private void scrollToSelected() {
         Table row = rows.get(selected);

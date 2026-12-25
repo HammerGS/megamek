@@ -39,16 +39,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 /**
- * The converter's corpus test: converts every shipped legacy board that has scenery tokens, one at a time, as every load
- * site does ({@link BoardSceneryLayouts#convert}, image-free common code that needs no AWT), and checks the invariants
- * of b9-decisions K and K2: every token the board loaded stays in memory (2D views of a game draw its old sprite); the
- * hex every 3D view draws ({@link BoardSceneryLayouts#withoutTakenTokens}) and the {@code .board2} text hold no layer the
- * conversion took; the text reads back as that hex; converting a converted board changes nothing; rules errors and
- * roads change only by the car-park lanes. Batch 10: the conversion takes every legacy art token (FLUFF and GROUND_FLUFF
- * below the server values, ROAD_FLUFF, WATER_FLUFF, BLDG_FLUFF) as objects, a hex design or nothing, so no
- * {@code .board2} holds one; the objects and designs of its families are pinned (b10-design section 1). Opt-in
- * (minutes): set the environment variable {@code MEGAMEK_LEGACY_CORPUS=1}. Prints objects and groups per board and per
- * decoded artwork, the designs written, the maglev and rail routes and the conversion times.
+ * Converts the shipped legacy scenery maps through the same importer as the game. The 2D view keeps legacy art
+ * until it has a terrain replacement. The 3D view and saved board consume it exactly once. Check the source roads,
+ * rules errors, object and design counts, and the complete native round trip. Only car-park lanes and missing
+ * bridge links change roads. Set {@code MEGAMEK_LEGACY_CORPUS=1} to run against the installed maps.
  */
 @EnabledIfEnvironmentVariable(named = "MEGAMEK_LEGACY_CORPUS", matches = "1")
 class LegacySceneryCorpusTest {
@@ -72,8 +66,8 @@ class LegacySceneryCorpusTest {
         // Maglev: markers, their joined sides (counted from both ends), adjacent markers left apart, absolute markers,
         // station and train hexes, and those whose route climbs to a neighbour while the pieces stay level.
         int markers = 0, joinedSides = 0, apart = 0, absolute = 0, stations = 0, sloped = 0;
-        // Batch-10 answer 7: maglev markers on Pillars, and those a row of pillar art lifted a level above the ground.
-        int pillaredMaglevs = 0, raisedMaglevs = 0;
+        int pillaredMaglevs = 0, raisedMaglevs = 0, widened = 0, omitted = 0;
+        int bridgeLinks = 0, droppedHairpins = 0;
         // Rail: markers, those riding a bridge deck, and those storing tracks other than their sides' default.
         int rails = 0, deckRails = 0, storedTracks = 0, railTerrain = 0, deckRailTerrain = 0;
         // Car-park roads: lane roads by axis and their boards, roof (or other off-ground) car parks left without a road,
@@ -98,12 +92,20 @@ class LegacySceneryCorpusTest {
             Map<Coords, Terrain> roads = new HashMap<>();
             // The art tokens each hex loaded with, which the conversion keeps in memory, and the designs it had.
             Map<Coords, List<String>> tokens = new HashMap<>();
-            Set<Coords> retiredDropships = new HashSet<>();
+            Set<Coords> retiredDropships = new HashSet<>(), hairpins = new HashSet<>();
             Map<Coords, Map<String, HexAppearance>> appearances = new HashMap<>();
             for (int y = 0; y < board.getHeight(); y++) {
                 for (int x = 0; x < board.getWidth(); x++) {
                     var road = board.getHex(x, y).getTerrain(Terrains.ROAD);
-                    if (road != null) { roads.put(new Coords(x, y), new Terrain(road)); }
+                    if (road != null) {
+                        roads.put(new Coords(x, y), new Terrain(road));
+                        var art = board.getHex(x, y).getTerrain(Terrains.FLUFF);
+                        if (art != null && art.getLevel() == 10 && art.getExits() > 0 && art.getExits() < 64
+                              && art.getExits() == RailRoute.stranded(art.getExits())
+                              && (art.getExits() & ~road.getExits()) == 0) {
+                            hairpins.add(new Coords(x, y));
+                        }
+                    }
                     var loaded = tokens(board.getHex(x, y));
                     if (!loaded.isEmpty()) { tokens.put(new Coords(x, y), loaded); }
                     var building = board.getHex(x, y).getTerrain(Terrains.BUILDING);
@@ -115,17 +117,31 @@ class LegacySceneryCorpusTest {
             }
             long start = System.nanoTime();
             var issues = BoardSceneryLayouts.convert(board);
-            // Batch 10: an incomplete landing-pad set paints its pieces without an issue; only a set cut by the board edge
-            // would report one, and none is.
-            assertEquals(List.of(), issues, "Every emblem and pad set in the corpus is complete or partial: " + file);
             long millis = (System.nanoTime() - start) / 1_000_000;
+            // Only two legacy conflicts are expected. Check what actually survived at each reported hex.
+            Set<Coords> omittedTracks = new HashSet<>();
+            for (var issue : issues) {
+                var hex = board.getHex(issue.coords());
+                String where = file + " " + issue;
+                if (issue.text().startsWith("Maglev over a building or fuel tank was omitted")) {
+                    assertTrue(hex.containsAnyTerrainOf(Terrains.BUILDING, Terrains.FUEL_TANK), where);
+                    assertNull(RailRoute.find(hex, RailRoute.Kind.MAGLEV), where);
+                    assertTrue(omittedTracks.add(issue.coords()), where);
+                    omitted++;
+                } else {
+                    assertTrue(issue.text().startsWith("Bridge exits were widened"), where);
+                    assertEquals(2, hex.terrainLevel(Terrains.BRIDGE_RAIL), where);
+                    assertEquals(0, hex.getTerrain(Terrains.BRIDGE_RAIL).getExits() & ~RailRoute.bridgeExits(hex), where);
+                    widened++;
+                }
+            }
             board.isValid(after);
             // Retiring art-only buildings can remove old connection errors. Compare by hex so
             // fixing one cell cannot conceal a new error in another.
             var addedErrors = validationErrors(after);
             addedErrors.removeAll(validationErrors(before));
             assertTrue(addedErrors.isEmpty(), () -> "New rule errors in " + file + ": " + addedErrors);
-            // The only road change: a ground car park without a road gains its lane; kept neighbours only write theirs out.
+            // A ground car park can gain its lane. A one-sided bridge link can gain its missing return exit.
             for (int y = 0; y < board.getHeight(); y++) {
                 for (int x = 0; x < board.getWidth(); x++) {
                     var hex = board.getHex(x, y);
@@ -142,8 +158,17 @@ class LegacySceneryCorpusTest {
                         laneBoards.add(file.toString());
                     } else if (old != null) {
                         assertTrue(road != null && road.getLevel() == old.getLevel()
-                              && (road.getExits() & 63) == (old.getExits() & 63)
                               && (road.hasExitsSpecified() || !old.hasExitsSpecified()), where + ": road " + old + " kept");
+                        int changed = (road.getExits() ^ old.getExits()) & 63;
+                        if (changed != 0) {
+                            assertEquals(1, Integer.bitCount(changed), where);
+                            assertEquals(changed, road.getExits() & changed, where);
+                            int side = Integer.numberOfTrailingZeros(changed);
+                            Hex deck = board.getHex(hex.getCoords().translated(side));
+                            assertTrue(deck.containsTerrainExit(Terrains.BRIDGE, (side + 3) % 6), where);
+                            assertTrue(deck.containsTerrainExit(Terrains.BRIDGE_ROAD, (side + 3) % 6), where);
+                            bridgeLinks++;
+                        }
                         if (road.hasExitsSpecified() && !old.hasExitsSpecified()) { keptNeighbours++; }
                         if (carPark) { authoredParks++; }
                     } else if (carPark && !BoardSceneryLayouts.plainGround(hex)) {
@@ -161,9 +186,13 @@ class LegacySceneryCorpusTest {
                     // rail art becomes rail terrain, which draws its sprite (b13 ways). Retired DropShip pieces lose
                     // their building state, including their building-art token.
                     boolean laid = hex.containsAnyTerrainOf(Terrains.RAIL, Terrains.BRIDGE_RAIL);
-                    assertEquals(tokens.getOrDefault(new Coords(x, y), List.of()).stream()
-                          .filter(token -> !(laid && token.matches("fluff:10(:.*)?")))
-                          .filter(token -> !(RailRoute.find(hex, RailRoute.Kind.MAGLEV) != null && token.matches("fluff:9:[012]")))
+                    boolean hairpin = hairpins.contains(hex.getCoords()) && !laid;
+                    if (hairpin) { droppedHairpins++; }
+                    var route = RailRoute.find(hex, RailRoute.Kind.MAGLEV);
+                    boolean maglev = route != null || omittedTracks.contains(hex.getCoords());
+                    assertEquals(tokens.getOrDefault(hex.getCoords(), List.of()).stream()
+                          .filter(token -> !((laid || hairpin) && token.matches("fluff:10(:.*)?")))
+                          .filter(token -> !(maglev && token.matches("fluff:9(:[012])?")))
                           .filter(token -> !(retiredDropships.contains(hex.getCoords()) && token.startsWith("bldg_fluff:")))
                           .toList(), tokens(hex), where + ": the tokens stay");
                     if (hex.containsTerrain(Terrains.RAIL)) { railTerrain++; }
@@ -181,7 +210,6 @@ class LegacySceneryCorpusTest {
                         assertTrue(hex.getDecorations().stream().noneMatch(o -> o.asset().equals(BoardSceneryLayouts.PILLAR)),
                               file.getFileName() + " " + x + "," + y + ": no pillar objects on a bridge");
                     }
-                    var vegetation = hex.getAppearance().get("vegetation");
                     if (BoardTreeDistribution.noTrees(hex)) { noTrees++; }
                     // Batch 10: the conversion takes every art token (objects, a design or nothing).
                     var taken = BoardSceneryLayouts.takenTokens(hex);
@@ -196,14 +224,20 @@ class LegacySceneryCorpusTest {
                             designs.merge(designFamily(design.variant()), 1, Integer::sum);
                         }
                     });
-                    var route = RailRoute.find(hex, RailRoute.Kind.MAGLEV);
                     if (route != null) {
                         markers++;
                         assertNull(route.group(), "A route marker is never a group member");
-                        if (route.pillars()) { pillaredMaglevs++; }
-                        if (route.placement().equals(BoardDecoration.Placement.on("ground", 1))) {
-                            raisedMaglevs++;
-                            assertTrue(route.pillars(), file.getFileName() + " " + x + "," + y + ": a lifted maglev stands on Pillars");
+                        // The bridge appearance owns the supports.
+                        boolean supported = RailRoute.onDeck(route) && HexAppearance.pillars(hex.getAppearance());
+                        if (supported) { pillaredMaglevs++; }
+                        if (file.getFileName().toString().equals("35x35 Karkand.board")) {
+                            // The pillar row runs beside 1301–1318. The other 17 sections stay on the ground.
+                            assertEquals(x == 12, RailRoute.onDeck(route), where);
+                            if (x == 12) {
+                                assertTrue(supported && HexAppearance.implicit(hex.getAppearance()), where);
+                                assertEquals(1, hex.terrainLevel(Terrains.BRIDGE_ELEV), where);
+                                raisedMaglevs++;
+                            }
                         }
                         if (route.placement().mode().equals("absolute")) { absolute++; }
                         // Other artwork of the hex (road trees, say) keeps its own support.
@@ -305,52 +339,52 @@ class LegacySceneryCorpusTest {
         perAsset.forEach((asset, count) -> System.out.printf("CORPUS asset %7d  %s%n", count, asset));
         untaken.forEach((token, count) -> System.out.printf("CORPUS untaken %6d hexes  %s%n", count, token));
         assertEquals(Map.of(), untaken, "Batch 10: the conversion takes every legacy art token");
+        assertEquals(28, omitted);
+        assertEquals(16, widened);
+        assertEquals(1, bridgeLinks, "The Depot 1432 reconnects to its southwest bridge");
+        assertEquals(22, droppedHairpins, "Road hairpins without a gentle rail turn");
         designs.forEach((design, count) -> System.out.printf("CORPUS design %7d hexes  %s%n", count, design));
         families.forEach((family, count) -> System.out.printf("CORPUS batch-10 family %7d  %s%n", count, family));
-        // Batch 12: the seaport yards and cranes are the container yard looks (rows, and the crane looks by boom side).
+        // Shipped scenery includes the synthetic Legacy Tileset Coverage board.
         var nonBuildingDesigns = new TreeMap<>(designs);
         List.of("building/lunar-habitat", "building/glass-dome", "building/biodome").forEach(nonBuildingDesigns::remove);
-        assertEquals(new TreeMap<>(Map.ofEntries(Map.entry("ground/blend/*", 6_705),
-              Map.entry("ground/quay-*", 66), Map.entry("road/horizontal", 1_760), Map.entry("road/rounded", 19_749),
-              Map.entry("rough/felled-trees", 967), Map.entry("rough/obstacles", 1_314),
-              Map.entry("woods/container-yard/quay-crane", 193), Map.entry("woods/container-yard/quay-crane-mirrored", 212),
-              Map.entry("woods/container-yard/rows", 3_819), Map.entry("woods/orchard", 4_291))), nonBuildingDesigns);
-        // The 105 crane tips: the 61 a converted crane's boom reaches place nothing, the others are boom segments.
-        assertEquals(44, perAsset.get("scenery/seaport/yard/crane-boom"));
+        assertEquals(new TreeMap<>(Map.ofEntries(Map.entry("footprint/square", 26_963), Map.entry("ground/blend/*", 6_955),
+              Map.entry("ground/quay-*", 74), Map.entry("road/horizontal", 1_840), Map.entry("road/legacy-dirt", 64),
+              Map.entry("road/rounded", 19_767), Map.entry("rough/felled-trees", 970), Map.entry("rough/obstacles", 1_315),
+              Map.entry("woods/container-yard/quay-crane", 217), Map.entry("woods/container-yard/quay-crane-mirrored", 236),
+              Map.entry("woods/container-yard/rows", 3_847), Map.entry("woods/orchard", 4_298))), nonBuildingDesigns);
+        assertEquals(50, perAsset.get("scenery/seaport/yard/crane-boom"));
         assertTrue(perAsset.keySet().stream().noneMatch(asset -> asset.startsWith("scenery/seaport/")
               && !asset.equals("scenery/seaport/yard/crane-boom")), "No legacy seaport object: " + perAsset.keySet());
-        assertEquals(new TreeMap<>(Map.ofEntries(Map.entry("decal/landing-pads clipped", 503),
-              Map.entry("decal/landing-pads spanning", 85), Map.entry("decal/landing-pads/heli-pad", 978),
-              Map.entry("decal/lettering", 327), Map.entry("decal/lettering painted", 68),
-              Map.entry("decal/runway", 4_525), Map.entry("decal/sport", 142),
-              Map.entry("scenery/rail/crossing-signal", 16), Map.entry("scenery/roofs/landing-light", 4_443))), families);
+        assertEquals(new TreeMap<>(Map.ofEntries(Map.entry("decal/landing-pads clipped", 549),
+              Map.entry("decal/landing-pads spanning", 85), Map.entry("decal/landing-pads/heli-pad", 981),
+              Map.entry("decal/lettering", 435), Map.entry("decal/lettering painted", 176),
+              Map.entry("decal/runway", 4_555), Map.entry("scenery/rail/crossing-signal", 40),
+              Map.entry("scenery/roofs/landing-light", 4_451), Map.entry("scenery/sport", 146))), families);
         System.out.printf("CORPUS rail markers=%d (on a bridge deck %d, storing tracks %d)%n", rails, deckRails, storedTracks);
-        // Only rails with a side along their bridge ride its deck; the four that cross under one lie beneath it. 105 of
-        // the 137 are the rail a rail bridge carries across its span (batch-10 answer 3), on 11 boards.
-        assertEquals(137, deckRails);
+        assertEquals(12_182, rails);
+        assertEquals(199, deckRails);
         assertEquals(0, storedTracks);
-        // b13 ways: the 12,044 legacy rails are terrain, no stored marker.
-        assertEquals(11_907, railTerrain);
-        assertEquals(137, deckRailTerrain);
+        // Terrain also includes maglev and the fixture's 64 ruined ground tracks.
+        assertEquals(11_983 + 1_982 + 64, railTerrain);
+        assertEquals(199 + 341, deckRailTerrain);
         receivers.forEach((receiver, count) -> System.out.printf("CORPUS receiver %7d objects  %s%n", count, receiver));
         System.out.printf("CORPUS woods drawn without trees (a container yard look): %d hexes%n", noTrees);
-        // The shipped boards hold 23 complete 7-hex emblem sets and 226 one-hex variants (none incomplete).
         System.out.printf("CORPUS emblems: %d sets as one decal each, %d one-hex variants%n", emblemSets, emblemSingles);
-        assertEquals(23, emblemSets);
-        assertEquals(226, emblemSingles);
+        assertEquals(114, emblemSets);
+        assertEquals(302, emblemSingles);
         System.out.printf("CORPUS car-park roads: %d lane roads on %d boards %s, %d car parks off the ground without a road, "
               + "%d car parks keep an authored road, %d neighbour roads written out%n", laneRoads.values().stream()
               .mapToInt(Integer::intValue).sum(), laneBoards.size(), laneRoads, offGroundParks, authoredParks, keptNeighbours);
         System.out.printf("CORPUS car-park rows: %d beside their road, %d back to back (mirrored)%n", besideRows, foldedRows);
         System.out.printf("CORPUS stretched objects (narrow glass roofs): %d%n", stretched);
-        // The shipped boards have pillar art on 491 bridge hexes, on 15 boards.
         System.out.printf("CORPUS bridge hexes with their Pillars toggle on: %d%n", pillaredBridges);
-        assertEquals(491, pillaredBridges);
+        assertEquals(3_999, pillaredBridges);
         System.out.printf("CORPUS maglev markers=%d (absolute %d), joined sides=%d, adjacent markers apart=%d sides, "
               + "station/train hexes=%d, of which on a climbing route=%d%n", markers, absolute, joinedSides, apart, stations, sloped);
-        // Runs a level up stand on Pillars (on 18 boards); the row of pillar art along Karkand's line lifts it.
         System.out.printf("CORPUS maglev markers on Pillars=%d, lifted by a row of pillar art=%d%n", pillaredMaglevs, raisedMaglevs);
-        assertEquals(632, pillaredMaglevs);
+        assertEquals(2_323, markers);
+        assertEquals(257, pillaredMaglevs);
         assertEquals(18, raisedMaglevs);
         results.stream().filter(r -> r.board().contains("Valencia_City"))
               .forEach(r -> System.out.printf("CORPUS valencia conversion %d ms, %d objects, %d groups%n", r.millis(), r.objects(), r.groups()));
@@ -397,6 +431,6 @@ class LegacySceneryCorpusTest {
               || asset.equals("decal/landing-pads/heli-pad")) { return asset; }
         if (asset.startsWith("decal/landing-pads/")) { return "decal/landing-pads " + (object.clipToHex() ? "clipped" : "spanning"); }
         if (asset.startsWith("decal/lettering/")) { return "decal/lettering" + (object.colours().slots().isEmpty() ? "" : " painted"); }
-        return asset.startsWith("decal/runway/") || asset.startsWith("decal/sport/") ? asset.substring(0, asset.lastIndexOf('/')) : null;
+        return asset.startsWith("decal/runway/") || asset.startsWith("scenery/sport/") ? asset.substring(0, asset.lastIndexOf('/')) : null;
     }
 }

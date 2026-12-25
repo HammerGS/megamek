@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import org.megamek.render.math.Color;
 
 /** An atlas entry with its own layout and tint. All variants share the texture. */
 public class TextureRegionDrawable extends Drawable implements TransformDrawable {
@@ -43,6 +44,7 @@ public class TextureRegionDrawable extends Drawable implements TransformDrawable
             drawRegion(batch, x, y, width, height);
             return;
         }
+        if (tint.a == 0) { return; }
         float packed = batch.getPackedColor();
         applyTint(batch);
         try {
@@ -59,6 +61,7 @@ public class TextureRegionDrawable extends Drawable implements TransformDrawable
     @Override
     public void draw(Batch batch, float x, float y, float originX, float originY, float width, float height,
           float scaleX, float scaleY, float rotation) {
+        if (tint.a == 0) { return; }
         float packed = batch.getPackedColor();
         applyTint(batch);
         try {

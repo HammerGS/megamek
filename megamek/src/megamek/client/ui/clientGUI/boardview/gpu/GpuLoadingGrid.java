@@ -1,17 +1,17 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import megamek.client.ui.gdx.UiDefaults;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiDefaults;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Batch;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.UiFont;
 import megamek.client.ui.widgets.Widget;
+import org.megamek.render.math.Color;
 
-/** One hex per terrain section. Borrows the loading skin's font and white texture; owns no GL resources. */
+/** One hex per terrain section. Borrows the loading skin's font and white texture; owns no GPU resources. */
 final class GpuLoadingGrid extends Widget {
     static final Color WAITING = UiDefaults.color(LoadingGrid.WAITING);
     static final Color LOADING = UiTheme.AMBER;

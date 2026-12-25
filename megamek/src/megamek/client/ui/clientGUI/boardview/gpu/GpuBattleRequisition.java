@@ -14,8 +14,7 @@ import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyRequisition;
 import megamek.client.lobby.RequisitionSkills;
 import megamek.client.ui.clientGUI.ClientGUI;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.widgets.Color;
+import megamek.client.ui.toolkit.UiKit;
 import megamek.client.ui.widgets.Drawable;
 import megamek.common.Player;
 import megamek.common.event.GameListener;
@@ -29,6 +28,7 @@ import megamek.common.game.Game;
 import megamek.common.icons.Camouflage;
 import megamek.common.loaders.MekSummary;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Color;
 
 /**
  * The Requisition over the battle: the lobby's unit catalogue as a card, through which a Game Master hands a player

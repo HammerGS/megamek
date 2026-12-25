@@ -14,9 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.board.Board;
 import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
@@ -26,6 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class BoardNaturalBridgeTest {
 
@@ -626,6 +626,111 @@ class BoardNaturalBridgeTest {
         assertTrue(BoardBridge.standing(broken.tile(gone)) == null && BoardBridge.feature(broken.tile(gone)).ruined()
               && BoardBridge.standing(broken.tile(keep)) != null, "The game's own collapse takes the one hex, its ruin left");
         assertFalse(BoardNaturalBridge.overhang(broken, broken.tile(keep)), "No overhang: " + kept);
+    }
+
+    @Test
+    void flaredRampMeetsTheBankBeyondTheSharedCorners() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var tile = scene.tile(new Coords(9, 11));
+        var bank = scene.tile(tile.coords().translated(0));
+        // At the north end of 1012 the bank broadens past the shared edge. A rectangular
+        // landing let its shoulder stand almost half a metre above the approach.
+        float middle = BoardGeometry.centerX(tile.coords());
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE)) {
+            var shape = BoardNaturalBridge.build(scene, tile, BoardBridge.deck(scene, tile), lod, new HashMap<>());
+            int samples = 0;
+            for (var face : shape.facets()) {
+                if (face.part() != BoardBridge.Part.RIM) { continue; }
+                var corners = List.of(face.a(), face.b(), face.c());
+                if (corners.stream().noneMatch(p -> Math.abs(p.x - middle) > BoardGeometry.width() / 4
+                      && BoardGeometry.contains(bank.coords(), p.x, p.y))) { continue; }
+                // Check the whole triangle. One corner left below the bank makes a visible wedge.
+                for (var p : corners) {
+                    if (!BoardGeometry.contains(bank.coords(), p.x, p.y)) { continue; }
+                    assertEquals(BoardGeometry.groundZ(bank), p.z, BoardRelief.metres(.01f), lod + " shoulder " + p);
+                    samples++;
+                }
+            }
+            assertTrue(samples > 0, "Sample the widened approach at " + lod);
+        }
+    }
+
+    @Test
+    void theLowEndOfARisingCornerStaysInsideItsBank() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var tile = scene.tile(new Coords(9, 12));
+        // At 1013 the rising landing on 1014 joins the level bank on 0914. The connector used to
+        // expose over a metre of vertical rock in the middle of solid, walkable ground.
+        for (var lod : TerrainLod.values()) {
+            var surfaces = new HashMap<Coords, BoardSurface>();
+            var shape = BoardNaturalBridge.build(scene, tile, BoardBridge.deck(scene, tile), lod, surfaces);
+            var ground = new ArrayList<BoardSurface.Face>();
+            for (int d : List.of(3, 4)) {
+                var bank = surfaces.get(tile.coords().translated(d));
+                ground.addAll(bank.foundation());
+                ground.addAll(bank.walls(scene, BoardGeometry.floor(scene), surfaces));
+            }
+            var top = BoardBridge.deckVertices(shape);
+            int samples = 0;
+            for (var face : shape.facets()) {
+                if (face.part() != BoardBridge.Part.SIDE) { continue; }
+                var corners = List.of(face.a(), face.b(), face.c());
+                for (int i = 0; i < 3; i++) {
+                    var a = corners.get(i);
+                    var b = corners.get((i + 1) % 3);
+                    if (!top.contains(a) || !top.contains(b)) { continue; }
+                    for (int j = 0; j <= 8; j++) {
+                        var p = new Vector3(a).lerp(b, j / 8f);
+                        if (BoardGeometry.share(tile.coords(), 3, p.x, p.y) < 1
+                              || BoardGeometry.share(tile.coords(), 4, p.x, p.y) < 1) { continue; }
+                        float bank = BoardSurface.sampleHeight(ground, p.x, p.y, Float.NaN);
+                        if (!Float.isFinite(bank)) { continue; }
+                        assertTrue(p.z <= bank + BoardRelief.metres(.01f), lod + " exposed side " + p + " above " + bank);
+                        samples++;
+                    }
+                }
+            }
+            assertTrue(samples > 8, "Sample the buried corner at " + lod);
+        }
+    }
+
+    /**
+     * Between banks of different heights the ground slopes along the edge they share, up to the span's corner. The span's
+     * ramp crosses that slope: it stood over a metre above the ground's ragged end in one place and left an open slit
+     * under it in another. Walking the slope's level lines from the bank onto the rock now meets no step.
+     */
+    @ParameterizedTest
+    @CsvSource({ "2609", "1013" })
+    void theSlopeBetweenTwoBanksRunsOnAcrossTheCorner(String hex) throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var tile = scene.tile(new Coords(Integer.parseInt(hex.substring(0, 2)) - 1,
+              Integer.parseInt(hex.substring(2)) - 1));
+        float m = BoardRelief.metres(1);
+        var corner = BoardGeometry.corner(tile.coords(), 0, 4);
+        var along = new Vector3(corner).sub(BoardGeometry.center(tile.coords(), 0)).nor();
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE)) {
+            var surfaces = new HashMap<Coords, BoardSurface>();
+            var shape = BoardNaturalBridge.build(scene, tile, BoardBridge.deck(scene, tile), lod, surfaces);
+            var ground = new ArrayList<BoardSurface.Face>();
+            for (int d : List.of(3, 4)) {
+                var bank = surfaces.get(tile.coords().translated(d));
+                ground.addAll(bank.foundation());
+                ground.addAll(bank.walls(scene, BoardGeometry.floor(scene), surfaces));
+            }
+            for (int across = -6; across <= 6; across++) {
+                float before = Float.NaN;
+                for (float u = 7; u >= -2; u -= .25f) {
+                    var p = new Vector3(corner).mulAdd(along, u * m).add(-along.y * across * m, along.x * across * m, 0);
+                    p.z = 100 * m;
+                    float rock = p.z - (float) Math.sqrt(shape.hit(new Ray(p, new Vector3(0, 0, -1))));
+                    float height = Math.max(rock, BoardSurface.sampleHeight(ground, p.x, p.y, Float.NEGATIVE_INFINITY)) / m;
+                    if (u < 7) {
+                        assertEquals(before, height, .2f, lod + " step " + u + " m behind the corner, " + across + " m aside");
+                    }
+                    before = height;
+                }
+            }
+        }
     }
 
     /**

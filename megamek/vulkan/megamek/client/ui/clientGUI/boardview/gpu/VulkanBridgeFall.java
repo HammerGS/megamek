@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.IntArray;
+import org.megamek.render.math.Vector3;
 
 /** The solid geometry lost when a span falls, in the installed board's world frame. */
 final class VulkanBridgeFall {
@@ -49,7 +49,7 @@ final class VulkanBridgeFall {
             // As in VulkanGround.bridge, the maglev beam itself is a separate route model.
             if (guideway && face.part() != BoardBridge.Part.PIER) { continue; }
             if (!standing.isEmpty() && standing.contains(corners(face))) { continue; }
-            String name = face.part() == BoardBridge.Part.STEEL ? TerrainPanels.BRIDGE_STEEL
+            String name = face.finish() != null ? face.finish().material()
                   : VulkanGround.material(family, face.part() != BoardBridge.Part.TOP).name();
             finishes.computeIfAbsent(name, ignored -> new ArrayList<>()).add(face);
         }
@@ -63,8 +63,8 @@ final class VulkanBridgeFall {
             String name = entry.getKey();
             int first = mesh.vertices.size / STRIDE;
             mesh.weld.clear();
-            if (name.equals(TerrainPanels.BRIDGE_STEEL)) {
-                for (var face : entry.getValue()) { mesh.steel(face); }
+            if (entry.getValue().getFirst().finish() != null) {
+                for (var face : entry.getValue()) { mesh.panel(face); }
             } else {
                 float scale = 1 / BoardRelief.metres(assets.sculptTile(name.substring("terrain/surfaces/".length())));
                 for (var face : entry.getValue()) {
@@ -79,8 +79,8 @@ final class VulkanBridgeFall {
         return VulkanModel.indexed(mesh.vertices, mesh.indices, ranges);
     }
 
-    private void steel(BoardBridge.Facet face) {
-        for (var v : TerrainPanels.steelPanel(face)) {
+    private void panel(BoardBridge.Facet face) {
+        for (var v : TerrainPanels.bridgePanel(face)) {
             vertices.add(v.position.x, v.position.y, v.position.z);
             vertices.add(v.normal.x, v.normal.y, v.normal.z);
             vertices.add(v.color.r, v.color.g, v.color.b, v.color.a);

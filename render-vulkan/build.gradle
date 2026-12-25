@@ -17,6 +17,12 @@ configurations {
         canBeResolved = false
         canBeConsumed = true
         extendsFrom vulkanCompilerImplementation, vulkanCompilerRuntimeOnly
+        // Included builds can request just the tools, independently of the renderer.
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        }
+        outgoing.capability("org.megamek:shader-tools:${project.version}")
     }
 }
 
@@ -42,6 +48,7 @@ dependencies {
         // LWJGL's macOS Vulkan native contains MoltenVK. The Windows and Linux loaders come from the system.
         runtimeOnly natives.map { "org.lwjgl:lwjgl-vulkan:3.3.3:${it}".toString() }
     }
+    vulkanCompilerCompileOnly project(':render-engine')
     vulkanCompilerImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
     vulkanCompilerRuntimeOnly natives.map { "org.lwjgl:lwjgl:3.3.3:${it}".toString() }
     vulkanCompilerRuntimeOnly natives.map { "org.lwjgl:lwjgl-shaderc:3.3.3:${it}".toString() }

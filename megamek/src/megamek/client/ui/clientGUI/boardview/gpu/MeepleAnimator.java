@@ -4,13 +4,13 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.EntityMovementType;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Quaternion;
+import org.megamek.render.math.Vector3;
 
 /** Rigid token animation only. Samples the existing movement/combat clocks; never advances a second timeline. */
 final class MeepleAnimator {
@@ -86,7 +86,7 @@ final class MeepleAnimator {
     static float bounce(UnitMotion.Sample motion) {
         if (!motion.moving() || (motion.type() != EntityMovementType.MOVE_WALK
               && motion.type() != EntityMovementType.MOVE_RUN && motion.type() != EntityMovementType.MOVE_SPRINT)) { return 0; }
-        float envelope = MathUtils.clamp(Math.min(motion.progress(), 1 - motion.progress()) * 12, 0, 1);
+        float envelope = motion.activity();
         return Math.abs(MathUtils.sin(motion.steps() * MathUtils.PI2 * 2)) * envelope;
     }
 
@@ -139,8 +139,8 @@ final class MeepleAnimator {
         float lift = motion.airborne(unit) || !walker(unit) ? 0 : bounce(motion) * BoardGeometry.level() * .13f * upright;
         float bank = 0;
         if (motion.moving() && motion.type() != EntityMovementType.MOVE_NONE && !walker(unit)) {
-            float envelope = MathUtils.clamp(Math.min(motion.progress(), 1 - motion.progress()) * 12, 0, 1) * upright;
-            bank = motion.airborne(unit) ? -MathUtils.clamp(motion.turn(), -12, 12) * envelope
+            float envelope = motion.activity() * upright;
+            bank = motion.airborne(unit) ? -Math.clamp(motion.turn(), -12, 12) * envelope
                   : MathUtils.sin(motion.steps() * MathUtils.PI2) * 1.5f * envelope;
         }
         if (motion.moving() && motion.type() == EntityMovementType.MOVE_NONE && motion.steps() > 0) {
@@ -154,7 +154,7 @@ final class MeepleAnimator {
         if (converting) { pitch -= conversion.fold() * 12; }
         instance.transform.set(position, orientation)
               .rotate(Vector3.X, pitch).rotate(Vector3.Y, bank).scale(horizontal, horizontal, vertical);
-        support(instance, position.z + .5f + lift);
+        instance.transform.trn(0, 0, .5f + lift - MeepleVisual.bottom(root, instance.transform));
         return model.anchor(instance, cameraUp);
     }
 
@@ -209,7 +209,7 @@ final class MeepleAnimator {
             attack.contact(victim, instance.world().getCenter(new Vector3()), new Vector3());
             float travel = attack.travelProgress();
             float hop = Math.abs(MathUtils.sin(travel * MathUtils.PI * 4))
-                  * MathUtils.clamp(Math.min(travel, 1 - travel) * 10, 0, 1) * BoardGeometry.level() * .1f;
+                  * Math.clamp(Math.min(travel, 1 - travel) * 10, 0, 1) * BoardGeometry.level() * .1f;
             turn(instance, -attack.approachTurn * attack.approachFacingWeight());
             boolean kick = attack.event.result().kind() == ResolvedAttack.Kind.KICK;
             boolean punch = attack.event.result().kind() == ResolvedAttack.Kind.PUNCH;
@@ -263,9 +263,5 @@ final class MeepleAnimator {
         instance.transform.mulLeft(change);
         float below = floor - instance.world().min.z;
         if (below > 0) { instance.transform.trn(0, 0, below); }
-    }
-
-    private static void support(UnitPose instance, float floor) {
-        instance.transform.trn(0, 0, floor - instance.world().min.z);
     }
 }

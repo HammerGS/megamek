@@ -23,7 +23,7 @@ import org.lwjgl.system.windows.User32;
 /**
  * Windows: a Swing dialog owned natively by the board window stays above it without being topmost, hides with it
  * when it is minimized, and returns to its own owner before the board window is destroyed. A visible frame stands in
- * for the native board window, which needs no GL context for this.
+ * for the native board window, which needs no graphics device for this.
  */
 class GpuNativeDialogOwnerTest {
     private static final int GWL_EXSTYLE = -20;

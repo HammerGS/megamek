@@ -4,7 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBotControls.hint;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBotControls.space;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBotControls.steady;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -43,18 +43,17 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.EnemyPlayer;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBots.Guns;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.FireHex;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiCollapsible;
-import megamek.client.ui.gdx.UiFilterChip;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiSegmented;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiStepper;
-import megamek.client.ui.gdx.UiTabs;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiCollapsible;
+import megamek.client.ui.toolkit.UiFilterChip;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiSegmented;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiStepper;
+import megamek.client.ui.toolkit.UiTabs;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Actor;
-import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Label;
@@ -64,6 +63,7 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
 import megamek.common.game.BotStatus;
+import org.megamek.render.math.Color;
 
 /**
  * The bot sheet (bot sheet plan, artboard 3): a side sheet at the window's right that gives a bot the local player may
@@ -74,7 +74,7 @@ import megamek.common.game.BotStatus;
  * all of its guns; its fire mission is set up on the page (kind, ammo and hexes) and only goes out with Fire. It leaves
  * the board playable beside it, and Esc or its close button closes it.
  * <p>
- * GL thread.
+ * Render thread.
  */
 final class GpuBotSheet implements GpuHud.Component {
     private static final int BEHAVIOR = 0;

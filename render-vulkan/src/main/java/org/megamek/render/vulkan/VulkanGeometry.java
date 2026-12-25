@@ -22,15 +22,19 @@ import java.util.stream.IntStream;
  */
 public final class VulkanGeometry {
     private static final int STRIDE = 16;
+    private static final int MAX_GAP_WORDS = 1 << 20;
     private record Span(int first, int count, int target) {
         int shift() { return target - first; }
         int end() { return target + count; }
+        Span limitShift(int limit) { return shift() > limit ? new Span(first, count, first + limit) : this; }
     }
-    private record Section(Span vertices, Span indices, int drawEnd) { }
+    private record Section(Span vertices, Span indices, int drawEnd) {
+        Span span(boolean vertex) { return vertex ? vertices : indices; }
+    }
 
     private final ArrayList<Section> sections = new ArrayList<>();
     private int vertexEnd, indexEnd, vertexNext, indexNext;
-    private int indexBase;
+    private int indexBase, firstPiece;
     private byte[][] fingerprints;
     private boolean packed;
 
@@ -41,9 +45,23 @@ public final class VulkanGeometry {
         boolean matched = previous != null && i + 1 < previous.sections.size();
         var current = matched ? previous.sections.get(i) : null;
         var following = matched ? previous.sections.get(i + 1) : null;
+        if (matched && firstPiece < i) {
+            int v = fitShift(previous, true, vertexNext - vertexEnd, vertexEnd, vertices);
+            int t = fitShift(previous, false, indexNext - indexEnd, indexEnd, indices);
+            vertexNext = vertexEnd + v;
+            indexNext = indexEnd + t;
+            for (int pos = i - 1; pos >= firstPiece; pos--) {
+                var piece = sections.get(pos);
+                if (piece.vertices.shift() <= v && piece.indices.shift() <= t) { break; }
+                sections.set(pos, new Section(piece.vertices.limitShift(v), piece.indices.limitShift(t), piece.drawEnd));
+            }
+        }
+        firstPiece = i + 1;
         var entry = add(vertices, indices, draws);
-        vertexNext = next(entry.vertices, matched ? current.vertices : null, matched ? following.vertices.target : -1, 4);
-        indexNext = next(entry.indices, matched ? current.indices : null, matched ? following.indices.target : -1, 3);
+        vertexNext = next(entry.vertices, matched ? current.vertices : null,
+              matched ? following.vertices.target : -1, 4, STRIDE);
+        indexNext = next(entry.indices, matched ? current.indices : null,
+              matched ? following.indices.target : -1, 3, 1);
     }
 
     /**
@@ -52,11 +70,58 @@ public final class VulkanGeometry {
      * until gaps would occupy more than an eighth of the packed prefix.
      */
     public void piece(int vertices, int indices, int draws, VulkanGeometry previous) {
-        var entry = add(vertices, indices, draws);
-        int next = sections.size();
+        int next = sections.size() + 1;
         var following = previous != null && next < previous.sections.size() ? previous.sections.get(next) : null;
+        // A growing piece can use space vacated on its left. Never overlap the new preceding
+        // mesh or move a piece that still fits at its original address.
+        if (following != null && !sections.isEmpty()) {
+            var last = sections.getLast();
+            vertexNext = Math.clamp(following.vertices.target - (vertices - vertexEnd), last.vertices.end(), vertexNext);
+            indexNext = Math.clamp(following.indices.target - (indices - indexEnd), last.indices.end(), indexNext);
+        }
+        var entry = add(vertices, indices, draws);
         vertexNext = retain(entry.vertices, vertices, following == null ? 0 : following.vertices.target);
         indexNext = retain(entry.indices, indices, following == null ? 0 : following.indices.target);
+    }
+
+    /** Allow a run of tightly packed pieces to grow without moving the next mesh family.
+     * Share one allowance across the whole run, capped at one MiB each for vertices and indices. */
+    public void finishPieces(VulkanGeometry previous) {
+        firstPiece = sections.size();
+        int allowance = MAX_GAP_WORDS / 4;
+        int next = sections.size();
+        var following = previous != null && next < previous.sections.size() ? previous.sections.get(next) : null;
+        if (following == null || vertexNext > following.vertices.target) {
+            vertexNext = Math.addExact(vertexNext, Math.min(allowance / STRIDE, vertexEnd / 32));
+        }
+        if (following == null || indexNext > following.indices.target) {
+            indexNext = Math.addExact(indexNext, 3 * Math.min(allowance / 3, indexEnd / (32 * 3)));
+        }
+    }
+
+    /** A growing run can push a large, unchanged mesh out of its slot despite gaps a few pieces back.
+     * Shifts increase monotonically. Cap the overflowing suffix only if it fits within the run and
+     * the resident data it displaces is smaller than the two sections it can keep in place. */
+    private int fitShift(VulkanGeometry previous, boolean vertex, int shift, int start, int end) {
+        int size = sections.size();
+        var current = previous.sections.get(size).span(vertex);
+        var following = previous.sections.get(size + 1).span(vertex);
+        int limit = Math.min(current.target - start, following.target - end);
+        // Keep a matching final section when a large edit compacts the preceding pieces. Only
+        // reuse space already present in the old layout, up to a fifth of the address range.
+        if (limit > shift && end - start == current.count && limit <= start / 4) { return limit; }
+        if (limit < 0 || limit >= shift) { return shift; }
+        int budget = current.count + following.count;
+        for (int i = size - 1; i >= 0; i--) {
+            var span = sections.get(i).span(vertex);
+            if (span.shift() <= limit) { break; }
+            if (i < firstPiece) { return shift; }
+            if (span.target == previous.sections.get(i).span(vertex).target) {
+                budget -= span.count;
+                if (budget <= 0) { return shift; }
+            }
+        }
+        return limit;
     }
 
     private static int retain(Span span, int packed, int next) {
@@ -76,12 +141,13 @@ public final class VulkanGeometry {
         return entry;
     }
 
-    private static int next(Span span, Span old, int previous, int alignment) {
+    private static int next(Span span, Span old, int previous, int alignment, int stride) {
         int end = span.end();
         if (span.count == 0) { return end; }
         if (previous >= end && previous - end <= Math.max(256, span.count / 2)) { return previous; }
-        // Keep about six percent spare, unless a neighbour's growth is consuming this slot.
-        int extra = old != null && span.count == old.count && previous < end ? 0 : Math.max(alignment, span.count / 16);
+        // Cap new gaps at the same four MiB as the arena split. Keep existing addresses when possible.
+        int extra = old != null && span.count == old.count && previous < end ? 0
+              : Math.clamp(span.count / 16, alignment, MAX_GAP_WORDS / stride);
         return Math.multiplyExact(alignment, Math.ceilDiv(Math.addExact(end, extra), alignment));
     }
 
@@ -98,7 +164,7 @@ public final class VulkanGeometry {
         // The same buffer holds vertices followed by indices. Split the arena's growth allowance
         // between them so adding a few building meshes does not move every intact street's indices.
         int words = Math.multiplyExact(vertexNext, STRIDE);
-        int spare = Math.min(1 << 20, words / 16);
+        int spare = Math.min(MAX_GAP_WORDS, words / 16);
         if (sections.size() == 1 || words == 0) {
             indexBase = words;
         } else if (indexBase < words || indexBase - words > 2 * spare) {
@@ -139,8 +205,7 @@ public final class VulkanGeometry {
         int lower = 0, upper = sections.size();
         while (lower < upper) {
             int mid = (lower + upper) >>> 1;
-            var section = sections.get(mid);
-            var span = vertex ? section.vertices : section.indices;
+            var span = sections.get(mid).span(vertex);
             if (address < span.target) { upper = mid; }
             else if (address >= span.end()) { lower = mid + 1; }
             else { return address - span.shift(); }

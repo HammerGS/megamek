@@ -12,12 +12,12 @@ import java.util.Set;
 import java.util.Vector;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.Flare;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /**
  * Illumination rounds on the 3D board: the light pool's hex arithmetic agrees with the game's own hex distance, the

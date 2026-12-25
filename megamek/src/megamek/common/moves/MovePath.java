@@ -40,6 +40,7 @@ import java.util.*;
 import jakarta.annotation.Nullable;
 import megamek.common.Hex;
 import megamek.common.ManeuverType;
+import megamek.common.actions.MovementAttack;
 import megamek.common.board.Board;
 import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
@@ -93,6 +94,8 @@ public class MovePath implements Cloneable,
 
     private transient Game game;
     private transient Entity entity;
+    // Only the local draft needs this. The server deploys the entity before recompiling the received path.
+    private transient boolean previewDeployment;
 
     // holds the types of steps present in this movement
     private Set<MoveStepType> containedStepTypes = new HashSet<>();
@@ -124,6 +127,8 @@ public class MovePath implements Cloneable,
 
     /** How a walk-on unit starts the game, chosen before it entered; null when as the lobby left it */
     private @Nullable DeploymentSetup deploymentSetup;
+    private @Nullable MovementAttack movementAttack;
+    private boolean movementAttackDecided;
 
     /**
      * Generates a new, empty, movement path object.
@@ -367,6 +372,9 @@ public class MovePath implements Cloneable,
         if (compile) {
             try {
                 step.compile(getGame(), getEntity(), prev, getCachedEntityState());
+                if (previewDeployment && step.getType() == MoveStepType.DEPLOY) {
+                    step.setVectors(entity.deploymentVectors(step.getFacing()));
+                }
             } catch (Exception ignored) {
                 // N.B. the pathfinding will try steps off the map.
                 step.setMovementType(EntityMovementType.MOVE_ILLEGAL);
@@ -1809,13 +1817,22 @@ public class MovePath implements Cloneable,
         return copy;
     }
 
+    /** Keep the entry vector on the draft, not on the unit, through turns, withdrawal and local recompilation. */
+    public void previewDeploymentVectors() {
+        previewDeployment = true;
+    }
+
     protected void copyFields(MovePath copy) {
+        copy.previewDeployment = previewDeployment;
         copy.steps = new Vector<>(steps);
         copy.careful = careful;
         copy.containedStepTypes = new HashSet<>(containedStepTypes);
         // copy.fliesOverEnemy = fliesOverEnemy;
         copy.cachedEntityState = cachedEntityState; // intentional pointer copy
         copy.deploymentSetup = deploymentSetup;
+        copy.flightPathHex = flightPathHex;
+        copy.movementAttack = movementAttack;
+        copy.movementAttackDecided = movementAttackDecided;
     }
 
     /**
@@ -2235,6 +2252,20 @@ public class MovePath implements Cloneable,
 
     public BoardLocation getFlightPathHex() {
         return flightPathHex;
+    }
+
+    public @Nullable MovementAttack getMovementAttack() {
+        return movementAttack;
+    }
+
+    public void setMovementAttack(@Nullable MovementAttack attack) {
+        movementAttack = attack;
+        movementAttackDecided = true;
+    }
+
+    /** An explicit pass is distinct from moves by clients that still select attacks during firing. */
+    public boolean hasDecidedMovementAttack() {
+        return movementAttackDecided;
     }
 
     /**

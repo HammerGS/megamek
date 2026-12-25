@@ -7,13 +7,11 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.board.HexTile;
 import megamek.common.board.TilesetScenery;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 /**
  * The lunar habitat, connected building kits generated from buildings/lunar_habitat/lunar_habitat.json in both
@@ -21,11 +19,6 @@ import org.junit.jupiter.api.Test;
  */
 class LunarHabitatKitTest {
     private static final float LEVEL = GpuBuilding.LEVEL_HEIGHT, EDGE = 36;
-
-    @BeforeAll
-    static void natives() {
-        GdxNativesLoader.load();
-    }
 
     /**
      * Generated from its JSON spec (HabitatKit); loading checks the kit's contract: names, the four states of every
@@ -118,6 +111,6 @@ class LunarHabitatKitTest {
     }
 
     private static int vertices(ConnectedKit.Kit kit) {
-        return kit.lods().getFirst().meshes.first().vertices.length;
+        return kit.lods().getFirst().meshes.getFirst().vertices.length;
     }
 }

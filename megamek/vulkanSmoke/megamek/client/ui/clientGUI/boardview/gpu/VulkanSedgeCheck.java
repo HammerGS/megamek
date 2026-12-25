@@ -10,8 +10,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.common.board.Coords;
+import org.megamek.render.math.MathUtils;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** Inspect the interior of a planted marsh hex. Only depth distinguishes moving reeds from rippling soil. */

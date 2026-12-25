@@ -22,17 +22,17 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeSet;
 
-import com.badlogic.gdx.math.ConvexHull;
-import com.badlogic.gdx.math.EarClippingTriangulator;
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.Configuration;
 import megamek.common.board.BoardGenerator;
 import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 import megamek.logging.MMLogger;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.ConvexHull;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Triangulation;
+import org.megamek.render.math.Vector3;
 
 /**
  * Domed multi-hex buildings ({@code models/buildings/README.md}): one design generated over a whole building instead of
@@ -1181,7 +1181,7 @@ final class BoardMultiHexBuilding {
         }
         Map<String, BoundingBox> bounds = new HashMap<>();
         var near = lods.getFirst();
-        for (int index = 0; index < near.nodes.size; index++) {
+        for (int index = 0; index < near.nodes.size(); index++) {
             var node = near.nodes.get(index);
             var box = new BoundingBox().inf();
             ConnectedKit.triangles(near, node, new Matrix4()).forEach(box::ext);
@@ -1295,19 +1295,14 @@ final class BoardMultiHexBuilding {
     /** A garden tree's height in levels from the garden's floor, and the room it keeps from the glass above it. */
     private static final float TREE_HEIGHT = 1.7f, TREE_CLEARANCE = 6;
 
-    /**
-     * {@code features} with a biodome's garden trees on {@code tile}: on a ring of spots round the hex centre and the
-     * centre itself, those under the dome where a tree clears the glass; chosen and turned per spot, stable for it.
-     * They are drawn like any woods' trees; the game has no woods there.
-     */
-    static List<BoardScene.Feature> withTrees(BoardScene scene, BoardScene.Tile tile, List<BoardScene.Feature> features) {
-        var building = features.stream().filter(feature -> supports(feature.asset())
-              && design(feature.asset()) == Design.BIODOME).findFirst().orElse(null);
-        if (building == null) { return features; }
-        List<Dome> domes = layout(scene, tile, building).domes();
-        if (domes.isEmpty()) { return features; }
-        List<BoardScene.Feature> result = new ArrayList<>(features);
-        var random = new SplittableRandom(tile.coords().getX() * 19_349_663L ^ tile.coords().getY() * 83_492_791L);
+    /** A tree rooted on the garden deck, in the same local model coordinates as the glass. */
+    record GardenTree(String species, float x, float y, float z, float rotation, float scale, float height) { }
+
+    /** A ring of trees and one at the centre. Only grow where their crowns fit beneath the glass. */
+    static List<GardenTree> gardenTrees(Coords at, Layout layout) {
+        if (layout.design() != Design.BIODOME || layout.annex() || layout.domes().isEmpty()) { return List.of(); }
+        List<GardenTree> result = new ArrayList<>(7);
+        var random = new SplittableRandom(at.getX() * 19_349_663L ^ at.getY() * 83_492_791L);
         for (int spot = 0; spot < 7; spot++) {
             double angle = Math.PI / 3 * spot + random.nextDouble() * .6;
             float reach = spot == 6 ? 0 : 19 + random.nextFloat() * 6;
@@ -1315,13 +1310,13 @@ final class BoardMultiHexBuilding {
             float scale = .85f + random.nextFloat() * .3f;
             String species = GARDEN_TREES.get(random.nextInt(GARDEN_TREES.size()));
             float height = TREE_HEIGHT * scale * LEVEL;
-            var dome = domes.stream().filter(near -> {
-                float from = (float) Math.hypot(x - near.x(), y - near.y());
-                return from <= near.radius() - 8 && near.glass(from) >= floor(near) + height + TREE_CLEARANCE;
-            }).findFirst().orElse(null);
-            if (dome == null) { continue; }
-            result.add(new BoardScene.Feature(species, x, y, random.nextFloat() * 360, scale, TREE_HEIGHT * scale,
-                  floor(dome) / LEVEL, BoardScene.FeatureKind.TREE));
+            for (var dome : layout.domes()) {
+                float from = (float) Math.hypot(x - dome.x(), y - dome.y());
+                if (from <= dome.radius() - 8 && dome.glass(from) >= floor(dome) + height + TREE_CLEARANCE) {
+                    result.add(new GardenTree(species, x, y, floor(dome), random.nextFloat() * 360, scale, height));
+                    break;
+                }
+            }
         }
         return result;
     }
@@ -2863,9 +2858,10 @@ final class BoardMultiHexBuilding {
         for (int index = 0; index < vertices.size(); index++) {
             xy[index * 2] = vertices.get(index)[0]; xy[index * 2 + 1] = vertices.get(index)[1];
         }
-        var indices = new EarClippingTriangulator().computeTriangles(xy);
-        for (int index = 0; index < indices.size; index += 3) {
-            mesh.clipped(material, hex, vertices.get(indices.get(index)), vertices.get(indices.get(index + 2)), vertices.get(indices.get(index + 1)));
+        var indices = Triangulation.polygon(xy);
+        for (int index = 0; index < indices.length; index += 3) {
+            mesh.clipped(material, hex, vertices.get(indices[index]), vertices.get(indices[index + 2]),
+                  vertices.get(indices[index + 1]));
         }
     }
 
@@ -3456,8 +3452,8 @@ final class BoardMultiHexBuilding {
         List<float[]> collar = new ArrayList<>();
         if (!stems.isEmpty()) {
             // One fitted collar closes the transition from the full ground stem to the clipped upper return.
-            var hull = new ConvexHull().computePolygon(transition, false);
-            for (int i = 0; i < hull.size - 2; i += 2) { collar.add(new float[] { hull.get(i), hull.get(i + 1) }); }
+            var hull = ConvexHull.of(transition);
+            for (int i = 0; i < hull.length; i += 2) { collar.add(new float[] { hull[i], hull[i + 1] }); }
         }
         return new ChamferShape(profile, List.copyOf(stems), collar, upperBottom);
     }

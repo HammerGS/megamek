@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Color;
 
 class TextFieldTest {
     private final Stage stage = StageTest.stage();

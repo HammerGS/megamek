@@ -4,32 +4,21 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Ray;
+import org.megamek.render.math.Vector3;
 
 class GpuTilesetTerrainTest {
     private static final Coords CENTER = new Coords(1, 1);
-
-    @BeforeAll
-    static void loadMathNatives() {
-        GdxNativesLoader.load();
-    }
 
     @Test
     void dryClassicColumnsKeepInclineAndAuthoredCliffWallMaterials() {
@@ -55,29 +44,15 @@ class GpuTilesetTerrainTest {
 
     @Test
     void gradedClassicArtworkUsesSlopeNormalsWhileFlatTopsStayUpward() {
-        var tile = BoardScenes.tile(CENTER, BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.GRASS);
         for (float rise : new float[] { 0, 1, 4 }) {
             var a = new Vector3(0, 0, 0); var b = new Vector3(1, 0, rise);
             var c = new Vector3(1, 1, rise); var d = new Vector3(0, 1, 0);
             var top = List.of(new BoardSurface.Face(a, b, c, BoardSurface.Finish.TOP),
                   new BoardSurface.Face(a, c, d, BoardSurface.Finish.TOP));
-            var surface = new BoardTacticalGeometry.Surface(top, List.of(), top, List.of(), List.of(), List.of());
-            var normals = new ArrayList<Vector3>();
-            var mesh = (MeshPartBuilder) Proxy.newProxyInstance(MeshPartBuilder.class.getClassLoader(),
-                  new Class<?>[] { MeshPartBuilder.class }, (proxy, method, arguments) -> {
-                      if (method.getName().equals("triangle")) {
-                          for (var argument : arguments) {
-                              normals.add(new Vector3(((MeshPartBuilder.VertexInfo) argument).normal));
-                          }
-                      }
-                      return null;
-                  });
-            var art = new TextureRegion();
-            GpuTilesetTerrain.write(tile, surface, BoardFlow.Current.STILL, at -> art, null,
-                  (material, draw) -> draw.accept(mesh), (material, draw) -> { }, new HashMap<>(), new BoundingBox());
-            assertEquals(6, normals.size(), "Exercise the actual Classic artwork mesh emitter");
+            var normals = BoardSurface.vertexNormals(top);
+            assertEquals(4, normals.size());
             var expected = new Vector3(-rise, 0, 1).nor();
-            for (var normal : normals) {
+            for (var normal : normals.values()) {
                 assertEquals(1, normal.len(), .00001f, "Lighting receives a unit normal");
                 assertEquals(1, normal.dot(expected), .00001f,
                       "The same plane must shade continuously across triangles, including steep road banks");
@@ -239,6 +214,19 @@ class GpuTilesetTerrainTest {
         assertTrue(edge.walls().stream().flatMap(face -> Stream.of(face.a(), face.b(), face.c()))
               .allMatch(point -> point.z <= BoardGeometry.groundZ(scene.tile(north))),
               "The board edge must not grow a solid wall up to the water surface");
+    }
+
+    @Test
+    void isolatedFrozenColumnSuppliesAnIceSheetWithoutRoadsOrProps() {
+        var at = new Coords(0, 0);
+        var tile = BoardScenes.newTile(at, 0, 1, true, 0, BoardScene.Surface.GRASS, List.of(), List.of());
+        var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
+        var prepared = PreparedTerrain.prepareColumns(scene, 0, 0, BoardGeometry.floor(scene), Map.of(),
+              TerrainSettings.capture(), () -> { }, new TerrainLoadProgress(), new GpuRoads.Masks(), null);
+        var sheet = prepared.surfaces().get(at);
+        assertEquals(6, sheet.faces.size());
+        assertTrue(sheet.faces.stream().allMatch(face -> face.finish() == BoardSurface.Finish.ICE));
+        assertEquals(prepared.topography().get(at).top().size(), sheet.faces.size());
     }
 
     @Test

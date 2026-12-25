@@ -11,7 +11,6 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
 import megamek.common.battleArmor.BattleArmor;
 import megamek.common.units.BipedMek;
@@ -19,6 +18,7 @@ import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.Tank;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class UnitAttachmentsTest {
     @Test

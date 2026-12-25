@@ -24,7 +24,7 @@ import org.lwjgl.system.jawt.JAWTWin32DrawingSurfaceInfo;
 
 /**
  * JAWT finds the native windows of Swing dialogs, and on macOS and Linux (X11) the board window owns a dialog by
- * them. A visible frame stands in for the native board window, which needs no GL context for this.
+ * them. A visible frame stands in for the native board window, which needs no graphics device for this.
  */
 class GpuNativeDialogOwnerJawtTest {
     private JFrame board;

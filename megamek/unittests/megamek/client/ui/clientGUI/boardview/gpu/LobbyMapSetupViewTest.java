@@ -22,10 +22,10 @@ import megamek.client.lobby.RandomMapForm;
 import megamek.client.lobby.RandomMapForm.Feature;
 import megamek.client.lobby.RandomMapForm.Level;
 import megamek.client.lobby.RandomMapForm.Param;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiPopover;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiPopover;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
@@ -38,11 +38,11 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.BoardDimensions;
 import megamek.common.loaders.MapSettings;
 import megamek.common.loaders.MapSetup;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 /**
  * The map setup clicked through the stage: its war table, board browser, filters and board inspection, the random map

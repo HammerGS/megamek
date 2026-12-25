@@ -2,26 +2,26 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.signed;
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
-import megamek.common.ManeuverType;
 import megamek.common.board.Coords;
+import org.megamek.render.math.Rectangle;
+import org.megamek.render.math.Vector2;
+import org.megamek.render.math.Vector3;
 
 /**
  * One chip over the planned route's destination: a shortcut that repeats the dock's Confirm move where the player
@@ -31,8 +31,8 @@ import megamek.common.board.Coords;
  * Tactical View's base ring north). After Move, the dock's context command while it answers the unit's situation
  * (Stand up, Unjam…); a plain stance stays in the dock. A unit that changes elevation (a VTOL) gets Go down and Go up
  * as the chip's ends, its elevation leading the second line. Esc, a right-click or the dock's Clear take a route back,
- * so the chip has no Clear of its own. Beside the ghost, quiet turn arrows turn it (the dock keeps Turn left and Turn
- * right in More), and their tips teach the drag that faces any hex. The column (chip, setup tag) and the arrows are the
+ * so the chip has no Clear of its own. Ground units and flights choose their facing on the projected hex.
+ * The column (chip, setup tag) and any remaining placement handles are the
  * board chip's ({@link GpuBoardChip}), as deployment's. Before the unit has a route the chip stands on the unit itself,
  * offering Hold (the dock's Hold position: Done for a walked-on unit, whose entry MegaMek has yet to commit) and, for
  * a walked-on unit, ✕ to take the walk-on back; on its own hex the chip stands above the unit's tag. A walk-on unit
@@ -48,7 +48,6 @@ final class GpuMoveConfirm implements GpuHud.Component {
     private static final float MIDDLE = GpuBoardChip.TurnArrows.MIDDLE;
     private static final String GO_UP = MoveCommand.MOVE_RAISE_ELEVATION.getCmd();
     private static final String GO_DOWN = MoveCommand.MOVE_LOWER_ELEVATION.getCmd();
-    private static final String TURN = MoveCommand.MOVE_TURN.getCmd();
     /** How far the fly-off tag stands above the hex the flight leaves the map from, clear of its exit arrow. */
     private static final float FLY_OFF_LIFT = 22;
 
@@ -62,7 +61,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
     /** A walk-on unit's setup tag while it sets up its entry, above the chip: deployment's {@link GpuSetupTag}. */
     private final GpuSetupTag tag;
 
-    /** The turn arrows beside the ghost, the board chip's, as deployment's. */
+    private final GpuFacingRing ring;
     private final GpuBoardChip.TurnArrows turns;
     private final UiButton context;
     /** The height choice the ends step while the unit sets up its entry, deployment's {@link GpuDeployHeight}. */
@@ -73,6 +72,8 @@ final class GpuMoveConfirm implements GpuHud.Component {
     /** The walk-on unit whose entry height the ends choose now, or -1 while they plot Go up and Go down. */
     private int placingId = -1;
     private GpuHud.Inputs inputs;
+    private Ghost ghost;
+    private Rectangle coastBounds;
     private String contextId = "";
     private String mainId = "";
     /** Whether the chip's main button enters a walk-on unit (walk-on step 1) instead of MegaMek's command. */
@@ -89,6 +90,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
         root.setName("move-confirm");
         root.setTransform(false);
         root.setTouchable(Touchable.childrenOnly);
+        ring = new GpuFacingRing(ui, root, source, camera);
         chip = new GpuBoardChip.Chip(ui, "move-confirm", this::confirm,
               step -> stepHeight(step < 0 ? GO_DOWN : GO_UP, step), () -> source.moves().clearOrWithdraw());
         context = ui.button("hud-confirm-step", null, "", null);
@@ -121,19 +123,14 @@ final class GpuMoveConfirm implements GpuHud.Component {
     public void update(GpuHud.Inputs inputs) {
         this.inputs = inputs;
         showFlyOff(inputs);
-        Ghost ghost = ghost(inputs);
+        ghost = ghost(inputs);
+        coastBounds = null;
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
-        boolean flight = move.traits().flight() != null;
-        // A flight turns by MegaMek's Turn, and only where its straight hexes allow one: until then its turn arrows
-        // hide. An Immelmann or Split-S turns to any facing for free until it flies on, and a spheroid in atmosphere
-        // turns free in place though MegaMek disables its Turn. A ground unit turns where its facing matters (not
-        // infantry whose weapons all fire around it).
-        BoardScene.Command turn = flight ? command(TURN) : null;
+        boolean flight = move.traits().flight() != null && !move.setsUpEntry();
         GpuFlight flying = move.traits().flight();
-        boolean turning = ghost != null && (flight ? (usable(turn)
-              || flying.actions().facing() != ManeuverType.MAN_NONE
-              || flying.turnLeft().free() || flying.turnRight().free())
-              && (flying.turnLeft().able() || flying.turnRight().able()) : move.facingMatters());
+        boolean useRing = GpuFacingRing.covers(inputs.frame());
+        ring.beginFrame(inputs.frame());
+        boolean turning = ghost != null && !flight && !useRing && move.facingMatters();
         chip.setVisible(ghost != null);
         if (!turning) {
             turns.hide();
@@ -159,9 +156,10 @@ final class GpuMoveConfirm implements GpuHud.Component {
         }
         if (!ghost.home() && inputs.view().hoveredUnit() != move.entityId()) {
             // A ghost over the unit's own hex (an Immelmann's climb) would read through any of the tag: it hides.
-            boolean over = !move.route().isEmpty() && move.route().getLast().coords().equals(position(inputs, move));
+            boolean over = !(flight && flying.vector()) && !move.route().isEmpty()
+                  && move.route().getLast().coords().equals(position(inputs, move));
             nameplates.yieldTo(move.entityId(), new Rectangle(ghost.ground().x - ghost.width() / 2, ghost.ground().y,
-                  ghost.width(), ghost.height()), over ? 0 : GpuNameplates.YIELDED_TAG_OPACITY);
+                  ghost.width(), ghost.height()), over || flight && useRing ? 0 : GpuNameplates.YIELDED_TAG_OPACITY);
         }
         // Walk-on step 1: Enter settles the entry hex, facing, height, mode and setup; step 2's ✕ goes back to it.
         entering = settingUp && entry.placed();
@@ -169,19 +167,24 @@ final class GpuMoveConfirm implements GpuHud.Component {
         GpuTransport transport = move.traits().transport();
         boolean staying = move.route().isEmpty() && !move.traits().converting()
               && (transport == null || !transport.planned());
-        mainId = staying ? holdId() : doneId();
+        boolean owes = flight && flying.left() > 0 && flying.actions().landing().armed() == null
+              && flying.actions().ramming().armed() == null;
+        mainId = staying && !owes ? holdId() : doneId();
+        boolean drifting = flight && flying.vector();
         // A flight's Move waits while its velocity still owes hexes: the tip says how many.
-        boolean waits = !entering && !usable(command(mainId));
+        boolean waits = !entering && (owes || !usable(command(mainId)));
         chip.main(entering ? text("GpuBoard.hud.move.entry.enter")
-              : staying ? text("GpuBoard.hud.move.hold")
-              : flight ? text("GpuBoard.hud.move.confirmFlight", flying.thrust(), flying.safe())
+              : drifting ? text("SpaceFlight.arrival", flying.space().end().getBoardNum(), GpuHudKit.facing(move.facing()))
+              : staying && !owes ? text("GpuBoard.hud.move.hold")
+              : flight ? text("GpuBoard.hud.move.confirmFlight", flying.thrust(),
+                    flying.space() == null ? flying.safe() : flying.max())
               : text("GpuBoard.hud.move.confirmPlan", move.typeLabel(), move.cost(), move.budget()),
               entering ? text("GpuBoard.hud.move.entry.enterTip",
                     GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE))
-              : staying ? text("GpuBoard.hud.move.holdTip") : text("GpuBoard.hud.move.confirmTip",
+              : staying && !drifting ? text("GpuBoard.hud.move.holdTip") : text("GpuBoard.hud.move.confirmTip",
                     GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE)), waits);
-        if (waits && flight && move.traits().flight().togo() > 0) {
-            chip.mainTip(text("GpuBoard.hud.move.flightOwes", move.traits().flight().togo()));
+        if (waits && owes && flying.togo() > 0) {
+            chip.mainTip(text("GpuBoard.hud.move.flightOwes", flying.togo()));
         }
         // The second line: the elevation it ends at (a unit that changes it), then what the route buys.
         List<String> parts = new ArrayList<>();
@@ -190,7 +193,10 @@ final class GpuMoveConfirm implements GpuHud.Component {
         } else if (elevates) {
             parts.add(GpuDeployHeight.label(GpuDeployHeight.Kind.of(move.traits()), move.traits().elevation()));
         }
-        if (!staying && flight) {
+        if ((!staying || drifting) && flight) {
+            if (flying.space() != null && !drifting && flying.overThrust()) {
+                parts.add(text("SpaceFlight.over"));
+            }
             // Aero earn no target movement modifier (Compute.getEarnedTargetMovementModifier): evading is what counts
             GpuFlightActions.Evade evade = move.traits().flight().actions().evade();
             if (evade.planned()) {
@@ -224,9 +230,29 @@ final class GpuMoveConfirm implements GpuHud.Component {
             chip.ends(elevates, label(down), label(up), usable(down), usable(up));
         }
         chip.pack(staying || waits ? null : gait(move));
+        if (flying != null && flying.vector() && flying.space().plan() != null) {
+            clearVector(inputs, move.entityId(), flying.space());
+        }
         Vector2 head = ghost.head();
-        // On the unit's own hex its tag stands on the same head: the controls stand on the tag.
-        float bottom = ghost.home() ? Math.max(head.y, nameplates.top(move.entityId(), head.y)) : head.y;
+        float bottom = head.y;
+        if (useRing && move.facingMatters()) {
+            float top = ring.show(inputs, state, ghost.coords(), ghost.level(), move.facing());
+            if (ghost.home()) {
+                nameplates.clearRing(move.entityId(), inputs.view().unitHeads().get(move.entityId()), top);
+            }
+            bottom = Math.max(bottom, top);
+        }
+        if (ghost.home()) {
+            bottom = Math.max(bottom, nameplates.top(move.entityId(), head.y));
+        }
+        if (drifting) {
+            bottom = Math.max(bottom, ghost.ground().y + hexWidth() * .57f);
+            // Braking can leave the original destination immediately above the new one.
+            if (coastBounds != null && coastBounds.overlaps(new Rectangle(head.x - chip.getWidth() / 2,
+                  bottom + LIFT, chip.getWidth(), chip.getHeight()))) {
+                bottom = coastBounds.y + coastBounds.height;
+            }
+        }
         // While the unit sets up its entry, a changed setup shows on the chip as deployment's does.
         GpuDeploySetup.Choice setup = entering ? source.setupChoice() : null;
         boolean tagged = setup != null && setup.unitId() == move.entityId() && !setup.tag().isEmpty();
@@ -241,7 +267,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
                         GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_LEFT)),
                   text("GpuBoard.hud.move.turnRightTip",
                         GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_RIGHT)), true, root.getParent(),
-                  ghost.middle(), ghost.width, chip);
+                  ghost.middle(), ghost.width(), chip);
         }
     }
 
@@ -286,9 +312,10 @@ final class GpuMoveConfirm implements GpuHud.Component {
 
     /**
      * The destination's ghost on screen (y up): its ground point, the unit's screen size and the view. The chip stands
-     * on its head and the turn arrows at its sides.
+     * on its head and the facing ring surrounds its base.
      */
-    private record Ghost(Vector2 ground, float width, float height, boolean tactical, boolean home) {
+    private record Ghost(Coords coords, float level, Vector2 ground, float width, float height, boolean tactical,
+          boolean home) {
         Vector2 head() {
             return new Vector2(ground).add(0, (tactical ? GpuBoardLabels.RING_NORTH : GpuBoardLabels.TIP_HEIGHT) * height);
         }
@@ -297,6 +324,85 @@ final class GpuMoveConfirm implements GpuHud.Component {
         Vector2 middle() {
             return tactical ? new Vector2(ground) : new Vector2(ground).add(0, MIDDLE * height);
         }
+    }
+
+    private void clearVector(GpuHud.Inputs inputs, int unitId, GpuFlight.Space space) {
+        var scene = inputs.frame().scene();
+        var start = scene.tile(space.plan().origin());
+        var end = scene.tile(space.end());
+        if (start == null || end == null) {
+            return;
+        }
+        Vector2 origin = screen(inputs, start, ghost.level());
+        Vector2 target = screen(inputs, end, ghost.level());
+        if (space.changed() && !space.plan().offBoard()) {
+            var tile = scene.tile(space.plan().unpowered());
+            Vector2 coast = tile == null ? null : screen(inputs, tile, ghost.level());
+            if (coast != null) {
+                coastBounds = vectorBounds(coast);
+                if (space.end().equals(space.plan().origin())) {
+                    target = coast;
+                }
+            }
+        }
+        if (origin != null && target != null && target.y > origin.y) {
+            nameplates.clearVector(unitId, inputs, origin, target, hexWidth());
+        }
+    }
+
+    private float hexWidth() {
+        return BoardGeometry.width() / camera.camera.zoom * root.getParent().getWidth() / camera.camera.viewportWidth;
+    }
+
+    private Rectangle vectorBounds(Vector2 center) {
+        float width = hexWidth();
+        return new Rectangle(center.x - width / 2, center.y - width / 2, width, width);
+    }
+
+    /** Stage-space obstacles and base heights for movement checks, after the chip and nameplates have settled. */
+    void movementBounds(List<Rectangle> occupied, Map<Coords, Float> bases) {
+        nameplates.addBounds(occupied, 1);
+        for (BoardScene.Unit unit : inputs.frame().scene().units()) {
+            Rectangle rect = inputs.view().unitRects().get(unit.id());
+            if (rect != null) {
+                var at = unit.location();
+                float base = unit.id() == inputs.frame().panels().move().entityId()
+                      ? checkBase(at.coords(), at.elevation(), rect.y) : rect.y;
+                bases.merge(at.coords(), base, Math::min);
+                occupied.add(rect);
+            }
+        }
+        if (ghost != null) {
+            if (coastBounds != null) {
+                occupied.add(coastBounds);
+                occupied.add(vectorBounds(ghost.ground()));
+            }
+            float bottom = ghost.ground().y - (ghost.tactical() ? ghost.height() / 2 : 0);
+            bases.merge(ghost.coords(), checkBase(ghost.coords(), ghost.level(), bottom), Math::min);
+            occupied.add(new Rectangle(ghost.ground().x - ghost.width() / 2, bottom, ghost.width(), ghost.height()));
+            occupied.add(new Rectangle(chip.getX(), chip.getY(), chip.getWidth(), chip.getHeight()));
+            turns.addBounds(occupied);
+            ring.addBounds(occupied);
+        }
+    }
+
+    /** In isometric view the unit rectangle ends at the ground point, not the near edge of its footprint. */
+    private float checkBase(Coords coords, float level, float bottom) {
+        BoardScene.Tile tile = inputs.frame().scene().tile(coords);
+        if (tile == null || camera == null || root.getParent() == null) {
+            return bottom;
+        }
+        float scale = root.getParent().getHeight() / camera.camera.viewportHeight;
+        float z = screenZ(inputs, tile, level);
+        Vector3 corner = new Vector3();
+        Vector3 projected = new Vector3();
+        for (int i = 0; i < 6; i++) {
+            BoardGeometry.corner(corner, coords, 0, i).z = z;
+            if (BoardCamera.project(camera.camera, corner, projected)) {
+                bottom = Math.min(bottom, projected.y * scale);
+            }
+        }
+        return bottom;
     }
 
     /**
@@ -316,7 +422,7 @@ final class GpuMoveConfirm implements GpuHud.Component {
         if (scene == null || camera == null || inputs.dialog() != null || state.overview || !status.myTurn()
               || !status.phase().isMovement() || state.turnLocked(status) || !move.active()
               || !move.planner() && move.traits().flight() == null && !settingUp
-              || move.holdingRemaining() > 0) {
+              || move.holdingRemaining() > 0 || move.attacks().shown() != null) {
             return null;
         }
         GpuBattleStatus.UnitStatus unit = GpuHudState.unit(status, move.entityId());
@@ -327,7 +433,13 @@ final class GpuMoveConfirm implements GpuHud.Component {
         Coords coords;
         float level;
         boolean home;
-        if (move.route().isEmpty()) {
+        if (!settingUp && flight && move.traits().flight().vector()) {
+            BoardScene.Unit drawn = drawn(scene, move.entityId());
+            if (drawn == null || !onBoard || move.traits().entering()) { return null; }
+            coords = move.traits().flight().space().end();
+            level = drawn.location().elevation();
+            home = coords.equals(unit.position());
+        } else if (move.route().isEmpty()) {
             BoardScene.Unit drawn = drawn(scene, move.entityId());
             BoardScene.Command hold = command(move.traits().converting() ? doneId() : holdId());
             if (move.traits().entering() || !onBoard || drawn == null || hold == null
@@ -356,8 +468,13 @@ final class GpuMoveConfirm implements GpuHud.Component {
             return null;
         }
         Rectangle rect = inputs.view().unitRects().get(move.entityId());
-        return new Ghost(point, rect == null ? 0 : rect.width, rect == null ? 0 : rect.height,
+        return new Ghost(coords, level, point, rect == null ? 0 : rect.width, rect == null ? 0 : rect.height,
               inputs.view().tactical(), home);
+    }
+
+    private static float screenZ(GpuHud.Inputs inputs, BoardScene.Tile tile, float level) {
+        return inputs.view().tactical() || level == tile.elevation()
+              ? BoardGeometry.surfaceZ(tile) : level * BoardGeometry.level();
     }
 
     /**
@@ -366,9 +483,8 @@ final class GpuMoveConfirm implements GpuHud.Component {
      */
     private Vector2 screen(GpuHud.Inputs inputs, BoardScene.Tile tile, float level) {
         Coords coords = tile.coords();
-        Vector3 world = inputs.view().tactical() || level == tile.elevation()
-              ? new Vector3(BoardGeometry.centerX(coords), BoardGeometry.centerY(coords), BoardGeometry.surfaceZ(tile))
-              : BoardGeometry.center(coords, level);
+        Vector3 world = new Vector3(BoardGeometry.centerX(coords), BoardGeometry.centerY(coords),
+              screenZ(inputs, tile, level));
         Actor parent = root.getParent();
         Vector2 point = GpuNameplates.project(camera.camera, world);
         if (point == null || parent == null || parent.getWidth() <= 0) {

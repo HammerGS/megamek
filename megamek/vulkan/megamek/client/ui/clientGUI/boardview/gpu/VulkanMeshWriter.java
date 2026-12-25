@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
+import org.megamek.render.FloatArray;
+import org.megamek.render.IntArray;
 
 /** Reusable CPU staging for one indexed terrain mesh. The stride counts floats, including any packed attributes. */
 final class VulkanMeshWriter implements BoardMeshWriter {

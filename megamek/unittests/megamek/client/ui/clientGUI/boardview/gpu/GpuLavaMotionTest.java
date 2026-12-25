@@ -8,14 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class GpuLavaMotionTest {
     @Test
     void aPocketSwellsBeforeItsBurstAndSettlesAfterTheBeadsLand() {
-        GdxNativesLoader.load();
         var lava = new BoardLiquid(BoardLiquid.Kind.MAGMA, "", 0);
         var scene = BoardScenes.scene(at -> BoardScenes.newTile(at, 0, 0, false, 0,
               BoardScene.Surface.ROCK, List.of(), List.of(), lava, null));
@@ -37,7 +35,7 @@ class GpuLavaMotionTest {
             var batch = geysers.collect(camera, seconds, seconds, 9.81f, wind);
             motion.spatter(geysers, camera);
             assertTrue(batch.size() <= 37);
-            int index = 4 * (int) motion.pulses.first();
+            int index = 4 * (int) motion.pulses.items[0];
             if (index == 0) {
                 if (batch.size() == 0) {
                     quiet = true;

@@ -43,23 +43,24 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.TableSort;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.entityreadout.EntityReadout;
-import megamek.client.ui.gdx.UiArcDiagram;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiFilterChip;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiOptionBar;
-import megamek.client.ui.gdx.UiReveal;
-import megamek.client.ui.gdx.UiSegmented;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiSortControl;
-import megamek.client.ui.gdx.UiSortHeader;
-import megamek.client.ui.gdx.UiStepChart;
-import megamek.client.ui.gdx.UiStepper;
-import megamek.client.ui.gdx.UiTabs;
-import megamek.client.ui.gdx.UiTextField;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.gdx.UiTip;
-import megamek.client.ui.gdx.UiVirtualList;
+import megamek.client.ui.toolkit.UiArcDiagram;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiFilterChip;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiOptionBar;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiReveal;
+import megamek.client.ui.toolkit.UiSegmented;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiSortControl;
+import megamek.client.ui.toolkit.UiSortHeader;
+import megamek.client.ui.toolkit.UiStepChart;
+import megamek.client.ui.toolkit.UiStepper;
+import megamek.client.ui.toolkit.UiTabs;
+import megamek.client.ui.toolkit.UiTextField;
+import megamek.client.ui.toolkit.UiTheme;
+import megamek.client.ui.toolkit.UiTip;
+import megamek.client.ui.toolkit.UiVirtualList;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
@@ -83,12 +84,12 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Value;
-import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
 import megamek.common.TechConstants;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.UnitRole;
 import megamek.logging.MMLogger;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's Requisition view (gap analysis 7.1 to 7.5): the unit selector in the forces' place. Category tabs over
@@ -1575,7 +1576,7 @@ final class LobbyRequisitionPanel {
                 failed = true;
                 return;
             }
-            Texture next = GpuStartScreen.texture(image, false);
+            Texture next = UiPixels.rgba(image, Texture.Filter.LINEAR);
             if (texture != null) {
                 texture.dispose();
             }

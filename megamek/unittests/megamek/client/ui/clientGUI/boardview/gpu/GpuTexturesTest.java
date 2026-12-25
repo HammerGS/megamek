@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,7 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.toolkit.UiPixels;
 import megamek.client.ui.widgets.Texture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,6 +65,17 @@ class GpuTexturesTest {
     }
 
     @Test
+    void straightRgbaNeedsNoRepackingAndSmallerFormatsStillExpand() {
+        var bytes = new byte[] { 17, 34, 51, 68 };
+        var rgba = GpuTextures.rgba(new MaterialPixels(1, 1, bytes));
+        assertSame(bytes, rgba.array());
+        assertEquals(0x11223344, rgba.getInt());
+        assertEquals(0x112233FF, GpuTextures.rgba(new MaterialPixels(1, 1, 3, new byte[] { 17, 34, 51 })).getInt());
+        assertEquals(0x11111122, GpuTextures.rgba(new MaterialPixels(1, 1, 2, new byte[] { 17, 34 })).getInt());
+        assertEquals(0xFFFFFF11, GpuTextures.rgba(new MaterialPixels(1, 1, 1, new byte[] { 17 })).getInt());
+    }
+
+    @Test
     void artworkReplacedInPlaceSendsItsRowsAndTheirFilterBorderOnce() {
         var atlas = new GpuTextures<String>(true);
         var kept = image(8, 6, 0xFF2040FF);
@@ -72,7 +84,7 @@ class GpuTexturesTest {
         assertTrue(pages.changed.isEmpty(), "a new page is made from its finished pixels");
 
         var slot = atlas.sprite("first");
-        assertTrue(atlas.updateRegions(images(image(8, 6, 0xFF20FF20), kept)).isEmpty(), "no slot moved");
+        atlas.update(images(image(8, 6, 0xFF20FF20), kept));
         assertSame(slot, atlas.sprite("first"));
         assertEquals(1, pages.changed.size());
         int top = Math.round(slot.getV() * slot.getTexture().getHeight());
@@ -81,6 +93,26 @@ class GpuTexturesTest {
         // Green, as RGBA bytes, where the slot starts in the page the renderer still holds.
         int left = Math.round(slot.getU() * slot.getTexture().getWidth());
         assertEquals(0x20FF20FF, pages.made.getFirst().getInt((top * slot.getTexture().getWidth() + left) * 4));
+    }
+
+    @Test
+    void sharingSplitsAndMergesWithoutUploadingUnchangedArtwork() {
+        var atlas = new GpuTextures<String>();
+        var orange = image(8, 6, 0xFFFF8020);
+        var blue = image(8, 6, 0xFF2040FF);
+        atlas.update(images(orange, orange));
+        var first = atlas.sprite("first");
+        assertSame(first, atlas.sprite("second"));
+        atlas.update(images(orange, image(8, 6, 0xFFFF8020)));
+        assertTrue(pages.changed.isEmpty());
+        atlas.update(images(orange, blue));
+        assertSame(first, atlas.sprite("first"));
+        assertNotSame(first, atlas.sprite("second"));
+        assertEquals(1, pages.changed.size());
+        atlas.update(images(orange, orange));
+        assertSame(first, atlas.sprite("second"));
+        assertEquals(1, pages.changed.size());
+        atlas.dispose();
     }
 
     @Test

@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import org.megamek.render.math.Color;
 
 /** A texture cut three by three with square corners: the corners keep their size, the rest stretches to fill. */
 public final class NinePatchDrawable extends Drawable implements TransformDrawable {

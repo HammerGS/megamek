@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.megamek.render.math.Color;
 
 /**
  * An atlas face with fixed layout metrics. Advances and bearings use the face's measurement units.

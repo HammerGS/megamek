@@ -8,14 +8,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.FloatArray;
+import org.megamek.render.math.Color;
+import org.megamek.render.math.Vector3;
 
 /**
  * Sculpted faces split at the drawn water triangles, so absorption cannot escape onto an exposed bank or cliff. An
@@ -138,7 +135,7 @@ final class GpuWaterCover {
     }
 
     /** One convex patch of drawn water and its clipping planes. Sloping patches remain individual triangles. */
-    private record WaterTop(BoardSurface water, BoardSurface.Face top, List<Vector3> outline, float minX, float maxX, float minY, float maxY,
+    record WaterTop(BoardSurface water, BoardSurface.Face top, List<Vector3> outline, float minX, float maxX, float minY, float maxY,
           float maxZ, float nx, float ny, float nz, float[] edges) {
         /** World units of slack for float rounding before a piece beyond a clipping plane is left unclipped. */
         private static final float MARGIN = .01f;
@@ -170,28 +167,30 @@ final class GpuWaterCover {
     }
 
     static GpuWaterCover coveringWaters(BoardScene scene, BoardSurface own, Map<Coords, BoardSurface> surfaces) {
-        List<WaterTop> joined = new ArrayList<>();
-        waterTops(own, joined);
+        List<WaterTop> joined = new ArrayList<>(own.waterTops());
         // Rocks and cliff corners can project across a mouth into the next water hex.
         for (int direction = 0; direction < 6; direction++) {
             BoardScene.Tile next = TerrainShore.openWater(scene.neighbor(own.tile, direction));
             if (next != null) {
-                waterTops(surfaces.computeIfAbsent(next.coords(), key -> new BoardSurface(scene, next)), joined);
+                var neighbour = surfaces.computeIfAbsent(next.coords(), key -> new BoardSurface(scene, next));
+                joined.addAll(neighbour.waterTops());
             }
         }
         return new GpuWaterCover(joined);
     }
 
-    private static GpuWaterCover waterTops(List<BoardSurface> waters) {
+    static GpuWaterCover waterTops(List<BoardSurface> waters) {
         List<WaterTop> result = new ArrayList<>();
-        for (BoardSurface water : waters) { waterTops(water, result); }
+        for (BoardSurface water : waters) { result.addAll(water.waterTops()); }
         return new GpuWaterCover(result);
     }
 
     private record Edge(Vector3 from, Vector3 to) { }
 
     /** Merge adjacent level triangles before deriving their clipping planes. The edge index lives only for this build. */
-    private static void waterTops(BoardSurface water, List<WaterTop> result) {
+    static List<WaterTop> mergeTops(BoardSurface water) {
+        if (water.waterFaces.isEmpty()) { return List.of(); }
+        var result = new ArrayList<WaterTop>();
         var flat = new LinkedHashSet<List<Vector3>>();
         Map<Edge, List<Vector3>> edges = new HashMap<>();
         for (BoardSurface.Face top : water.waterFaces) {
@@ -236,6 +235,7 @@ final class GpuWaterCover {
             waterTop(water, new BoardSurface.Face(polygon.get(0), polygon.get(1), polygon.get(2), BoardSurface.Finish.TOP),
                   polygon, result);
         }
+        return List.copyOf(result);
     }
 
     /** Join across an exact, oppositely wound edge, without moving any vertex or filling a concavity. */
@@ -309,16 +309,6 @@ final class GpuWaterCover {
     }
 
     /** Split at the drawn water triangles, so absorption cannot escape onto an exposed bank or cliff. */
-    static void coveredFace(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Face face,
-          List<BoardSurface> waters) {
-        coveredFace(() -> mesh, surface, face, waterTops(waters), new GpuTessellation.Written());
-    }
-
-    static void coveredFace(Supplier<MeshPartBuilder> triangles, BoardSurface surface, BoardSurface.Face face,
-          GpuWaterCover waters, GpuTessellation.Written written) {
-        coveredPolygons(surface, face, waters, polygon -> surfacePolygon(triangles, polygon, surface, written));
-    }
-
     static void coveredPolygons(BoardSurface surface, BoardSurface.Face face, GpuWaterCover waters,
           Consumer<List<TerrainVertex>> polygonConsumer) {
         BoardRelief.Shade a = surface.relief.shade(face.a()), b = surface.relief.shade(face.b()), c = surface.relief.shade(face.c());
@@ -347,8 +337,10 @@ final class GpuWaterCover {
         // even where they tuck back under the upper pool in plan view.
         boolean exterior = surface.fallRock(face) || cliff(a) && cliff(b) && cliff(c);
         int ceiling = exterior ? surface.tile.elevation() : Integer.MAX_VALUE;
-        coveredPolygons(surface, face, waters, ceiling,
-              p -> TerrainSculpt.sculptVertex(p, surface.relief.shade(p), Float.NaN, surface), polygonConsumer);
+        coveredPolygons(surface, face, waters, ceiling, List.of(
+              TerrainSculpt.sculptVertex(face.a(), a, Float.NaN, surface),
+              TerrainSculpt.sculptVertex(face.b(), b, Float.NaN, surface),
+              TerrainSculpt.sculptVertex(face.c(), c, Float.NaN, surface)), polygonConsumer);
     }
 
     /** The water of these past the side that a land hex's {@code face} stands on, or null. */
@@ -368,15 +360,17 @@ final class GpuWaterCover {
     private static boolean cliff(BoardRelief.Shade shade) { return shade != null && shade.kind().cliff(); }
 
     static void coveredPolygons(BoardSurface surface, BoardSurface.Face face, GpuWaterCover waters, int ceiling,
-          Function<Vector3, TerrainVertex> vertices, Consumer<List<TerrainVertex>> polygonConsumer) {
-        List<TerrainVertex> corners = List.of(vertices.apply(face.a()), vertices.apply(face.b()),
-              vertices.apply(face.c()));
+          List<TerrainVertex> corners, Consumer<List<TerrainVertex>> polygonConsumer) {
         int count = waters.collect(face, ceiling);
-        if (count == 0) {
+        // A bounding box can reach a bank without touching a single water polygon.
+        int first = 0;
+        while (first < count && waters.candidate(first).misses(corners)) { first++; }
+        if (first == count) {
             polygonConsumer.accept(corners);
             return;
         }
-        boolean quay = face.finish() == BoardSurface.Finish.WALL && surface.family(face) == BoardScene.Surface.CONCRETE;
+        boolean wall = face.finish() == BoardSurface.Finish.WALL;
+        boolean quay = wall && surface.family(face) == BoardScene.Surface.CONCRETE;
         List<List<TerrainVertex>> dry = List.of(corners);
         // Heights follow the wet vertices in order. Their positions already belong to the pieces.
         // Keep the marked corners and their heights in case the whole face lies under one water plane.
@@ -388,7 +382,9 @@ final class GpuWaterCover {
         float[] cornerHeights = new float[3];
         BoardSurface over = null;
         boolean oneWater = true;
-        for (int i = 0; i < count && !dry.isEmpty(); i++) {
+        // Trim tall walls to the actual surface before its footprint. Otherwise a seam
+        // between pools can run up a completely dry cliff, cutting just one incident face.
+        for (int i = first; i < count && !dry.isEmpty(); i++) {
             WaterTop water = waters.candidate(i);
             BoardSurface.Face top = water.top();
             Vector3 origin = top.a();
@@ -397,24 +393,25 @@ final class GpuWaterCover {
             List<List<TerrainVertex>> remaining = null;
             for (int index = 0; index < dry.size(); index++) {
                 List<TerrainVertex> polygon = dry.get(index);
-                if (water.misses(polygon)) {
+                if (i != first && water.misses(polygon)) {
                     if (remaining != null) { remaining.add(polygon); }
                     continue;
                 }
-                List<TerrainVertex> wet = polygon;
                 outside.clear();
+                var wet = wall ? splitCovered(polygon, origin, water.nx(), water.ny(), water.nz(), outside) : polygon;
                 for (int edge = 0; edge < water.outline().size() && wet.size() >= 3; edge++) {
                     Vector3 corner = water.outline().get(edge);
                     float nx = edges[edge * 2], ny = edges[edge * 2 + 1];
                     // A wall on the water's edge can round to either side of its vertical plane. Test the
                     // original wall, since a thin piece left by an earlier cut can lie close to any edge.
-                    if (face.finish() == BoardSurface.Finish.WALL
-                          && Math.abs(planeDistance(face.a(), corner, nx, ny, 0)) <= WaterTop.MARGIN
+                    if (wall && Math.abs(planeDistance(face.a(), corner, nx, ny, 0)) <= WaterTop.MARGIN
                           && Math.abs(planeDistance(face.b(), corner, nx, ny, 0)) <= WaterTop.MARGIN
                           && Math.abs(planeDistance(face.c(), corner, nx, ny, 0)) <= WaterTop.MARGIN) { continue; }
                     wet = splitCovered(wet, corner, nx, ny, 0, outside);
                 }
-                if (wet.size() >= 3) { wet = splitCovered(wet, origin, water.nx(), water.ny(), water.nz(), outside); }
+                if (!wall && wet.size() >= 3) {
+                    wet = splitCovered(wet, origin, water.nx(), water.ny(), water.nz(), outside);
+                }
                 if (wet.size() >= 3) {
                     if (remaining == null) {
                         remaining = new ArrayList<>(dry.size() + 1);
@@ -520,32 +517,35 @@ final class GpuWaterCover {
         return true;
     }
 
-    /** Keep the half-space below a plane and retain the outside polygon for subsequent water triangles. */
-    private static List<TerrainVertex> splitCovered(List<TerrainVertex> polygon,
+    /** Keep the half-space below a plane. Append the outside polygon only when the plane splits the face. */
+    static List<TerrainVertex> splitCovered(List<TerrainVertex> polygon,
           Vector3 origin, float nx, float ny, float nz, List<List<TerrainVertex>> outside) {
         // Most clipping planes do not cross this polygon. Keep its vertices instead of allocating two
         // replacement lists for every nearby water triangle; only an actual crossing needs interpolation.
         var previous = polygon.getLast();
         float before = planeDistance(previous.position, origin, nx, ny, nz);
-        int first = 0;
-        while (first < polygon.size() - 1
-              && (planeDistance(polygon.get(first).position, origin, nx, ny, nz) <= 0) == (before <= 0)) {
-            first++;
+        boolean positive = before > 0, negative = before < 0;
+        for (int i = 0; i < polygon.size() - 1 && !(positive && negative); i++) {
+            float distance = planeDistance(polygon.get(i).position, origin, nx, ny, nz);
+            positive |= distance > 0;
+            negative |= distance < 0;
         }
-        // If the entire piece is outside, the caller keeps the original polygon for the next water patch.
-        if (first == polygon.size() - 1) { return before <= 0 ? polygon : List.of(); }
+        // A point or an edge touching the plane cannot carve a polygon off the dry side.
+        if (!positive) { return polygon; }
+        if (!negative) { return List.of(); }
         // A plane cut adds at most one vertex to each side.
         List<TerrainVertex> inside = new ArrayList<>(polygon.size() + 1);
         List<TerrainVertex> dry = new ArrayList<>(polygon.size() + 1);
         for (int i = 0; i < polygon.size(); i++) {
             var point = polygon.get(i);
             float after = planeDistance(point.position, origin, nx, ny, nz);
-            if ((before <= 0) != (after <= 0)) {
+            if (before < 0 && after > 0 || before > 0 && after < 0) {
                 var crossing = previous.interpolate(point, before / (before - after));
                 inside.add(crossing);
                 dry.add(crossing);
             }
-            (after <= 0 ? inside : dry).add(point);
+            if (after <= 0) { inside.add(point); }
+            if (after >= 0) { dry.add(point); }
             previous = point;
             before = after;
         }
@@ -555,17 +555,6 @@ final class GpuWaterCover {
 
     private static float planeDistance(Vector3 point, Vector3 origin, float nx, float ny, float nz) {
         return (point.x - origin.x) * nx + (point.y - origin.y) * ny + (point.z - origin.z) * nz;
-    }
-
-    private static void surfacePolygon(Supplier<MeshPartBuilder> triangles, List<TerrainVertex> polygon,
-          BoardSurface surface, GpuTessellation.Written written) {
-        fan(polygon, t -> {
-            MeshPartBuilder mesh = triangles.get();
-            var indices = written.in(mesh);
-            mesh.triangle(GpuTessellation.vertex(mesh, t.get(0), surface, indices),
-                  GpuTessellation.vertex(mesh, t.get(1), surface, indices),
-                  GpuTessellation.vertex(mesh, t.get(2), surface, indices));
-        });
     }
 
     /** A clipped polygon's triangles, as a fan from its first vertex, without the degenerate ones. */

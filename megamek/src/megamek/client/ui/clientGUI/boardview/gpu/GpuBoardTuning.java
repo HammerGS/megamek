@@ -17,7 +17,7 @@ import javax.swing.SwingUtilities;
 import megamek.client.lobby.PlanetaryConditionsForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.UiSliderInput;
+import megamek.client.ui.toolkit.UiSliderInput;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.ButtonGroup;
@@ -103,9 +103,6 @@ final class GpuBoardTuning {
     private final BoardCamera camera;
     private final CheckBox firstPerson;
     private final CheckBox wireframe;
-    private final boolean supportsWireframe;
-    private final boolean vulkan;
-    /** Vulkan's presentation statistics. OpenGL uses the desktop backend's FPS counter. */
     final GpuFrameRate frameRate;
     private final CheckBox dramaticDeath;
     private final List<Control> cameraFieldOfView;
@@ -118,7 +115,6 @@ final class GpuBoardTuning {
     private Consumer<Boolean> vsyncChange = enabled -> { };
     private final TextButton conditions;
     private GpuAtmosphereControls.Editor conditionsEditor;
-    private Consumer<Runnable> materialPalette;
     private final List<Control> renderResolution;
     private final Label renderSize;
     /** The window's physical pixels, which the render resolution's scene size is shown for. */
@@ -129,20 +125,17 @@ final class GpuBoardTuning {
     /** The quality preset the switches' values are (Custom for any other set); picking one sets the switches. */
     private final TuningChoice<BoardSwitches.Preset> quality;
     private final TuningChoice<String> antiAliasing;
-    /** Optional OpenGL overdraw optimization. */
-    private TuningChoice<String> reliefPrepass;
     private final Map<BoardSwitch, CheckBox> switchBoxes = new EnumMap<>(BoardSwitch.class);
     private final Map<BoardSwitch, Control> switchSliders = new EnumMap<>(BoardSwitch.class);
     /** The set picking Custom restores: the last Custom set shown or saved, or null before there is one. */
     private BoardSwitches custom;
-    /** Immutable snapshot read by both renderers each frame. */
+    /** Immutable snapshot read by the renderer each frame. */
     private BoardSwitches activeSwitches;
     private final CheckBox depthCues;
     private final CheckBox vignette;
     private final CheckBox impactShake;
     /** The graphics card rows; null on computers without two cards to choose from. */
     private TuningChoice<GpuGraphicsCard> graphicsCard;
-    private Label cardInUse;
     private Label cardPending;
     private final List<Control> geometry;
     /** The hex padding slider on the Terrain page; null while the panel builds the pages before it. */
@@ -197,30 +190,11 @@ final class GpuBoardTuning {
     private String assetReloadPhase = "";
     private String assetReloadFile = "";
     private float assetReloadFraction = -1;
-    private final TextButton editShaders;
     private boolean assetReloadRequested;
 
-    GpuBoardTuning(Skin skin) {
-        this(skin, null);
-    }
-
-    GpuBoardTuning(Skin skin, BoardSource source) {
-        this(skin, source, new BoardCamera());
-    }
-
-    GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera) {
-        this(skin, source, camera, GpuWireframe.supported());
-    }
-
-    GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean supportsWireframe) {
-        this(skin, source, camera, supportsWireframe, null, null, null);
-    }
-
-    GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, boolean supportsWireframe,
-          String vulkanVersion, String gpuName, GpuFrameRate frameRate) {
-        this.supportsWireframe = supportsWireframe;
+    GpuBoardTuning(Skin skin, BoardSource source, BoardCamera camera, String vulkanVersion, String gpuName,
+          GpuFrameRate frameRate) {
         this.frameRate = frameRate;
-        vulkan = vulkanVersion != null;
         this.camera = camera;
         cameraRows = rows;
         rows.top().defaults().pad(0, 3, 0, 3);
@@ -372,15 +346,11 @@ final class GpuBoardTuning {
                 SwingUtilities.invokeLater(() -> GUIPreferences.getInstance().setBoardGrass(enabled));
             }
         });
-        String renderer = vulkan ? "Vulkan " + vulkanVersion : GpuGlsl.description();
-        Label graphics = new Label("Graphics: " + renderer, skin, "small");
+        Label graphics = new Label("Graphics: Vulkan " + vulkanVersion, skin, "small");
         graphics.setName("tuning-graphics");
-        descriptions.put(graphics, vulkan
-              ? "The selected device supports this Vulkan version. The renderer targets Vulkan 1.1."
-              : "Detected when the board opens: the board compiles its shaders for the newest "
-                    + "shading language the graphics driver offers, from GLSL 3.30 up to 4.60.");
+        descriptions.put(graphics, "The selected device supports this Vulkan version. The renderer targets Vulkan 1.1.");
         rows.add(graphics).colspan(3).left().height(18).row();
-        if ((!vulkan || !GpuGraphicsCard.vulkanDeviceOverride()) && !GpuGraphicsCard.cards().isEmpty()) {
+        if (!GpuGraphicsCard.vulkanDeviceOverride() && !GpuGraphicsCard.cards().isEmpty()) {
             graphicsCard = choice(skin, "Graphics card", "tuning-graphics-card", GpuGraphicsCard.values(),
                   this::applyGraphicsCard);
             syncing = true;
@@ -388,12 +358,10 @@ final class GpuBoardTuning {
             syncing = false;
             descriptions.put(graphicsCard, "Choose the graphics card MegaMek should use on its next start.");
         }
-        if (vulkan || graphicsCard != null) {
-            cardInUse = new Label(vulkan ? "In use: " + gpuName : "", skin, "small");
-            cardInUse.setName("tuning-graphics-card-in-use");
-            cardInUse.setEllipsis(true);
-            rows.add(cardInUse).colspan(3).left().minWidth(0).growX().height(18).row();
-        }
+        Label cardInUse = new Label("In use: " + gpuName, skin, "small");
+        cardInUse.setName("tuning-graphics-card-in-use");
+        cardInUse.setEllipsis(true);
+        rows.add(cardInUse).colspan(3).left().minWidth(0).growX().height(18).row();
         if (graphicsCard != null) {
             cardPending = new Label("Applies when MegaMek next starts", skin, "small");
             cardPending.setName("tuning-graphics-card-pending");
@@ -469,7 +437,7 @@ final class GpuBoardTuning {
         rows.top().defaults().pad(0, 3, 0, 3);
         conditions = new TextButton("Planetary conditions...", skin, "menu-control");
         conditions.setName("tuning-planetary-conditions");
-        conditions.setDisabled(source == null || vulkan);
+        conditions.setDisabled(true);
         conditions.setProgrammaticChangeEvents(false);
         descriptions.put(conditions, "Edit the active visual planetary conditions. Apply always restores their values "
               + "and resets the extra atmosphere effects to their constants, even when conditions are unchanged.");
@@ -596,10 +564,8 @@ final class GpuBoardTuning {
               BoardAtmosphere.MAX_FOG_OPACITY * 100), skin, "small")).colspan(3).left().height(18).row();
         section(skin, "Weather effects");
         effects = controls(skin, EFFECT_KNOBS, this::applyAtmosphere, 5);
-        if (vulkan) {
-            descriptions.put(effects.get(4).slider(),
-                  "Higher values make strikes brighter and more frequent. Set to 0 to stop lightning flashes.");
-        }
+        descriptions.put(effects.get(4).slider(),
+              "Higher values make strikes brighter and more frequent. Set to 0 to stop lightning flashes.");
         descriptions.put(effects.get(5).slider(),
               "Clouds and fog keep drifting even when wind strength is zero.");
         section(skin, "Light and fog effects");
@@ -668,23 +634,6 @@ final class GpuBoardTuning {
         terrainProgress = new Label("", skin, "small");
         terrainProgress.setName("terrain-build-progress");
         rows.add(terrainProgress).colspan(3).left().row();
-        // The material swatches render into an OpenGL framebuffer.
-        if (!vulkan) {
-            TextButton palette = new TextButton("Material palette...", skin, "menu-control");
-            palette.setName("tuning-material-palette");
-            palette.setProgrammaticChangeEvents(false);
-            descriptions.put(palette, "Every board material side by side on a tile, a cube or a sphere, as the "
-                  + "game draws it from the files on disk.");
-            palette.addListener(new ChangeListener() {
-                @Override public void changed(ChangeEvent event, Actor actor) {
-                    palette.setChecked(false);
-                    if (materialPalette != null) {
-                        materialPalette.accept(source == null ? null : GpuBoardTuning.this::requestAssetReload);
-                    }
-                }
-            });
-            rows.add(palette).colspan(3).left().row();
-        }
         section(skin, "Hex joins");
         transitions = checkbox(skin, "Hex transitions", "tuning-transitions");
         descriptions.put(transitions, "Steps between hexes take room on both sides of their edge: slopes up to "
@@ -736,7 +685,7 @@ final class GpuBoardTuning {
         reloadAssets.setDisabled(source == null);
         reloadAssets.setProgrammaticChangeEvents(false);
         descriptions.put(reloadAssets, "Copy changed files from a sibling mm-data/data/models directory, when available, then reload "
-              + "textures, GLB meshes, model descriptors, tilesets and " + (vulkan ? "built SPIR-V" : "GLSL") + " shaders from disk. "
+              + "textures, GLB meshes, model descriptors, tilesets and built SPIR-V shaders from disk. "
               + "Save your edited files first. The board rebuilds with your current camera and tuning settings.");
         assetReloadStatus = new Label("", skin, "small");
         assetReloadStatus.setName("tuning-reload-status");
@@ -763,22 +712,6 @@ final class GpuBoardTuning {
                 restoreDefaults();
             }
         });
-        GpuShaderManager shaderEdits = vulkan ? null : GpuShaderManager.current();
-        editShaders = new TextButton("Edit shaders", skin, "menu-control");
-        editShaders.setName("tuning-edit-shaders");
-        editShaders.setDisabled(shaderEdits == null);
-        editShaders.setProgrammaticChangeEvents(false);
-        if (!vulkan) {
-            descriptions.put(editShaders, "Edit GLSL with live preview on this board. "
-                  + "Invalid edits keep the last working shaders; save only when you are ready.");
-        }
-        editShaders.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                editShaders.setChecked(false);
-                if (shaderEdits != null) { shaderEdits.showEditor(); }
-            }
-        });
         restoreDefaults();
         updateSwitchOptions();
         // The Display page's saved choices; Defaults leaves them alone.
@@ -790,7 +723,7 @@ final class GpuBoardTuning {
         applyRenderResolution();
     }
 
-    /** Reload assets (its button, the material palette's): the board reloads them on its next frame. Render thread. */
+    /** Request an asset reload on the next frame. */
     private void requestAssetReload() {
         if (reloadAssets.isDisabled()) { return; }
         reloadAssets.setDisabled(true);
@@ -964,17 +897,10 @@ final class GpuBoardTuning {
         return assetReloadStatus;
     }
 
-    /** Edit shaders: a ChangeEvent on it opens the shader editor; disabled without one. */
-    TextButton editShaders() {
-        return editShaders;
-    }
-
     /** True while the board draws as the thermal wireframe view. */
     boolean wireframe() {
         return wireframe.isChecked();
     }
-
-    boolean supportsWireframe() { return supportsWireframe; }
 
     void setWireframe(boolean on) {
         wireframe.setChecked(on);
@@ -1119,7 +1045,7 @@ final class GpuBoardTuning {
         return normalMaps.isChecked();
     }
 
-    /** The Display page's VSync choice, which the window follows while a board shows (GpuBattleView#pace). */
+    /** The Display page's VSync choice, which the window follows while a board shows. */
     boolean vsync() { return vsync.isChecked(); }
 
     void onVsync(Consumer<Boolean> change) { vsyncChange = change; }
@@ -1172,14 +1098,6 @@ final class GpuBoardTuning {
         conditions.setDisabled(editor == null);
     }
 
-    /**
-     * Sets what "Material palette..." opens, on this thread: the window's palette card, given the board's Reload assets
-     * or null without a board.
-     */
-    void materialPalette(Consumer<Runnable> open) {
-        materialPalette = open;
-    }
-
     /** The view switches the window when the user picks a display mode: true for Fullscreen. */
     void onDisplayMode(Consumer<Boolean> change) {
         displayModeChange = change;
@@ -1198,7 +1116,7 @@ final class GpuBoardTuning {
 
     /** The Display page's effective rendering choices. */
     BoardDisplaySettings displaySettings() {
-        return new BoardDisplaySettings(switches(), BoardCamera.renderScale, antiAliasing(), normalMaps(), depthCues(),
+        return new BoardDisplaySettings(switches(), renderResolution(), antiAliasing(), normalMaps(), depthCues(),
               vignette());
     }
 
@@ -1238,15 +1156,10 @@ final class GpuBoardTuning {
     /** Display only active features. The depth pre-pass is a performance choice with no effect on image quality. */
     private void switchControls(Skin skin) {
         for (BoardSwitch s : BoardSwitch.values()) {
-            if (!s.available(vulkan)) { continue; }
             String name = "tuning-" + s.name().toLowerCase(Locale.ROOT).replace('_', '-');
-            String label = s.label(vulkan);
-            String tip = s.help(vulkan);
-            if (s == BoardSwitch.RELIEF_PREPASS) {
-                reliefPrepass = choice(skin, label, name, new String[] { "Required only", "Optimize overdraw" },
-                      () -> applySwitch(s));
-                descriptions.put(reliefPrepass, tip);
-            } else if (s.toggle()) {
+            String label = s.label;
+            String tip = s.help;
+            if (s.toggle()) {
                 CheckBox box = checkbox(skin, label, name);
                 descriptions.put(box, tip);
                 box.addListener(new ChangeListener() {
@@ -1270,12 +1183,9 @@ final class GpuBoardTuning {
     private void showSwitches(BoardSwitches set) {
         activeSwitches = set;
         syncing = true;
-        if (reliefPrepass != null) {
-            reliefPrepass.setSelectedIndex(set.on(BoardSwitch.RELIEF_PREPASS) ? 1 : 0);
-        }
         switchBoxes.forEach((s, box) -> box.setChecked(set.on(s)));
         for (var entry : switchSliders.entrySet()) { entry.getValue().slider().setValue(set.get(entry.getKey())); }
-        quality.setSelected(set.displayedPreset(vulkan));
+        quality.setSelected(set.preset());
         syncing = false;
         updateReadings(List.copyOf(switchSliders.values()));
     }
@@ -1290,16 +1200,15 @@ final class GpuBoardTuning {
 
     /** A switch changed: the preset shown follows the values, and a Custom set becomes the one Custom brings back. */
     private void applySwitch(BoardSwitch changed) {
-        if (changed == BoardSwitch.RELIEF_PREPASS) {
-            activeSwitches = activeSwitches.with(changed, reliefPrepass.getSelectedIndex());
-        } else if (changed.toggle()) {
+        if (changed.toggle()) {
             activeSwitches = activeSwitches.with(changed, switchBoxes.get(changed).isChecked());
         } else {
             activeSwitches = activeSwitches.with(changed, switchSliders.get(changed).slider().getValue());
         }
-        if (activeSwitches.preset() == BoardSwitches.Preset.CUSTOM) { custom = activeSwitches; }
+        BoardSwitches.Preset preset = activeSwitches.preset();
+        if (preset == BoardSwitches.Preset.CUSTOM) { custom = activeSwitches; }
         syncing = true;
-        quality.setSelected(activeSwitches.displayedPreset(vulkan));
+        quality.setSelected(preset);
         syncing = false;
         updateReadings(List.copyOf(switchSliders.values()));
         updateSwitchOptions();
@@ -1318,14 +1227,9 @@ final class GpuBoardTuning {
         grass.setDisabled(!meadow);
         boolean blades = meadow && grass.isChecked();
         grassHeight.getFirst().slider().setDisabled(!blades);
-        if (vulkan) {
-            boolean secondLayer = switches().on(BoardSwitch.GROUND_SECOND_LAYER);
-            switchBoxes.get(BoardSwitch.GROUND_WEAR_THROUGH).setDisabled(!secondLayer);
-            switchBoxes.get(BoardSwitch.WATER_REFLECTIONS).setDisabled(!switches().on(BoardSwitch.WATER_EFFECTS));
-        } else {
-            switchBoxes.get(BoardSwitch.TESSELLATION).setDisabled(!GpuTessellation.available());
-            reliefPrepass.setDisabled(switches().on(BoardSwitch.AMBIENT_OCCLUSION));
-        }
+        boolean secondLayer = switches().on(BoardSwitch.GROUND_SECOND_LAYER);
+        switchBoxes.get(BoardSwitch.GROUND_WEAR_THROUGH).setDisabled(!secondLayer);
+        switchBoxes.get(BoardSwitch.WATER_REFLECTIONS).setDisabled(!switches().on(BoardSwitch.WATER_EFFECTS));
     }
 
     private void applyAntiAliasing() {
@@ -1336,7 +1240,6 @@ final class GpuBoardTuning {
     /** The view reads the choice each frame; it is also saved for later sessions, on the Swing thread. */
     private void applyRenderResolution() {
         float resolution = renderResolution();
-        BoardCamera.renderScale = resolution;
         updateReadings(renderResolution);
         showRenderSize();
         SwingUtilities.invokeLater(() -> GUIPreferences.getInstance().setBoardRenderResolution(resolution));
@@ -1359,7 +1262,7 @@ final class GpuBoardTuning {
     }
 
     private void showRenderSize() {
-        float scale = BoardCamera.renderScale;
+        float scale = renderResolution();
         renderSize.setText(windowWidth <= 0 ? "" : String.format(Locale.ROOT, "Scene %d x %d px (window %d x %d)",
               GpuAtmosphere.scaled(windowWidth, scale), GpuAtmosphere.scaled(windowHeight, scale), windowWidth,
               windowHeight));
@@ -1483,11 +1386,6 @@ final class GpuBoardTuning {
     }
 
     private void updateGraphicsCard() {
-        if (!vulkan) {
-            // OpenGL drivers append their bus and instruction set, for example "/PCIe/SSE2".
-            String renderer = GpuGlsl.renderer().split("/")[0];
-            cardInUse.setText(renderer.isEmpty() ? "" : "In use: " + renderer);
-        }
         cardPending.setVisible(graphicsCard.getSelected() != GpuGraphicsCard.applied());
     }
 

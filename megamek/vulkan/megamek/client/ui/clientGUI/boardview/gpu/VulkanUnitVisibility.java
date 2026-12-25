@@ -9,10 +9,8 @@ import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.math.Matrix4;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanMaterials;
@@ -21,9 +19,17 @@ import org.megamek.render.vulkan.VulkanTarget;
 
 /** Show only the obscured parts of presented units. Reuse the camera-culled instance stream, including posed rigs. */
 final class VulkanUnitVisibility implements AutoCloseable {
+    private static final float DEFAULT_OUTLINE_INTENSITY = .55f;
+    private static final float OUTLINE_STEP = 1.5f;
     // One occupancy bit per 32x32 screen tile skips all texture reads in gaps between separated formations.
     private static final int TILE = 32;
     private static final int DRY = Float.floatToRawIntBits(Float.MAX_VALUE);
+    /** Quarter levels offset by 128, below which a unit's own grass, relief and scatter do not obscure it. */
+    private static float ownHex(BoardScene.Tile tile) {
+        float top = tile.elevation() + BoardRelief.decoration(tile) / BoardGeometry.level();
+        return Math.clamp((float) Math.ceil(top * 4) + 128, 1, 255) / 255;
+    }
+
     private final VulkanDevice gpu;
     private final long cache;
     private final VulkanMaterials materials;
@@ -31,14 +37,11 @@ final class VulkanUnitVisibility implements AutoCloseable {
     private final float[] parameters = new float[32];
     private final Matrix4 inverse = new Matrix4();
     private final Rectangle area = new Rectangle(), part = new Rectangle();
-    private final BoundingBox moving = new BoundingBox();
-    private final Vector3 corner = new Vector3();
-    private BoundingBox[] settled;
     private VulkanTarget mask;
     private VulkanMeshPass capture;
     private VulkanComposite composite;
     private int firstId, unitSlots, count, coins;
-    // Color and possible water plane per owner, screen coverage, then open-water bits only while wading.
+    // Color and possible water plane per owner, screen coverage, then open-water bits for units in water.
     private int[] data;
     private List<BoardScene.Tile> wetTiles;
     private int wetStart;
@@ -60,13 +63,11 @@ final class VulkanUnitVisibility implements AutoCloseable {
         int size = scene.units().size();
         if (poses == null || unitSlots != size || poses.length != size + coinSlots) {
             poses = new UnitPose[size + coinSlots];
-            settled = new BoundingBox[size];
             unitSlots = size;
             data = new int[2 * size];
             wetTiles = null;
         } else {
             Arrays.fill(poses, null);
-            Arrays.fill(settled, null);
             Arrays.fill(data, 0, 2 * size, 0);
         }
         count = coins = 0;
@@ -82,19 +83,15 @@ final class VulkanUnitVisibility implements AutoCloseable {
     void coin(UnitPose pose) { poses[unitSlots + coins++] = pose; }
 
     void add(int id, BoardScene.Unit unit, BoardScene.Tile under, UnitPose pose) {
-        var model = unit.model();
         // Casemates hidden behind their own building have no independent silhouette.
-        if (model != null && model.state() != null && model.state().structure().building() != null) { return; }
-        int height = under == null ? 0 : Math.round(255 * GpuUnitVisibility.ownHex(under));
+        if (unit.armedBuilding()) { return; }
+        int height = under == null ? 0 : Math.round(255 * ownHex(under));
         int index = id - firstId;
         data[2 * index] = height << 24 | (unit.outlineRgb() & 0xffffff);
         data[2 * index + 1] = under != null && open(under) ? Float.floatToRawIntBits(BoardGeometry.waterZ(under)) : DRY;
         poses[index] = pose;
         count++;
     }
-
-    /** Borrow the final caster bounds so a turning marker does not remeasure every visible rig. */
-    void settled(int id, BoundingBox bounds) { settled[id - firstId] = bounds; }
 
     /** A direct mesh miss can still lie on its outline. Reuse the last frame's screen tiles to skip empty space. */
     BoardScene.Unit pick(VulkanUnits units, int x, int y, int width, int height) {
@@ -155,7 +152,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
         int width = target.width(), height = target.height();
         var camera = board.camera;
         // Outlines are composited in framebuffer pixels after scene reconstruction.
-        int step = Math.max(1, Math.round(GpuUnitVisibility.OUTLINE_STEP * board.displayScale()));
+        int step = Math.max(1, Math.round(OUTLINE_STEP * board.displayScale()));
         if (revision != units.poseRevision() || view != board.revision() || viewportWidth != width
               || viewportHeight != height || parameters[20] != step) {
             int columns = Math.ceilDiv(width, TILE);
@@ -164,21 +161,20 @@ final class VulkanUnitVisibility implements AutoCloseable {
             int length = screen + words;
             if (data.length < length) { data = Arrays.copyOf(data, length); }
             Arrays.fill(data, screen, length, 0);
-            boolean wading = false;
+            boolean inWater = false;
             area.setBounds(0, 0, 0, 0);
             for (int i = 0; i < unitSlots + coins; i++) {
                 var pose = poses[i];
                 if (pose == null) { continue; }
-                var box = i < unitSlots ? settled[i] : null;
-                if (box == null) { box = pose.local(moving, corner).mul(pose.transform); }
+                var box = units.posedBounds.get(pose);
                 if (!camera.frustum.boundsInFrustum(box)) { continue; }
                 frame.project(camera, box, width, height, 2 * step, part);
                 if (part.isEmpty()) { continue; }
-                // Test the settled pose, including the final joint transforms, against the actual liquid height.
+                // Keep testing the surface after the last joint goes under. A compact fall can put
+                // the entire model below the waves, which would otherwise flash its outline.
                 if (i < unitSlots) {
                     int at = 2 * i + 1;
-                    float plane = Float.intBitsToFloat(data[at]);
-                    if (box.min.z < plane && box.max.z > plane) { wading = true; }
+                    if (data[at] != DRY && box.min.z < Float.intBitsToFloat(data[at])) { inWater = true; }
                     else { data[at] = DRY; }
                 }
                 for (int y = part.y / TILE; y <= (part.y + part.height - 1) / TILE; y++) {
@@ -190,7 +186,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
                 if (area.isEmpty()) { area.setBounds(part); }
                 else { area.add(part); }
             }
-            if (wading) { water(units.scene(), length); }
+            if (inWater) { water(units.scene(), length); }
             else {
                 parameters[30] = 0;
                 wetTiles = null;
@@ -208,7 +204,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
             parameters[19] = firstId;
             parameters[20] = step;
             parameters[21] = .05f * BoardGeometry.hexScale();
-            parameters[22] = GpuUnitVisibility.DEFAULT_OUTLINE_INTENSITY;
+            parameters[22] = DEFAULT_OUTLINE_INTENSITY;
             parameters[23] = unitSlots;
             parameters[24] = camera.near;
             parameters[25] = camera.far;
@@ -219,7 +215,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
         prepare(target);
         mask.begin(cmd);
         capture.bind(cmd, width, height, frame.camera);
-        int calls = units.draw(cmd, capture);
+        int calls = units.draw(cmd, capture, VulkanUnits.Layer.ALL);
         mask.end(cmd);
         parameters[31] = rendered.hasPlumes() ? 1 : 0;
         composite.drawMask(cmd, target, rendered, parameters, data, version, area.x, area.y, area.width, area.height);

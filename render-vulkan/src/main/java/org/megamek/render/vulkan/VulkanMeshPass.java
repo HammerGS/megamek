@@ -5,7 +5,9 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
+import java.util.List;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -24,12 +26,57 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final int limit;
     private final VulkanMaterials materials;
     private enum Input {
-        MESH, PREPASS, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, COAT, TRANSMISSION, TRANSLUCENT,
-        FRINGE, OVERLAY, FRAGMENTS
+        MESH, PREPASS, OCCLUDER, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, COAT,
+        TRANSMISSION, TRANSLUCENT, FRINGE, OVERLAY, FRAGMENTS
     }
-    private final IdentityHashMap<VkCommandBuffer, VulkanBuffer.Vertices> fragments;
+    private final IdentityHashMap<VkCommandBuffer, Pieces> fragments;
     private final boolean wireframe, template, overlay, units, receiver;
     private long layout, pipeline;
+    private final VulkanTarget pipelineTarget;
+    private Program reusable;
+
+    /** A contiguous piece of the casualty mesh, in the order it must be blended. */
+    public interface Fragment {
+        int first();
+
+        int count();
+    }
+
+    /** Share the unit vertex layout. A cut rarely changes, while each rigid piece moves independently every frame. */
+    private static final class Pieces implements AutoCloseable {
+        VulkanBuffer buffer;
+        long version = -1;
+        int commandOffset, vertexOffset;
+
+        @Override
+        public void close() {
+            if (buffer != null) { buffer.close(); }
+        }
+    }
+
+    /** Only the native program survives a board swap. No descriptor sets, geometry or material images. */
+    record Program(long pass, Input input, int vertexBindings, int[] constants, ByteBuffer vertex, ByteBuffer fragment,
+          long layout, long pipeline) {
+        void destroy(VkDevice device) {
+            vkDestroyPipeline(device, pipeline, null);
+            vkDestroyPipelineLayout(device, layout, null);
+        }
+    }
+
+    // A handful of large shader binaries. Compare only matching variants, without hashing megabytes of SPIR-V.
+    private Program take(long pass, Input input, int[] constants, ByteBuffer vertex, ByteBuffer fragment) {
+        var idle = pipelineTarget.idlePrograms;
+        synchronized (idle) {
+            for (int i = 0; i < idle.size(); i++) {
+                var p = idle.get(i);
+                if (p.pass == pass && p.input == input && p.vertexBindings == materials.vertexBindings
+                      && Arrays.equals(p.constants, constants) && p.vertex.equals(vertex) && p.fragment.equals(fragment)) {
+                    return idle.remove(i);
+                }
+            }
+        }
+        return null;
+    }
 
     public VulkanMeshPass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment, boolean depthOnly) {
@@ -46,6 +93,12 @@ public final class VulkanMeshPass implements AutoCloseable {
     public static VulkanMeshPass prepass(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment) {
         return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, true, 0, Input.PREPASS);
+    }
+
+    /** Seed the regular color pass with conservative camera depth, leaving color and picking IDs untouched. */
+    public static VulkanMeshPass occluders(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, true, 0, Input.OCCLUDER);
     }
 
     /** Deformable meshes can specialize a shared fragment stage at pipeline creation. */
@@ -86,9 +139,10 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     /** Treat each index as a separate triangle corner. Set 1 supplies the original vertex storage buffer. */
     public static VulkanMeshPass wireframe(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
-          ByteBuffer vertex, ByteBuffer fragment, long vertexLayout) {
+          ByteBuffer vertex, ByteBuffer fragment, long vertexLayout, int... constants) {
         if (vertexLayout == 0) { throw new IllegalArgumentException("Missing wireframe vertex layout"); }
-        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout, Input.WIREFRAME);
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, vertexLayout,
+              Input.WIREFRAME, constants);
     }
 
     /** All four instance columns are needed for tilted units. Their solid shadow uses only the vertex stage. */
@@ -111,8 +165,9 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     /** Double-sided cutout edges blend against the opaque depth. Equal samples already drew in the solid pass. */
     public static VulkanMeshPass fringe(VulkanDevice gpu, long cache, VulkanTarget target, VulkanMaterials textures,
-          ByteBuffer vertex, ByteBuffer fragment) {
-        return new VulkanMeshPass(gpu, cache, target.linePass(), textures, vertex, fragment, false, 0, Input.FRINGE);
+          ByteBuffer vertex, ByteBuffer fragment, int... constants) {
+        return new VulkanMeshPass(gpu, cache, target.linePass(), textures, vertex, fragment, false, 0, Input.FRINGE,
+              constants);
     }
 
     /** One indexed model with position and normal, blended in linear light without touching IDs or depth. */
@@ -150,10 +205,23 @@ public final class VulkanMeshPass implements AutoCloseable {
         overlay = input == Input.OVERLAY;
         receiver = !depthOnly && set1Layout == 0
               && (input == Input.MESH || input == Input.COVERAGE || input == Input.RIGID || input == Input.FRINGE);
+        // Only target-owned passes and fixed material/receiver layouts. External sets can change independently.
+        boolean occluder = input == Input.OCCLUDER;
+        pipelineTarget = (!depthOnly || occluder) && set1Layout == 0 && textures.pipelineTarget != null
+              && textures.pipelineTarget.ownsMeshPass(gpu, renderPass)
+              && vertex.isReadOnly() && fragment != null && fragment.isReadOnly() ? textures.pipelineTarget : null;
         if (receiver) { set1Layout = textures.occlusionLayout(); }
         materials = textures;
         device = gpu.handle();
         limit = gpu.indirectLimit();
+        if (pipelineTarget != null) {
+            reusable = take(renderPass, input, fragmentConstants, vertex, fragment);
+            if (reusable != null) {
+                layout = reusable.layout;
+                pipeline = reusable.pipeline;
+                return;
+            }
+        }
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
             var range = VkPushConstantRange.calloc(1, stack).stageFlags(PUSH_STAGES).size(CAMERA_BYTES);
@@ -168,7 +236,8 @@ public final class VulkanMeshPass implements AutoCloseable {
                   .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
             bindings.get(1).binding(1).stride(INSTANCE_SIZE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
             int instance = wireframe ? 1 : 5;
-            boolean extra = units || input == Input.MESH || input == Input.PREPASS || input == Input.MASK
+            boolean cameraDepth = occluder || input == Input.PREPASS;
+            boolean extra = units || input == Input.MESH || cameraDepth || input == Input.MASK
                   || input == Input.WIREFRAME || input == Input.TRANSMISSION
                   || input == Input.COVERAGE || input == Input.TRANSLUCENT || input == Input.FRINGE;
             var attributes = VkVertexInputAttributeDescription.calloc(instance + (extra ? 4 : 3), stack);
@@ -186,11 +255,7 @@ public final class VulkanMeshPass implements AutoCloseable {
             if (extra) {
                 attributes.get(instance + 3).binding(1).location(13).offset(32).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             }
-            if (input == Input.FRAGMENTS) {
-                bindings.get(0).stride(12 * Float.BYTES);
-                bindings.limit(1);
-                attributes.limit(4);
-            } else if (overlay) {
+            if (overlay) {
                 bindings.limit(1);
                 attributes.limit(2);
             } else if (template) {
@@ -219,7 +284,7 @@ public final class VulkanMeshPass implements AutoCloseable {
             var inputs = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(bindings).pVertexAttributeDescriptions(attributes);
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
-                  .depthWriteEnable(true).depthCompareOp(depthOnly && input != Input.PREPASS
+                  .depthWriteEnable(true).depthCompareOp(depthOnly && !cameraDepth
                         ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
             if (input == Input.COAT) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_EQUAL); }
             if (input == Input.MASK) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL); }
@@ -227,7 +292,8 @@ public final class VulkanMeshPass implements AutoCloseable {
             boolean translucent = input == Input.TRANSLUCENT;
             if (translucent) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL); }
             if (overlay || input == Input.TRANSMISSION) { depth = null; }
-            var outputs = depthOnly ? null : switch (input) {
+            var outputs = depthOnly && !occluder ? null : switch (input) {
+                case OCCLUDER -> VkPipelineColorBlendAttachmentState.calloc(2, stack);
                 case OVERLAY, TRANSLUCENT, FRINGE, FRAGMENTS -> VulkanGraphicsPipeline.premultiplied(stack);
                 case COAT -> gpu.independentBlend() ? VulkanGraphicsPipeline.coverage(stack)
                       : VulkanGraphicsPipeline.opaque(stack);
@@ -239,6 +305,10 @@ public final class VulkanMeshPass implements AutoCloseable {
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, renderPass, layout, vertex, fragment, inputs,
                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth, outputs,
                   translucent ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE, fragmentConstants);
+            if (pipelineTarget != null) {
+                reusable = new Program(renderPass, input, textures.vertexBindings, fragmentConstants.clone(),
+                      vertex.asReadOnlyBuffer(), fragment.asReadOnlyBuffer(), layout, pipeline);
+            }
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -301,21 +371,58 @@ public final class VulkanMeshPass implements AutoCloseable {
         bind(cmd, target.width(), target.height(), camera);
     }
 
-    public void beginFragments(VulkanDevice gpu, VkCommandBuffer cmd, VulkanTarget target, ByteBuffer data, long version) {
-        var slot = fragments.computeIfAbsent(cmd, ignored -> new VulkanBuffer.Vertices());
-        long buffer = slot.update(gpu, data, version);
+    /** Return this command slot's mapped instance records. The caller fills them before submission. */
+    public ByteBuffer beginFragments(VulkanDevice gpu, VkCommandBuffer cmd, VulkanTarget target, float[] camera,
+          ByteBuffer data, long version, List<? extends Fragment> pieces) {
+        var slot = fragments.computeIfAbsent(cmd, ignored -> new Pieces());
+        int count = pieces.size();
+        if (slot.version != version) {
+            // Keep the frequently written transforms first, followed by static draw records and vertex data.
+            boolean multi = count > 1 && limit > 1 && gpu.indirectFirstInstance();
+            slot.commandOffset = multi ? count * INSTANCE_SIZE : 0;
+            slot.vertexOffset = count * INSTANCE_SIZE + (multi ? count * VkDrawIndirectCommand.SIZEOF : 0);
+            slot.buffer = VulkanBuffer.fit(gpu, slot.buffer, slot.vertexOffset + data.position(),
+                  VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+            var out = slot.buffer.mapped().clear();
+            out.put(slot.vertexOffset, data, 0, data.position());
+            if (multi) {
+                out.position(slot.commandOffset);
+                for (int i = 0; i < count; i++) {
+                    var p = pieces.get(i);
+                    out.putInt(p.count()).putInt(1).putInt(p.first()).putInt(i);
+                }
+            }
+            slot.version = version;
+        }
         try (var stack = MemoryStack.stackPush()) {
             target.beginFragments(cmd);
             bindPipeline(cmd, target.width(), target.height(), materials.unitSet(), 0, stack);
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer), stack.longs(0));
+            push(cmd, camera, stack);
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.buffer.handle(), slot.buffer.handle()),
+                  stack.longs(slot.vertexOffset, 0));
         }
+        return slot.buffer.mapped().clear().limit(count * INSTANCE_SIZE);
     }
 
-    public void drawFragment(VkCommandBuffer cmd, int first, int count, float[] transform) {
-        try (var stack = MemoryStack.stackPush()) {
-            push(cmd, transform, stack);
-            vkCmdDraw(cmd, count, 1, first, 0);
+    /** Draw consecutive pieces from one texture page. Never reorder transparent fragments. */
+    public int drawFragments(VkCommandBuffer cmd, List<? extends Fragment> pieces, int first, int end) {
+        var slot = fragments.get(cmd);
+        if (slot.commandOffset == 0 || end == first + 1) {
+            for (int i = first; i < end; i++) {
+                var p = pieces.get(i);
+                vkCmdDraw(cmd, p.count(), 1, p.first(), i);
+            }
+            return end - first;
         }
+        int calls = 0;
+        while (first < end) {
+            int count = Math.min(limit, end - first);
+            long offset = slot.commandOffset + (long) first * VkDrawIndirectCommand.SIZEOF;
+            vkCmdDrawIndirect(cmd, slot.buffer.handle(), offset, count, VkDrawIndirectCommand.SIZEOF);
+            first += count;
+            calls++;
+        }
+        return calls;
     }
 
     void beginOverlay(VkCommandBuffer cmd, VulkanTarget target, long buffer, long indices) {
@@ -372,9 +479,15 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     @Override
     public void close() {
-        if (fragments != null) { fragments.values().forEach(VulkanBuffer.Vertices::close); }
-        vkDestroyPipeline(device, pipeline, null);
-        vkDestroyPipelineLayout(device, layout, null);
+        if (fragments != null) { fragments.values().forEach(Pieces::close); }
+        if (reusable == null) {
+            vkDestroyPipeline(device, pipeline, null);
+            vkDestroyPipelineLayout(device, layout, null);
+        } else {
+            var idle = pipelineTarget.idlePrograms;
+            synchronized (idle) { idle.add(reusable); }
+            reusable = null;
+        }
         pipeline = layout = 0;
     }
 }

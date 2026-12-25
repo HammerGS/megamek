@@ -1,6 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #version 450
-#define VK_BOARD
 // DEPTH_CUES
 layout(std430, binding=3) readonly buffer Focus { float distanceFromPivot; };
 layout(location=15) in vec2 edge;
@@ -47,7 +46,7 @@ float sunlight(vec3 position) {
     vec3 clip = vec3(dot(layer[10], p), dot(layer[11], p), dot(lightDepth, p));
     if (any(greaterThanEqual(abs(clip), vec3(1.0)))) return light;
     // The wide map has ordinary depth and an inverted Y axis. Use the same one-world-unit
-    // bias toward the sun as the OpenGL air column, independent of the board's extent.
+    // bias toward the sun for every board size.
     vec3 uv = clip * vec3(.5, -.5, .5) + .5;
     float reference = uv.z - .5 * length(lightDepth.xyz);
     float visible = step(reference, textureLod(u_geometryShadow, uv.xy, 0.0).r);

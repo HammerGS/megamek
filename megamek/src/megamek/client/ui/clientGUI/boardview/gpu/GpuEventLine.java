@@ -1,16 +1,17 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static megamek.client.ui.gdx.UiKit.text;
+import static megamek.client.ui.toolkit.UiKit.text;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPlaybackHistory.Step;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuReportLog.Entry;
-import megamek.client.ui.gdx.UiTheme;
-import megamek.client.ui.widgets.Color;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.common.ResolvedAttack;
+import megamek.common.rolls.TargetRoll;
+import org.megamek.render.math.Color;
 
 /**
  * A playback event's who and what, from its report entry and step: the combat log's
@@ -48,6 +49,7 @@ final class GpuEventLine {
                       : text("GpuBoard.hud.log.attackTitle", name, target);
             }
             case PSR -> name == null ? entry.phase() : text("GpuBoard.hud.log.psrTitle", name);
+            case HIGH_G, CONTROL -> name == null ? entry.phase() : name;
             case HEAT -> name == null ? entry.phase() : text("GpuBoard.hud.log.heatTitle", name);
             default -> !entry.heading().isBlank() ? entry.heading() : name != null ? name : entry.phase();
         };
@@ -81,10 +83,10 @@ final class GpuEventLine {
             parts.add(Part.plain(UiTheme.upper(text("GpuBoard.hud.labels.notFired"))));
             parts.add(Part.plain(SEPARATOR + entry.notFired()));
         } else if (step != null) {
-            boolean passed = step.roll().passed();
-            parts.add(new Part(UiTheme.upper(text(passed ? "GpuBoard.hud.log.passed" : "GpuBoard.hud.log.failedFalls")),
-                  SIZE, passed ? UiTheme.MINT : UiTheme.CORAL));
-            if (!step.roll().reasons().isBlank()) {
+            parts.add(outcome(step.roll(), false));
+            var kind = step.roll().kind();
+            if (kind != GpuReportLog.CheckKind.LANDING && kind != GpuReportLog.CheckKind.LAUNCH
+                  && kind != GpuReportLog.CheckKind.STRUCTURE && !step.roll().reasons().isBlank()) {
                 parts.add(Part.plain(SEPARATOR + step.roll().reasons()));
             }
         } else {
@@ -95,6 +97,43 @@ final class GpuEventLine {
             destroyed(entry, parts);
         }
         return parts;
+    }
+
+    static Part outcome(GpuReportLog.PsrItem roll, boolean board) {
+        boolean passed = roll.passed();
+        String result = switch (roll.kind()) {
+            case LANDING -> passed ? text("GpuBoard.hud.labels.landed")
+                  : roll.damage() > 0 ? text("GpuBoard.hud.labels.landingDamage", roll.damage())
+                  : text("GpuBoard.hud.labels.landingFailed");
+            case MANEUVER -> text(passed ? "GpuBoard.hud.labels.maneuverPassed" : "GpuBoard.hud.labels.maneuverFailed");
+            case LAUNCH -> passed ? text("GpuBoard.hud.labels.launched")
+                  : roll.damage() > 0 ? text("GpuBoard.hud.labels.launchDamage", roll.damage())
+                  : text("GpuBoard.hud.labels.launchFailed");
+            case BAY_DOOR -> text(passed ? "GpuBoard.hud.labels.doorIntact" : "GpuBoard.hud.labels.doorDestroyed");
+            case STRUCTURE -> text(passed ? "GpuBoard.hud.labels.structureSafe" : "GpuBoard.hud.labels.structureLost");
+            case PILOT_INJURY -> text(passed ? "GpuBoard.hud.labels.pilotSafe" : "GpuBoard.hud.labels.pilotHit");
+            case CONTROL -> text(passed ? "GpuBoard.hud.labels.controlPassed" : "GpuBoard.hud.labels.controlLost");
+            case RANDOM_MOVEMENT -> text("GpuBoard.hud.labels.randomMovement");
+            case ALREADY_OUT_OF_CONTROL -> text(passed ? "GpuBoard.hud.labels.stillOutOfControl"
+                  : "GpuBoard.hud.labels.randomMovement");
+            case RECOVERY -> text(passed ? "GpuBoard.hud.labels.controlRegained"
+                  : "GpuBoard.hud.labels.stillOutOfControl");
+            case NON_FALL -> text(passed ? "GpuBoard.hud.labels.psrPassed" : "GpuBoard.hud.labels.psrFailed");
+            case PILOTING -> board
+                  ? text(passed ? "GpuBoard.hud.labels.psrPassed" : "GpuBoard.hud.labels.falls")
+                  : text(passed ? "GpuBoard.hud.log.passed" : "GpuBoard.hud.log.failedFalls");
+        };
+        boolean stillOut = roll.kind() == GpuReportLog.CheckKind.ALREADY_OUT_OF_CONTROL;
+        return new Part(UiTheme.upper(result), SIZE, !passed ? UiTheme.CORAL : stillOut ? UiTheme.AMBER : UiTheme.MINT);
+    }
+
+    static String dice(GpuReportLog.PsrItem roll) {
+        if (roll.kind() == GpuReportLog.CheckKind.ALREADY_OUT_OF_CONTROL) {
+            // Only a failure by more than five worsens an existing loss of control. This is not a recovery roll.
+            return text("GpuBoard.hud.log.controlRoll", roll.targetNumber(), roll.roll());
+        }
+        return roll.targetNumber() == TargetRoll.AUTOMATIC_FAIL ? ""
+              : text("GpuBoard.hud.log.roll", roll.targetNumber(), roll.roll());
     }
 
     /** "\u00B7 location destroyed" and "\u00B7 unit destroyed" in coral (.bad). */

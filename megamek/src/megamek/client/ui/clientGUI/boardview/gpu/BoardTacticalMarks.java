@@ -9,6 +9,7 @@ import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.List;
@@ -33,8 +34,10 @@ import megamek.common.Player;
 import megamek.common.SpecialHexDisplay;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityVisibilityUtils;
 import megamek.server.props.OrbitalBombardment;
 
 /**
@@ -44,11 +47,11 @@ import megamek.server.props.OrbitalBombardment;
 final class BoardTacticalMarks {
     private static final GUIPreferences GUIP = GUIPreferences.getInstance();
     private static final float W = BoardGeometry.TILE_WIDTH, H = BoardGeometry.TILE_HEIGHT;
+    private static final Color DECLARED_RUN = new Color(255, 184, 77, 210);
     /** The heat map's turn label baseline below the hex centre. */
     private static final float HEAT_LABEL_BASELINE = 9;
     /** A movement vector starts and ends this far from the hex centres, clear of the unit standing there. */
     private static final float VECTOR_CLEARANCE = 18;
-    private static final float VECTOR_WIDTH = 4, VECTOR_HEAD_WIDTH = 8, VECTOR_HEAD_LENGTH = 30;
     /**
      * The visual range's band, as opaque as the sensor range's. It lies on the ground: an upright curtain rose and
      * fell with every hex's elevation along its run (the user's report of 2026-12-15).
@@ -67,19 +70,19 @@ final class BoardTacticalMarks {
 
     /**
      * The markings now, without the path's own steps when the move plan draws its route, and without the bot routes'
-     * dots, which the overlay draws as lines ({@link GpuBoardOverlay}); equal captures keep one. A {@code flight}
+     * dots, which the overlay draws as lines; equal captures keep one. A {@code flight}
      * leaves out MegaMek's movement envelope: a flight flies its whole velocity, so the thrust bands MegaMek searches
      * after each velocity change only add stray borders.
      */
     BoardTactical capture(BoardClientState view, boolean planner) {
-        return capture(view, planner, false, List.of());
+        return capture(view, planner, Entity.NONE, List.of());
     }
 
     /**
      * As {@link #capture(BoardClientState, boolean)}, leaving out the movement envelope for a {@code flight}; a
      * spheroid's {@code reach} (its own envelope marks, else empty) takes its place.
      */
-    BoardTactical capture(BoardClientState view, boolean planner, boolean flight, List<TacticalMark> reach) {
+    BoardTactical capture(BoardClientState view, boolean planner, int flight, List<TacticalMark> reach) {
         Board board = view.getBoard();
         Game game = view.getGame();
         List<TacticalMark> marks = view.getMarks();
@@ -92,28 +95,35 @@ final class BoardTacticalMarks {
             heatMap(graphics, view);
             // Areas lie under the other markings, as on the 2D board.
             marks(graphics, view, marks.stream().filter(BoardTacticalMarks::isArea)
-                  .filter(mark -> !flight || !(mark instanceof TacticalMark.Envelope)).toList());
+                  .filter(mark -> flight == Entity.NONE || !(mark instanceof TacticalMark.Envelope)).toList());
             marks(graphics, view, reach);
-            orbitalBombardment(graphics, view);
-            BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HIDE_DURING_MOVEMENT,
-                  local -> hexes(local, view.getHighlightedEntityHexes(), hex -> outline(hex, UIUtil.uiGreen(), 2)));
-            if (view.getHighlightedHex() != null) {
-                hexes(graphics, List.of(view.getHighlightedHex()), hex -> ring(hex, view.getHighlightColor(), 2));
-            }
-            demolitionHighlights(graphics, view);
+            BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HOLD_DURING_PLAYBACK,
+                  local -> orbitalBombardment(local, view));
+            BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HIDE_DURING_MOVEMENT, local -> {
+                hexes(local, view.getHighlightedEntityHexes(), hex -> outline(hex, UIUtil.uiGreen(), 2));
+                if (view.getHighlightedHex() != null) {
+                    hexes(local, List.of(view.getHighlightedHex()), hex -> ring(hex, view.getHighlightColor(), 2));
+                }
+                demolitionHighlights(local, view);
+            });
             marks(graphics, view, view.getLosEnds());
             if (view.showsAllDeployment()) {
                 BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HIDE_DURING_MOVEMENT,
                       local -> allDeployment(local, view));
             }
             BoardTacticalGraphics.drawDeployment(graphics, local -> deployment(local, view));
+            List<BoardTactical.GroundRun> runs = List.of();
             if (board.isGround()) {
                 marks(graphics, view, view.getVtolAttacks());
                 marks(graphics, view, view.getFlyOvers());
+                runs = declaredRuns(graphics, view);
             }
             BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HOLD_DURING_PLAYBACK,
                   local -> driftLines(local, view));
-            if (view.showsMovementVectors()) { marks(graphics, view, view.getMovementVectors()); }
+            // Only the active movement plan replaces a craft's confirmed drift.
+            var vectors = view.getMovementVectors();
+            marks(graphics, view, game.getPhase().isMovement() && flight != Entity.NONE
+                  ? vectors.stream().filter(v -> v.unitId() != flight).toList() : vectors);
             if (game.getPhase().isFiring()) {
                 BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HIDE_DURING_MOVEMENT,
                       local -> hexes(local, view.getStrafingCoords(), hex -> ring(hex, Color.YELLOW, 3)));
@@ -125,13 +135,51 @@ final class BoardTacticalMarks {
                 marks(graphics, view, view.getPathSteps());
                 marks(graphics, view, view.getFlightPath());
             }
-            BoardTactical captured = graphics.snapshot();
-            // Compare on Swing after drawing everything, keeping unchanged snapshots cheap on the GL thread.
+            BoardTactical captured = graphics.snapshot().withRuns(runs);
+            // Compare on Swing after drawing everything, keeping unchanged snapshots cheap on the render thread.
             if (!captured.equals(previous)) { previous = captured; }
             return previous;
         } finally {
             graphics.dispose();
         }
+    }
+
+    private static List<BoardTactical.GroundRun> declaredRuns(BoardTacticalGraphics graphics, BoardClientState view) {
+        Game game = view.getGame();
+        if (game.getPhase().isBefore(GamePhase.MOVEMENT) || game.getPhase().isDuringOrAfter(GamePhase.PHYSICAL)) {
+            return List.of();
+        }
+        List<BoardTactical.GroundRun> runs = new ArrayList<>();
+        Player player = view.getLocalPlayer();
+        for (Entity aircraft : game.getEntitiesVector()) {
+            if (aircraft.getGroundAttackHexes().isEmpty() || aircraft.getBoardId() != view.getBoardId()
+                  || aircraft.getPosition() == null || aircraft.isDestroyed()
+                  || !EntityVisibilityUtils.detectedOrHasVisual(player, game, aircraft)
+                  || EntityVisibilityUtils.onlyDetectedBySensors(player, aircraft)) {
+                continue;
+            }
+            BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HOLD_DURING_PLAYBACK,
+                  local -> hexes(local, aircraft.getGroundAttackHexes(), hex -> ring(hex, DECLARED_RUN, 3, 2.5)));
+            int enemies = 0;
+            int friends = 0;
+            for (Entity unit : game.getEntitiesVector()) {
+                if (unit == aircraft || unit.getBoardId() != view.getBoardId() || unit.getPosition() == null || unit.isAirborne()
+                      || unit.isDestroyed() || unit.getTransportId() != Entity.NONE
+                      || !aircraft.getGroundAttackHexes().contains(unit.getPosition())
+                      || !EntityVisibilityUtils.detectedOrHasVisual(player, game, unit)
+                      || EntityVisibilityUtils.onlyDetectedBySensors(player, unit)) {
+                    continue;
+                }
+                if (player != null && unit.getOwner().isEnemyOf(player)) {
+                    enemies++;
+                } else {
+                    friends++;
+                }
+            }
+            runs.add(new BoardTactical.GroundRun(aircraft.getId(), aircraft.getShortName(), aircraft.getGroundAttack(),
+                  aircraft.getPassedThrough(), enemies, friends, GpuGroundRun.attackPhase(game)));
+        }
+        return runs;
     }
 
     private static boolean isArea(TacticalMark mark) {
@@ -446,42 +494,50 @@ final class BoardTacticalMarks {
 
     /** An arrow from the unit's hex towards the hex its vectors carry it to, clear of both centres. */
     private static void movementVector(BoardTacticalGraphics graphics, TacticalMark.MovementVector vector) {
-        if (vector.velocity() == 0) { return; }
         Point2D start = point(vector.start()), end = point(vector.end());
         double length = start.distance(end);
         if (length == 0) { return; }
         double cos = (end.getX() - start.getX()) / length, sin = (end.getY() - start.getY()) / length;
         double ax = start.getX() + VECTOR_CLEARANCE * cos, ay = start.getY() + VECTOR_CLEARANCE * sin;
         double tx = end.getX() - VECTOR_CLEARANCE * cos, ty = end.getY() - VECTOR_CLEARANCE * sin;
-        double neckX = tx - VECTOR_HEAD_LENGTH * cos, neckY = ty - VECTOR_HEAD_LENGTH * sin;
-        Path2D arrow = new Path2D.Double();
-        arrow.moveTo(ax + VECTOR_WIDTH * sin, ay - VECTOR_WIDTH * cos);
-        arrow.lineTo(neckX + VECTOR_WIDTH * sin, neckY - VECTOR_WIDTH * cos);
-        arrow.lineTo(neckX + VECTOR_HEAD_WIDTH * sin, neckY - VECTOR_HEAD_WIDTH * cos);
-        arrow.lineTo(tx, ty);
-        arrow.lineTo(neckX - VECTOR_HEAD_WIDTH * sin, neckY + VECTOR_HEAD_WIDTH * cos);
-        arrow.lineTo(neckX - VECTOR_WIDTH * sin, neckY + VECTOR_WIDTH * cos);
-        arrow.lineTo(ax - VECTOR_WIDTH * sin, ay + VECTOR_WIDTH * cos);
-        arrow.closePath();
-        graphics.setColor(vector.color());
-        graphics.fill(arrow);
-        graphics.setColor(Color.GRAY.darker());
-        graphics.setStroke(new BasicStroke(1));
-        graphics.draw(arrow);
+        // Unlike the broad attack arrows, thin dashes need contrast even for navy against black space.
+        Color ink = vector.color();
+        int lift = Math.max(0, 140 - (3 * ink.getRed() + 6 * ink.getGreen() + ink.getBlue()) / 10);
+        if (lift > 0) {
+            ink = new Color(Math.min(255, ink.getRed() + lift), Math.min(255, ink.getGreen() + lift),
+                  Math.min(255, ink.getBlue() + lift));
+        }
+        graphics.setColor(withAlpha(ink, 205));
+        graphics.setStroke(new BasicStroke(2, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1,
+              new float[] { 7, 6 }, 0));
+        graphics.draw(new Line2D.Double(ax, ay, tx, ty));
+        Path2D head = new Path2D.Double();
+        head.moveTo(tx - 9 * cos + 5 * sin, ty - 9 * sin - 5 * cos);
+        head.lineTo(tx, ty);
+        head.lineTo(tx - 9 * cos - 5 * sin, ty - 9 * sin + 5 * cos);
+        graphics.setColor(ink.brighter());
+        graphics.setStroke(new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.draw(head);
     }
 
     /**
-     * Each published mark in the client's order. Line-of-sight ends stay live and objective control zones are held
-     * through playback; the rest hide while units move. Weapon ranges are GpuFireControl's; the markers are native
-     * markers.
+     * Line-of-sight ends stay live. Confirmed orders and work in progress stay with their playback checkpoint;
+     * temporary planning marks hide while units move.
      */
     private static void marks(BoardTacticalGraphics graphics, BoardClientState view,
           List<? extends TacticalMark> marks) {
         for (TacticalMark mark : marks) {
-            BoardTactical.Playback playback =
-                  mark instanceof TacticalMark.LosEnd ? BoardTactical.Playback.LIVE
-                  : mark instanceof TacticalMark.ControlZone ? BoardTactical.Playback.HOLD_DURING_PLAYBACK
-                  : BoardTactical.Playback.HIDE_DURING_MOVEMENT;
+            BoardTactical.Playback playback = switch (mark) {
+                case TacticalMark.LosEnd end -> BoardTactical.Playback.LIVE;
+                case TacticalMark.ControlZone zone -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
+                case TacticalMark.Scan scan -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
+                case TacticalMark.BridgeBuild bridge -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
+                case TacticalMark.CraneOperation crane -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
+                case TacticalMark.FlyOver flight -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
+                case TacticalMark.MovementVector vector -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
+                case TacticalMark.VtolAttack attack -> BoardTactical.Playback.HOLD_DURING_PLAYBACK;
+                default -> BoardTactical.Playback.HIDE_DURING_MOVEMENT;
+            };
             BoardTacticalGraphics.draw(graphics, playback, local -> mark(local, view, mark));
         }
     }

@@ -97,38 +97,36 @@ public class SharedUtility {
         }
     }
 
+    public enum RollKind { NORMAL, END_PHASE_CONTROL, STRUCTURE, PILOT }
+
     /**
-     * A roll a path needs and the index of the path step it is made at; -1 is the unit's position before the path.
-     * Rolls for the whole path (running with damage, a jump's landing, an aerospace unit's velocity) are made at its
-     * last step.
+     * A roll and the path step that triggers it; -1 is the unit's position before the path. Whole-path checks
+     * are shown at the last step, even when resolution waits for the End Phase.
      */
-    public record PathRoll(int step, TargetRoll roll) { }
+    public record PathRoll(int step, TargetRoll roll, RollKind kind) { }
 
     /**
      * The rolls the path needs, each at its step: those of {@link #getPSRList} and the thrust checks of
      * {@link #doThrustCheck}. The path itself is not changed.
      */
-    @SuppressWarnings(value = "unchecked")
     public static List<PathRoll> getPathRolls(MovePath md) {
         MovePath path = md.clone();
-        List<Integer> steps = new ArrayList<>();
-        List<TargetRoll> rolls = new ArrayList<>((path.getEntity().isAirborne() && path.getEntity().isAero())
-              ? (List<TargetRoll>) getAeroSpecificPSRList(path, false, steps)
-              : (List<TargetRoll>) doPSRCheck(path, false, steps, true));
-        if (!path.getGame().useVectorMove()) {
-            thrustRolls(path, new StringBuffer(), rolls, steps);
+        List<PathRoll> result = new ArrayList<>();
+        if (path.getEntity().isAirborne() && path.getEntity().isAero()) {
+            getAeroSpecificPSRList(path, false, result);
+        } else {
+            doPSRCheck(path, false, result, true);
         }
-        List<PathRoll> result = new ArrayList<>(rolls.size());
-        for (int index = 0; index < rolls.size(); index++) {
-            result.add(new PathRoll(steps.get(index), rolls.get(index)));
+        if (!path.getGame().useVectorMove()) {
+            thrustRolls(path, result);
         }
         return result;
     }
 
     /** Places the rolls {@code psrList} gained since the last call at {@code step}, when the steps are wanted. */
-    private static void placeRolls(@Nullable List<Integer> stepOf, List<TargetRoll> psrList, int step) {
+    private static void placeRolls(@Nullable List<PathRoll> stepOf, List<TargetRoll> psrList, int step, RollKind kind) {
         while ((stepOf != null) && (stepOf.size() < psrList.size())) {
-            stepOf.add(step);
+            stepOf.add(new PathRoll(step, psrList.get(stepOf.size()), kind));
         }
     }
 
@@ -137,12 +135,12 @@ public class SharedUtility {
      *
      * @param md           The path to check
      * @param stringResult Whether to return the report as a string
-     * @param stepOf       When not null, gains the index of the step each roll is made at
+     * @param stepOf       When not null, collects the check, its trigger step and resolution kind
      *
      * @return Collection of PSRs that will be required for this activity
      */
     private static Object getAeroSpecificPSRList(MovePath md, boolean stringResult,
-          @Nullable List<Integer> stepOf) {
+          @Nullable List<PathRoll> stepOf) {
         StringBuffer nagReport = new StringBuffer();
         StringBuffer rollReport = nagReport;
         List<TargetRoll> psrList = new ArrayList<>();
@@ -174,6 +172,7 @@ public class SharedUtility {
             IAero a = (IAero) entity;
             rollTarget = a.checkRolls(step, overallMoveType);
             checkNag(rollTarget, rollReport, psrList);
+            placeRolls(stepOf, psrList, i.previousIndex(), RollKind.END_PHASE_CONTROL);
 
             rollTarget = a.checkManeuver(step, overallMoveType);
             checkNag(rollTarget, rollReport, psrList);
@@ -208,7 +207,7 @@ public class SharedUtility {
                 checkNag(rollTarget, rollReport, psrList);
             }
             reached = i.previousIndex();
-            placeRolls(stepOf, psrList, reached);
+            placeRolls(stepOf, psrList, reached, RollKind.NORMAL);
         }
 
         // check to see if thrust exceeded SI
@@ -237,7 +236,7 @@ public class SharedUtility {
             rollTarget = a.checkHover(md);
             checkNag(rollTarget, rollReport, psrList);
         }
-        placeRolls(stepOf, psrList, reached);
+        placeRolls(stepOf, psrList, reached, RollKind.END_PHASE_CONTROL);
 
         if (stringResult) {
             return nagReport.toString();
@@ -250,10 +249,10 @@ public class SharedUtility {
      * simplified version of Server.processMovement(), except that it just reads information (no writing). Note that
      * MovePath.clipToPossible() is called though, which changes the md object.
      *
-     * @param stepOf        When not null, gains the index of the step each roll is made at
+     * @param stepOf        When not null, collects the check, its trigger step and resolution kind
      * @param rollsInReport Whether the string report includes the rolls, or only the hazards that need none
      */
-    private static Object doPSRCheck(MovePath md, boolean stringResult, @Nullable List<Integer> stepOf,
+    private static Object doPSRCheck(MovePath md, boolean stringResult, @Nullable List<PathRoll> stepOf,
           boolean rollsInReport) {
 
         StringBuffer nagReport = new StringBuffer();
@@ -662,7 +661,7 @@ public class SharedUtility {
 
             firstStep = false;
             reached = i.previousIndex();
-            placeRolls(stepOf, psrList, reached);
+            placeRolls(stepOf, psrList, reached, RollKind.NORMAL);
         }
 
         // running with destroyed hip or gyro needs a check
@@ -759,7 +758,7 @@ public class SharedUtility {
                 checkNag(rollTarget, rollReport, psrList);
             }
         }
-        placeRolls(stepOf, psrList, reached);
+        placeRolls(stepOf, psrList, reached, RollKind.NORMAL);
 
         return stringResult ? nagReport.toString() : psrList;
     }
@@ -782,63 +781,49 @@ public class SharedUtility {
     public static String doThrustCheck(MovePath md, Client client) {
         StringBuffer nagReport = new StringBuffer();
         if (!client.getGame().useVectorMove()) {
-            thrustRolls(md, nagReport, new ArrayList<>(), null);
+            List<PathRoll> checks = new ArrayList<>();
+            thrustRolls(md, checks);
+            for (PathRoll check : checks) {
+                TargetRoll roll = check.roll();
+                nagReport.append(Messages.getString("MovementDisplay.addNag", roll.getValueAsString(), roll.getDesc()));
+            }
         }
         return nagReport.toString();
     }
 
-    /**
-     * The thrust checks of {@link #doThrustCheck}, made in each hex an aerospace unit flies through. With
-     * {@code stepOf}, the roll against pilot damage joins {@code psrList} too, and each roll's step joins
-     * {@code stepOf}.
-     */
-    private static void thrustRolls(MovePath md, StringBuffer nagReport, List<TargetRoll> psrList,
-          @Nullable List<Integer> stepOf) {
+    /** The per-hex damage checks of {@link #doThrustCheck}, separate from the turn's control roll. */
+    private static void thrustRolls(MovePath md, List<PathRoll> checks) {
         final Entity entity = md.getEntity();
         if (!entity.isAero()) {
             return;
         }
 
         IAero a = (IAero) entity;
-        PilotingRollData rollTarget;
         EntityMovementType overallMoveType = md.getLastStepMovementType();
 
-        // cycle through movement. Collect thrust used until position changes.
+        // Distance is cumulative. As in MovePathHandler, a turn after flying still spends thrust in that hex.
         int thrustUsed = 0;
-        int j = 0;
+        int distance = 0;
         for (final ListIterator<MoveStep> i = md.getSteps(); i.hasNext(); ) {
             final MoveStep step = i.next();
-            j++;
-            // how do I figure out last step?
-            if ((step.getDistance() == 0) && (md.length() != j)) {
+            boolean moved = step.getDistance() > distance;
+            distance = step.getDistance();
+            if (!moved) {
                 thrustUsed += step.getMp();
-            } else {
-                // if this was the last move and distance was zero, then add thrust
-                if ((step.getDistance() == 0) && (md.length() == j)) {
-                    thrustUsed += step.getMp();
+                if (i.hasNext()) {
+                    continue;
                 }
-                // then we moved to a new hex or the last step so check conditions
-                // structural damage
-                rollTarget = a.checkThrustSI(thrustUsed, overallMoveType);
-                checkNag(rollTarget, nagReport, psrList);
-
-                // check for pilot damage
-                int hits = entity.getCrew().getHits();
-                int health = 6 - hits;
-
-                if (thrustUsed > (2 * health)) {
-                    int targetRoll = 2 + (thrustUsed - (2 * health)) + (2 * hits);
-                    String reason = "Thrust exceeded twice pilot's health in single hex";
-                    nagReport.append(Messages.getString("MovementDisplay.addNag",
-                          Integer.toString(targetRoll), reason));
-                    if (stepOf != null) {
-                        psrList.add(new PilotingRollData(entity.getId(), targetRoll, reason));
-                    }
-                }
-                placeRolls(stepOf, psrList, j - 1);
-
-                thrustUsed = 0;
             }
+            int at = moved ? i.previousIndex() - 1 : i.previousIndex();
+            PilotingRollData structure = a.checkThrustSI(thrustUsed, overallMoveType);
+            if (structure.getValue() != TargetRoll.CHECK_FALSE && !(entity instanceof FighterSquadron)) {
+                checks.add(new PathRoll(at, structure, RollKind.STRUCTURE));
+            }
+            PilotingRollData pilot = a.checkGForce(thrustUsed);
+            if (pilot.getValue() != TargetRoll.CHECK_FALSE && !(entity instanceof TeleMissile)) {
+                checks.add(new PathRoll(at, pilot, RollKind.PILOT));
+            }
+            thrustUsed = 0;
         }
     }
 
@@ -939,11 +924,20 @@ public class SharedUtility {
         return movePath;
     }
 
+    /** Expand a proposed vector ram without recording split hexes on the live unit or notifying the server. */
+    public static MovePath previewVectorMove(MovePath path) {
+        return addSteps(path.clone(), null, false);
+    }
+
+    private static MovePath addSteps(MovePath md, Client client) {
+        return addSteps(md, client, true);
+    }
+
     /**
      * Add steps for advanced vector movement based on the given vectors when splitting hexes, choose the hex with less
      * tonnage in case OOC
      */
-    private static MovePath addSteps(MovePath md, Client client) {
+    private static MovePath addSteps(MovePath md, Client client, boolean recordPassage) {
         Entity en = md.getEntity();
         Game game = en.getGame();
 
@@ -998,10 +992,12 @@ public class SharedUtility {
                 // TODO : I will need to update this to account for asteroids
 
                 // I need to consider both of these passed through for purposes of bombing
-                en.addPassedThrough(right);
-                en.addPassedThrough(left);
-                if (client != null) {
-                    client.sendUpdateEntity(en);
+                if (recordPassage) {
+                    en.addPassedThrough(right);
+                    en.addPassedThrough(left);
+                    if (client != null) {
+                        client.sendUpdateEntity(en);
+                    }
                 }
 
                 // if the left is preferred, increment i so next one is skipped

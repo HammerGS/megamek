@@ -6,22 +6,22 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 
+import megamek.client.ui.clientGUI.boardview.gpu.BoardTextureCache.Levels;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuMaterialMaps.Layout;
-import megamek.client.ui.clientGUI.boardview.gpu.GpuTextureCompression.Levels;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** A full-resolution colour layer and three linear maps per surface, interleaved by mip for one upload. */
 record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, ByteBuffer data, Palette palette) {
     private static final int MAPS = 4;
 
-    record Palette(String key, List<GpuTextureCompression.Source> sources) { }
+    record Palette(String key, List<BoardTextureCache.Source> sources) { }
 
     VulkanMaterials.Layers layout() { return VulkanMaterials.Layers.triplets(size, levels, layers); }
     boolean resident() { return color == null; }
 
     record Surface(GodotMaterial material, float coverage, float metres, Layout properties, Layout detail) {
-        private static final String COOKING_CODE = GpuTextureCompression.cookingCode(VulkanSurfaceMaps.class,
-              GpuTextureCompression.class, GpuAssets.class, GpuLinearImage.class, GpuColor.class,
+        private static final String COOKING_CODE = BoardTextureCache.cookingCode(VulkanSurfaceMaps.class,
+              BoardTextureCache.class, GpuAssets.class, GpuLinearImage.class, GpuColor.class,
               GpuMaterialMaps.class, GodotMaterial.class, ColorMipmaps.class, MaterialPixels.class);
 
         List<Layout> maps() { return List.of(Layout.COLOR, Layout.NORMAL, properties, detail); }
@@ -40,7 +40,7 @@ record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, Byt
 
     static VulkanSurfaceMaps prepare(List<Surface> surfaces, Palette previous) {
         int size = surfaces.stream().mapToInt(Surface::size).max().orElseThrow();
-        int levels = GpuTextureCompression.levelCount(size, size);
+        int levels = ColorMipmaps.levelCount(size, size);
         var parts = new ArrayList<String>();
         parts.add(Integer.toString(size));
         for (var surface : surfaces) {
@@ -49,9 +49,9 @@ record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, Byt
             parts.add(surface.detail.name());
             parts.add(Integer.toString(surface.close(size)));
         }
-        var key = GpuTextureCompression.cookKey(Surface.COOKING_CODE, parts);
+        var key = BoardTextureCache.cookKey(Surface.COOKING_CODE, parts);
         if (previous != null && previous.key.equals(key)
-              && previous.sources.stream().allMatch(GpuTextureCompression.Source::unchanged)) {
+              && previous.sources.stream().allMatch(BoardTextureCache.Source::unchanged)) {
             return new VulkanSurfaceMaps(size, levels, surfaces.size(), null, null, previous);
         }
         int bytes = 0;
@@ -70,22 +70,22 @@ record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, Byt
             for (int i = 0; i < maps.length; i++) {
                 var plane = i % MAPS == 0 ? color : data;
                 if (level == 0) {
-                    maps[i] = new Levels(GpuTextureCompression.RGBA8, size, size, new ByteBuffer[levels]);
+                    maps[i] = new Levels(size, size, new ByteBuffer[levels]);
                 }
                 int length = w * w * 4;
                 maps[i].data()[level] = plane.slice(plane.position(), length);
                 plane.position(plane.position() + length);
             }
         }
-        var files = new LinkedHashSet<GpuTextureCompression.Source>();
-        var kept = GpuTextureCompression.recording(files, () -> {
-            if (key != null && GpuTextureCompression.readInto(key, maps)) { return true; }
+        var files = new LinkedHashSet<BoardTextureCache.Source>();
+        var kept = BoardTextureCache.recording(files, () -> {
+            if (key != null && BoardTextureCache.readInto(key, maps)) { return true; }
             files.clear();
             for (int i = 0; i < surfaces.size(); i++) { cook(surfaces.get(i), size, maps, i * MAPS); }
             return false;
         });
         if (key == null) { return null; }
-        if (!kept) { GpuTextureCompression.writeArray(key, maps, files); }
+        if (!kept) { BoardTextureCache.writeArray(key, maps, files); }
         return new Palette(key, List.copyOf(files));
     }
 
@@ -98,7 +98,7 @@ record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, Byt
             var layer = GpuMaterialMaps.packPixels(surface.material, layouts.get(i));
             maps[first + i].data()[0].put(0, GpuLinearImage.resize(layer, size, size, false, false));
         }
-        var colors = GpuTextureCompression.boxLevels(rgba, size, size, true);
+        var colors = ColorMipmaps.boxLevels(rgba, size, size, true);
         var numeric = List.of(maps[first + 1].data()[0], maps[first + 2].data()[0], maps[first + 3].data()[0]);
         var mips = GpuAssets.mipmaps(numeric, size, size, new int[] { -1, 1, -1 }, surface.close(size));
         for (int level = 1; level < colors.length; level++) {

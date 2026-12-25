@@ -14,10 +14,11 @@ import jakarta.annotation.Nullable;
 import megamek.client.lobby.PortraitCatalog;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiTree;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
@@ -166,7 +167,7 @@ final class LobbyPortraitView {
             preview.setDrawable(null);
             return;
         }
-        previewTexture = GpuStartScreen.texture(image, true);
+        previewTexture = UiPixels.rgba(image, Texture.Filter.MIPMAP);
         preview.setDrawable(new TextureRegionDrawable(previewTexture));
     }
 

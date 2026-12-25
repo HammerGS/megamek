@@ -2,7 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 /**
- * Where the Requisition view's results and dossier go, without OpenGL. The dossier takes {@link #DOSSIER_SHARE} of
+ * Where the Requisition view's results and dossier go. The dossier takes {@link #DOSSIER_SHARE} of
  * the width, or more to stay {@link #DOSSIER_MIN} wide; when the results would fall under {@link #RESULTS_MIN} beside
  * it, they take the whole width and the dossier slides over all but their leading {@link #OVERLAY_EDGE}, where the
  * sprites and the start of the names stay in sight.

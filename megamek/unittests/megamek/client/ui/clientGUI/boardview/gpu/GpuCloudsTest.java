@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.planetaryConditions.Weather;
@@ -13,13 +12,14 @@ import megamek.common.planetaryConditions.Wind;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.megamek.render.math.Vector3;
 
 class GpuCloudsTest {
     @Test
     void coverScalesPatchOpacityBetweenTunableLimits() {
         var options = GpuAtmosphere.Options.DEFAULTS;
-        assertEquals(GpuClouds.MIN_SHADOW_STRENGTH, options.minCloudShadow());
-        assertEquals(GpuClouds.MAX_SHADOW_STRENGTH, options.maxCloudShadow());
+        assertEquals(0.45f, options.minCloudShadow());
+        assertEquals(0.75f, options.maxCloudShadow());
         assertEquals(0, options.cloudShadowStrength(0));
         float previous = options.minCloudShadow();
         for (int percent = 1; percent <= 100; percent++) {

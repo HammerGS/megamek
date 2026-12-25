@@ -18,14 +18,15 @@ import megamek.client.lobby.LobbyGameMaster.Choice;
 import megamek.client.lobby.MapNoteForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
-import megamek.client.ui.gdx.UiButton;
-import megamek.client.ui.gdx.UiChoice;
-import megamek.client.ui.gdx.UiDialog;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiSelect;
-import megamek.client.ui.gdx.UiStepper;
-import megamek.client.ui.gdx.UiTextField;
-import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.toolkit.UiButton;
+import megamek.client.ui.toolkit.UiChoice;
+import megamek.client.ui.toolkit.UiDialog;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiPixels;
+import megamek.client.ui.toolkit.UiSelect;
+import megamek.client.ui.toolkit.UiStepper;
+import megamek.client.ui.toolkit.UiTextField;
+import megamek.client.ui.toolkit.UiTip;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Image;
@@ -531,7 +532,7 @@ final class LobbyGameMasterViews {
             if (image == null) {
                 previewCell.add(noPreview).left();
             } else {
-                shown[0] = GpuStartScreen.texture(image, false);
+                shown[0] = UiPixels.rgba(image, Texture.Filter.LINEAR);
                 preview.setDrawable(new TextureRegionDrawable(shown[0]));
                 previewCell.add(preview).size(image.getWidth(), image.getHeight()).left();
             }

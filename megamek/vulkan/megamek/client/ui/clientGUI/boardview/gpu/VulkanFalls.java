@@ -15,15 +15,15 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.client.ui.clientGUI.boardview.gpu.VulkanFallClock.Key;
 import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.FloatArray;
 import org.megamek.render.InstancePass;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.Matrix4;
+import org.megamek.render.math.Vector3;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
 
 /** The installed board supplies the exact placements. The next board owns the transient draws until they settle. */
@@ -43,7 +43,6 @@ final class VulkanFalls {
     private final List<Pile> piles = new ArrayList<>();
     private final List<Body> bodies = new ArrayList<>();
     private final Matrix4 pose = new Matrix4();
-    private final Vector3 axis = new Vector3();
     private final List<Consumer<GpuExplosionEffects>> dust = List.of(this::dust);
     private final List<Cloud> clouds = new ArrayList<>();
     private int firstInstance;
@@ -100,8 +99,10 @@ final class VulkanFalls {
         List<Part> parts;
         final float floor, roof, reach, dustHeight;
         final boolean wet, span;
-        final float[] motion = new float[4 * FallForm.TEXELS];
+        final float[] motion = new float[FallForm.MOTION_FLOATS];
+        final BoundingBox pivots = new BoundingBox().inf();
         VulkanFallClock.Start event;
+        float earliest;
         boolean finished, joined;
         int treeOrder;
 
@@ -110,13 +111,24 @@ final class VulkanFalls {
             this.parts = parts;
             this.span = span;
             var box = new BoundingBox().inf();
-            for (var part : parts) { VulkanModel.extendBounds(box, part.model().box(), part.pose()); }
+            for (var part : parts) { box.ext(part.model().box(), part.pose()); }
             var tile = scene.tile(key.at());
             wet = tile.water() && !tile.frozen();
             floor = span ? BoardGeometry.groundZ(tile) : Math.min(BoardGeometry.groundZ(tile), box.min.z);
             roof = box.max.z;
             reach = Math.max(1, Math.max(box.getWidth(), box.getHeight()) * .5f);
             dustHeight = wet ? BoardGeometry.waterZ(tile) : floor;
+        }
+
+        void start(float gravity) {
+            Arrays.fill(motion, 0);
+            event.fill(motion, key, floor, roof, gravity);
+            // Bound the first contact using the same local wave time as FallForm. A blast can reach the
+            // near side of a building before the hex centre, even with a negative local playback time.
+            float x = motion[9], y = motion[10];
+            float dx = x - Math.clamp(x, pivots.min.x, pivots.max.x);
+            float dy = y - Math.clamp(y, pivots.min.y, pivots.max.y);
+            earliest = FallForm.arrival(motion, (float) Math.hypot(dx, dy));
         }
 
         boolean dust(double time) {
@@ -128,13 +140,20 @@ final class VulkanFalls {
     private static final class Body {
         final Site site;
         final Part part;
-        FallForm flight;
+        final FallForm flight = new FallForm();
         VulkanFallClock.Start started;
         boolean tree;
 
         Body(Site site, Part part) {
             this.site = site;
             this.part = part;
+            flight.place(part.pose(), part.model().box());
+            site.pivots.ext(flight.centre);
+            // Living trees hinge at the root, while shattered trunks fly from their centres.
+            if (site.key.tree() != null) {
+                float[] m = part.pose().val;
+                site.pivots.ext(m[Matrix4.M03], m[Matrix4.M13], m[Matrix4.M23]);
+            }
         }
     }
 
@@ -309,10 +328,7 @@ final class VulkanFalls {
                 site.event = event;
                 site.finished = event == null;
                 contacts = changed = true;
-                if (event != null) {
-                    Arrays.fill(site.motion, 0);
-                    event.fill(site.motion, site.key, site.floor, site.roof, gravity);
-                }
+                if (event != null) { site.start(gravity); }
             }
             dusty |= site.dust(now);
             if (site.finished || event == null) { continue; }
@@ -339,41 +355,35 @@ final class VulkanFalls {
         return true;
     }
 
-    private final FloatArray input = new FloatArray(FallForm.INPUTS);
-    private final float[] record = new float[STRIDE];
-    private final Vector3 half = new Vector3();
-
     private void move(Body body, int offset, float time) {
         var site = body.site;
         var part = body.part;
-        if (body.flight == null) { body.flight = new FallForm(); }
         var motion = body.flight;
-        if (body.started != site.event) {
+        // Spread the throws over the advancing front, even when the entire district arrived in one revision.
+        if (body.started != site.event && time > site.earliest) {
             body.started = site.event;
+            boolean uprooted = body.tree;
             body.tree = site.key.tree() != null && ((int) site.motion[1] & FallForm.BURST) == 0;
             if (body.tree) {
                 motion.uproot(site.motion, part.pose());
             } else {
-                input.clear();
-                GpuTreeInstances.append(input, part.pose(), 0);
-                var box = part.model().box();
-                FallForm.box(input.items, 8, null, 0, box.getCenter(axis), box.getDimensions(half).scl(.5f));
                 motion.board(gravity, scene.width(), scene.height());
-                motion.start(site.motion, input.items, 0);
+                // A different playback contact may shatter a tree previously hinged at its root.
+                if (uprooted) { motion.place(part.pose(), part.model().box()); }
+                motion.start(site.motion);
             }
         }
-        if (body.tree ? motion.topple(time) : motion.at(time)) {
+        var placement = part.pose();
+        if (body.started == site.event && (body.tree ? motion.topple(time) : motion.at(time))) {
             pose.setToTranslation(motion.position).rotate(motion.turn).scale(motion.scale, motion.scale, motion.scale)
                   .translate(-motion.centre.x, -motion.centre.y, -motion.centre.z).mul(part.pose());
-        } else {
-            pose.set(part.pose());
+            placement = pose;
         }
-        record[12] = part.paint() - (1 << 24);
-        record[13] = VulkanScene.id(scene, site.key.at());
+        records[offset + 12] = part.paint() - (1 << 24);
+        records[offset + 13] = VulkanScene.id(scene, site.key.at());
         // Falling instances have no LOD group. Keep prior outages even before the wave reaches this hex.
-        record[15] = part.power() == Power.OFF || part.power() == Power.UNTIL_IMPACT && time >= 0 ? -1 : 0;
-        VulkanPlacement.place(record, pose);
-        System.arraycopy(record, 0, records, offset, STRIDE);
+        records[offset + 15] = part.power() == Power.OFF || part.power() == Power.UNTIL_IMPACT && time >= 0 ? -1 : 0;
+        VulkanPlacement.place(records, offset, placement);
     }
 
     List<Consumer<GpuExplosionEffects>> clouds() {

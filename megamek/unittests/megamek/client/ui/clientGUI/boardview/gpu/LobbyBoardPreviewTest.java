@@ -16,9 +16,8 @@ import java.util.List;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector3;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
@@ -26,12 +25,12 @@ import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector2;
 
 /**
  * The lobby's board inspection on the desktop renderer, whose inset draws and picks the board
@@ -103,7 +102,7 @@ class LobbyBoardPreviewTest {
                 for (boolean shift : new boolean[] { false, true }) {
                     camera.reset(source.takeFrame().scene());
                     float azimuth = camera.azimuth();
-                    Vector3 focus = camera.focus.cpy();
+                    var focus = camera.focus.cpy();
                     if (shift) { hud.host.held.add(Keys.SHIFT_LEFT); }
                     drag(hud, image, button);
                     hud.host.held.remove(Keys.SHIFT_LEFT);
@@ -124,7 +123,7 @@ class LobbyBoardPreviewTest {
             assertTrue(hud.stage.keyDown(Keys.E));
             hud.click(search);
             bearing = camera.azimuth();
-            Vector3 still = camera.focus.cpy();
+            var still = camera.focus.cpy();
             hud.stage.keyDown(Keys.W);
             hud.stage.keyTyped('w');
             hud.stage.keyDown(Keys.E);

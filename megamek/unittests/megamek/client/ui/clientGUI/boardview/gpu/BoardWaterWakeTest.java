@@ -8,13 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.model.MeshPart;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.math.Vector3;
 
 class BoardWaterWakeTest {
     private static final Coords AT = new Coords(0, 0);
@@ -32,6 +28,25 @@ class BoardWaterWakeTest {
         unit.bodies[2] = unit.shapes[0] = unit.shapes[1] = BoardRelief.metres(2);
         unit.shapes[2] = 1;
         return unit;
+    }
+
+    @Test
+    void largeHullsReserveTheirCutWithoutPaintingAnOvalUnderIt() {
+        var field = new BoardWaterWake();
+        var unit = standing();
+        unit.multiHex = 1;
+        field.update(pool(false), Map.of(), unit, 1, 1, 0, 0, 0);
+        var data = field.pixels();
+        int covered = 0;
+        for (int p = 0; p < data.remaining(); p += 4) {
+            assertEquals(0, data.get(p), "Only the hull cut supplies windward foam");
+            int alpha = Byte.toUnsignedInt(data.get(p + 3));
+            if (alpha != 0) { covered++; }
+            assertTrue(alpha < .15f * 255, "No analytic waterline");
+        }
+        assertTrue(covered > 0);
+        unit.begin();
+        assertEquals(0, unit.multiHex);
     }
 
     @Test
@@ -161,12 +176,12 @@ class BoardWaterWakeTest {
         center.z = BoardGeometry.waterZ(scene.tile(AT));
         var first = pose(center);
         waders.begin();
-        assertEquals(0, waders.add(scene, Map.of(), 4, first, UnitBounds.world(first), .2f));
+        assertEquals(0, waders.add(scene, Map.of(), 4, first, first.world(), .2f));
         waders.end();
         assertEquals(0, waders.flows[3]);
         var next = pose(center.add(BoardRelief.metres(1), 0, 0));
         waders.begin();
-        assertEquals(0, waders.add(scene, Map.of(), 4, next, UnitBounds.world(next), .2f));
+        assertEquals(0, waders.add(scene, Map.of(), 4, next, next.world(), .2f));
         waders.end();
         assertEquals(-1, waders.flows[0], 1e-5f);
         assertEquals(1, waders.flows[3]);
@@ -180,24 +195,22 @@ class BoardWaterWakeTest {
         assertEquals(1, uniforms[8]);
         assertTrue(uniforms[10] > 0);
         waders.begin();
-        assertEquals(0, waders.add(scene, Map.of(), 5, next, UnitBounds.world(next), .05f));
+        assertEquals(0, waders.add(scene, Map.of(), 5, next, next.world(), .05f));
         waders.end();
         assertEquals(0, waders.flows[3]);
         next.transform.setTranslation(center.add(0, 0, -BoardRelief.metres(6)));
-        waders.update(scene, Map.of(), List.of(next), List.of(UnitBounds.world(next)), .05f);
+        waders.begin();
+        assertEquals(-1, waders.add(scene, Map.of(), 5, next, next.world(), .05f));
+        waders.end();
         assertEquals(0, waders.count);
     }
 
     private static GpuUnitInstance pose(Vector3 center) {
-        var unit = new GpuUnitInstance(new Model());
-        var node = new Node();
-        var part = new NodePart();
-        part.meshPart = new MeshPart();
-        part.meshPart.radius = 16;
-        part.meshPart.size = 3;
-        part.meshPart.halfExtents.set(10, 4, 3).scl(BoardGeometry.hexScale());
-        node.parts.add(part);
-        unit.nodes.add(node);
+        var model = new UnitPose();
+        var node = new UnitPose.Joint("body");
+        node.parts.add(UnitTestGeometry.bounded(new Vector3(), new Vector3(10, 4, 3).scl(BoardGeometry.hexScale())));
+        model.roots.add(node);
+        var unit = new GpuUnitInstance(new GpuUnitModel(model));
         unit.transform.setToRotation(Vector3.Z, 90).setTranslation(center);
         return unit;
     }

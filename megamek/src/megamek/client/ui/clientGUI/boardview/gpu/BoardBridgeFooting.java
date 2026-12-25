@@ -12,11 +12,11 @@ import java.util.Map;
 import java.util.TreeSet;
 import java.util.function.UnaryOperator;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import org.megamek.render.math.BoundingBox;
+import org.megamek.render.math.MathUtils;
+import org.megamek.render.math.Vector3;
 
 /**
  * Concrete ramp blocks and bank landings, with authored entrance wedges seated on the road or actual bank, and the
@@ -34,6 +34,8 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
     static final boolean BRIDGE_CONCRETE_ABUTMENT_ON_SLOPES = false;
     /** The kit was authored for a 1.5px shoulder; only its outward reach follows the widened deck. */
     private static final float TERMINAL_WIDTH_SCALE = BoardBridge.SHOULDER / 1.5f;
+    /** How far an abutment's breast wall stands out beside the deck it carries. */
+    private static final float BREAST = 1;
 
     private record Block(BoardShape shape, Vector3 size) { }
 
@@ -249,10 +251,11 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
                 continue;
             }
             // The underside at the joint, the same from both hexes.
-            float atJoint = BoardBridge.deckZ(BoardBridge.edgeElevation(tile, next, d)) - BoardBridge.SLAB * BoardGeometry.hexScale();
+            float depth = deck.soffit().depth(d) * BoardGeometry.hexScale();
+            float atJoint = BoardBridge.deckZ(BoardBridge.edgeElevation(tile, next, d)) - depth;
             var grade = under;
             float rise = BoardBridgeSlope.easedRise(deck, eased);
-            pier(faces, PIER.get(), scene, tile, d, atJoint, p -> underside(tile, grade, rise, p), lod, surfaces,
+            pier(faces, PIER.get(), scene, tile, d, atJoint, p -> underside(tile, grade, rise, depth, p), lod, surfaces,
                   columns);
         }
         return faces == null ? shape : BoardBridge.shape(shape.surface(), shape.level(), faces);
@@ -334,18 +337,18 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
                     }
                     points[i] = p;
                 }
-                BoardBridge.triangle(faces, points[0], points[1], points[2], BoardBridge.Part.PIER);
+                BoardBridge.triangle(faces, points[0], points[1], points[2], BoardBridge.Part.PIER,
+                      part == 1 ? null : BoardBridge.Finish.CONCRETE);
             }
         }
     }
 
     /**
-     * The drawn underside of the tile's own deck above {@code p}: its slab on its grade ({@code under}, relative to the
-     * deck plane, eased by {@code rise}, see {@link BoardBridgeSlope#eased}).
+     * The drawn underside of the tile's own deck above {@code p}: {@code depth} beneath its grade ({@code under}, relative
+     * to the deck plane, eased by {@code rise}, see {@link BoardBridgeSlope#eased}).
      */
-    private static float underside(BoardScene.Tile tile, List<BoardSurface.Face> under, float rise, Vector3 p) {
-        return BoardBridge.deckZ(tile) + BoardBridgeSlope.eased(BoardSurface.sampleHeight(under, p.x, p.y, 0), rise)
-              - BoardBridge.SLAB * BoardGeometry.hexScale();
+    private static float underside(BoardScene.Tile tile, List<BoardSurface.Face> under, float rise, float depth, Vector3 p) {
+        return BoardBridge.deckZ(tile) + BoardBridgeSlope.eased(BoardSurface.sampleHeight(under, p.x, p.y, 0), rise) - depth;
     }
 
     /**
@@ -394,7 +397,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
 
     BoardBridge.Shape withDeck(BoardScene scene, BoardScene.Tile tile, BoardBridge.Deck deck,
           TerrainLod lod, Map<Coords, BoardSurface> surfaces, boolean columns) {
-        var support = BoardBridge.guideway(tile) ? BoardRail.guideway(scene, tile) : BoardBridgeSlope.build(tile, deck, this);
+        var support = BoardBridge.guideway(tile) ? BoardRail.guideway(scene, tile) : BoardBridgeSlope.build(tile, deck, this, lod);
         return withPiers(scene, tile, deck, support, lod, surfaces, columns, easedExits);
     }
 
@@ -421,6 +424,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
     static BoardBridgeFooting build(BoardScene scene, BoardScene.Tile tile, TerrainLod lod,
           Map<Coords, BoardSurface> surfaces, boolean columns) {
         float level = BoardBridge.deckLevel(tile);
+        boolean military = BoardBridge.family(tile) == BoardBridge.Family.MILITARY;
         if (BoardBridge.guideway(tile)) {
             return new BoardBridgeFooting(BoardBridge.shape(BoardScene.Surface.CONCRETE, level, List.of()),
                   List.of(0f, 0f, 0f, 0f, 0f, 0f), 0, 0, 0, Map.of());
@@ -453,6 +457,11 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
             if (curve != null) { bankCurves.put(d, curve); }
             // A bare bank gets a loose apron (GpuRoads.deckPatches), never over pavement.
             if (bare && next.surface() != BoardScene.Surface.CONCRETE) { bareExits |= 1 << d; }
+            if (military) {
+                lengths.add(landing(faces, scene, tile, next, d, gate, along, across, half, lane, bank) / scale);
+                bend(faces, firstFace, tile.coords(), d, curve, gate, along);
+                continue;
+            }
             if (BoardRoadGrade.ground(next) < level) {
                 solidExits |= 1 << d;
                 lengths.add((half * .5f + block.size().y * scale) / scale);
@@ -461,19 +470,9 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
                       curve, !columns);
                 continue;
             }
-            float reach = BoardRelief.metres(1);
-            boolean firm = false;
-            // The widened terminal blocks also need firm bank underneath. Loose rocks are not foundations.
-            for (; reach < half * .9f; reach += BoardRelief.metres(.25f)) {
-                firm = true;
-                for (int i = -4; i <= 4; i++) {
-                    var p = new Vector3(gate).mulAdd(along, reach)
-                          .mulAdd(across, (lane + block.size().x * TERMINAL_WIDTH_SCALE * scale) * i / 4);
-                    firm &= (bank.columns() || bank.relief.clearance(p.x, p.y) >= BoardRelief.metres(.5f))
-                          && Float.isFinite(BoardSurface.sampleHeight(ground, p.x, p.y, Float.NaN));
-                }
-                if (firm) { break; }
-            }
+            // The widened terminal blocks also need firm bank underneath.
+            float reach = firm(bank, gate, along, across, lane + block.size().x * TERMINAL_WIDTH_SCALE * scale, half * .9f);
+            boolean firm = reach < half * .9f;
             int edge = Math.floorMod(1 - d, 6);
             var corner = BoardGeometry.corner(tile.coords(), level, edge);
             var edgeVector = BoardGeometry.corner(tile.coords(), level, edge + 1).sub(corner);
@@ -510,7 +509,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
                 for (int i = 0; i < 2; i++) {
                     float clear = clear(carriageway, gate, along, across, lane, lane + terminalWidth() * scale,
                           reach + length, 2 * i - 1);
-                    stops[i] = MathUtils.clamp(clear - length, 0, reach);
+                    stops[i] = Math.clamp(clear - length, 0, reach);
                 }
             }
             boolean concreteGrade = !bare && bank.ramps != 0 && next.surface() == BoardScene.Surface.CONCRETE;
@@ -592,7 +591,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
                     prism(faces, previous[low], row[low], row[high], previous[high],
                           -BoardBridge.SLAB * scale, 0, BoardBridge.Part.TOP);
                 }
-                float rail = 2.5f * scale;
+                float rail = BoardBridgeMesh.PARAPET * scale;
                 if (t <= terminals[0] && !walled[0]) {
                     prism(faces, previous[0], row[0], row[1], previous[1], 0, rail, BoardBridge.Part.STRUCTURE);
                 }
@@ -604,12 +603,16 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
                 // behind the faces the road's reserved ground casts on that line (BoardRoadGrade#region).
                 if (ramp) {
                     var inset = new Vector3(across).scl(BoardRelief.metres(.05f));
-                    side(faces, new Vector3(previous[0]).add(inset), new Vector3(row[0]).add(inset), bottom);
-                    side(faces, new Vector3(row[3]).sub(inset), new Vector3(previous[3]).sub(inset), bottom);
+                    side(faces, new Vector3(previous[0]).add(inset), new Vector3(row[0]).add(inset), bottom, null);
+                    side(faces, new Vector3(row[3]).sub(inset), new Vector3(previous[3]).sub(inset), bottom, null);
                 }
                 previous = row;
             }
             bend(faces, firstFace, tile.coords(), d, curve, gate, along);
+            if (!ramp) {
+                breast(faces, start, along, across, lowest(ground(scene, tile, lod, surfaces, columns).groundFaces(),
+                      BoardGeometry.groundZ(tile)));
+            }
             for (int side : new int[] { -1, 1 }) {
                 if (walled[(side + 1) / 2]) { continue; }
                 terminal(faces, block.shape(), start, end, stops[(side + 1) / 2], reach, side, ground, !bare, climb,
@@ -618,6 +621,58 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
         }
         return new BoardBridgeFooting(BoardBridge.shape(BoardScene.Surface.CONCRETE, level, faces),
               List.copyOf(lengths), bareExits, solidExits, columns ? 0 : solidExits, Map.copyOf(bankCurves));
+    }
+
+    /**
+     * The least reach past the gate, from a metre up to {@code limit}, where firm ground carries a landing {@code width}
+     * either side; loose rocks are no foundation. Not below {@code limit} where none does.
+     */
+    private static float firm(BoardSurface bank, Vector3 gate, Vector3 along, Vector3 across, float width, float limit) {
+        var ground = bank.foundation();
+        float reach = BoardRelief.metres(1);
+        for (; reach < limit; reach += BoardRelief.metres(.25f)) {
+            boolean firm = true;
+            for (int i = -4; i <= 4; i++) {
+                var p = new Vector3(gate).mulAdd(along, reach).mulAdd(across, width * i / 4);
+                firm &= (bank.columns() || bank.relief.clearance(p.x, p.y) >= BoardRelief.metres(.5f))
+                      && Float.isFinite(BoardSurface.sampleHeight(ground, p.x, p.y, Float.NaN));
+            }
+            if (firm) { break; }
+        }
+        return reach;
+    }
+
+    /**
+     * A military deck's end on its bank ({@link BoardBridgeMilitary#landing}): the span runs on to the first firm ground
+     * and its ramp over the inset half of the hex, in one plane with a road's grade; its toe lies on the ground or that
+     * road. Against a bare bank standing above it only the planks run on, into the slope. Returns its reach.
+     */
+    private static float landing(List<BoardBridge.Facet> faces, BoardScene scene, BoardScene.Tile tile, BoardScene.Tile next,
+          int d, Vector3 gate, Vector3 along, Vector3 across, float half, float lane, BoardSurface bank) {
+        float scale = BoardGeometry.hexScale();
+        boolean overhangs = BoardBridge.overhangs(tile, next, d);
+        float firm = firm(bank, gate, along, across, lane + BoardBridgeMilitary.EDGE * scale, half * .65f);
+        float reach = overhangs ? Math.max(firm + BoardRelief.metres(2), (1 - BoardRoadGrade.BRIDGE_START) * half) : firm;
+        var toe = new Vector3(gate).mulAdd(along, reach);
+        if (overhangs) { toe.z = BoardSurface.sampleHeight(bank.foundation(), toe.x, toe.y, BoardGeometry.groundZ(next)) + .3f * scale; }
+        BoardBridgeMilitary.landing(faces, tile, d, lane / scale, overhangs ? firm / scale : 0, reach / scale, gate.z, toe.z,
+              bank.foundation());
+        return reach;
+    }
+
+    /**
+     * The abutment's breast wall under a deck's level end, whose edge row at the bank is {@code edge}: a block a little
+     * wider than the deck, from the arch's springing back to the hex edge and from the kerbs down into the ground.
+     */
+    private static void breast(List<BoardBridge.Facet> faces, Vector3[] edge, Vector3 along, Vector3 across, float ground) {
+        float scale = BoardGeometry.hexScale(), slab = -BoardBridge.SLAB * scale;
+        var out = new Vector3(across).scl(BREAST * scale);
+        var back = new Vector3(along).scl(-BoardBridgeSoffit.ABUTMENT * scale);
+        Vector3 left = new Vector3(edge[0]).sub(out), right = new Vector3(edge[3]).add(out);
+        Vector3 nearLeft = new Vector3(left).add(back), nearRight = new Vector3(right).add(back);
+        support(faces, List.of(nearLeft, left, right, nearRight), ground - BoardRelief.metres(.05f), slab);
+        prism(faces, nearLeft, left, edge[0], new Vector3(edge[0]).add(back), slab, BoardBridgeMesh.KERB * scale, BoardBridge.Part.STRUCTURE);
+        prism(faces, new Vector3(edge[3]).add(back), edge[3], right, nearRight, slab, BoardBridgeMesh.KERB * scale, BoardBridge.Part.STRUCTURE);
     }
 
     /**
@@ -632,7 +687,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
     private static boolean[] wings(List<BoardBridge.Facet> faces, List<BoardSurface.Face> ground, Vector3 gate,
           Vector3 along, Vector3 across, float lane, float width, float run, float reach, float bottom, float step,
           UnaryOperator<Vector3> place) {
-        float rail = 2.5f * BoardGeometry.hexScale();
+        float rail = BoardBridgeMesh.PARAPET * BoardGeometry.hexScale();
         // From just behind the rail's inner face to just past the slab's edge, where the bank's cut face stands.
         float inner = lane + BoardRelief.metres(.03f), outer = width + BoardRelief.metres(.1f);
         boolean[] walled = new boolean[2];
@@ -685,7 +740,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
             var q = place.apply(new Vector3(p).mulAdd(across, side * (inner + (outer - inner) * share)));
             rise = Math.max(rise, BoardSurface.sampleHeight(ground, q.x, q.y, Float.NEGATIVE_INFINITY) - base);
         }
-        float top = base + rise + BoardRelief.metres(.15f) * Math.min(1, rise / (2.5f * BoardGeometry.hexScale()));
+        float top = base + rise + BoardRelief.metres(.15f) * Math.min(1, rise / (BoardBridgeMesh.PARAPET * BoardGeometry.hexScale()));
         return new float[] { u, base, cut > 0 ? top : Float.NaN };
     }
 
@@ -718,9 +773,18 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
 
     /** A structural quad wound to face {@code out}. */
     private static void facing(List<BoardBridge.Facet> faces, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 out) {
+        facing(faces, a, b, c, d, out, BoardBridge.Part.STRUCTURE, null);
+    }
+
+    static void facing(List<BoardBridge.Facet> faces, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 out,
+          BoardBridge.Part part, BoardBridge.Finish finish) {
         var normal = new Vector3(c).sub(a).crs(new Vector3(d).sub(b));
-        if (normal.dot(out) >= 0) { quad(faces, a, b, c, d, BoardBridge.Part.STRUCTURE); }
-        else { quad(faces, d, c, b, a, BoardBridge.Part.STRUCTURE); }
+        if (normal.dot(out) >= 0) { quad(faces, a, b, c, d, part, finish); }
+        else { quad(faces, d, c, b, a, part, finish); }
+    }
+
+    private static float lowest(List<BoardSurface.Face> ground, float none) {
+        return (float) ground.stream().mapToDouble(f -> Math.min(f.a().z, Math.min(f.b().z, f.c().z))).min().orElse(none);
     }
 
     /** Half the carriageway of the tile's deck toward {@code d}, world units: a road and rail corridor's or a road's. */
@@ -811,7 +875,7 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
                         bent.add(placed.computeIfAbsent(point, p -> bent(road, owner, direction, p)));
                     }
                     for (int i = 1; i + 1 < bent.size(); i++) {
-                        BoardBridge.triangle(faces, bent.getFirst(), bent.get(i), bent.get(i + 1), face.part(), face.colour());
+                        BoardBridge.triangle(faces, bent.getFirst(), bent.get(i), bent.get(i + 1), face.part(), face.finish());
                     }
                 }
             }
@@ -911,8 +975,8 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
         for (int k = 0; k < count; k++) {
             var upper = rows.get(k);
             var lower = rows.get(k + 1);
-            prism(faces, upper[0], lower[0], lower[1], upper[1], 0, 2.5f * scale, BoardBridge.Part.STRUCTURE);
-            prism(faces, upper[2], lower[2], lower[3], upper[3], 0, 2.5f * scale, BoardBridge.Part.STRUCTURE);
+            prism(faces, upper[0], lower[0], lower[1], upper[1], 0, BoardBridgeMesh.PARAPET * scale, BoardBridge.Part.STRUCTURE);
+            prism(faces, upper[2], lower[2], lower[3], upper[3], 0, BoardBridgeMesh.PARAPET * scale, BoardBridge.Part.STRUCTURE);
         }
         // The connected bank already owns the level road beneath the terminal blocks. Extending
         // another asphalt slab across it lets the bank's paint and tyre wear show through the slab.
@@ -1089,18 +1153,28 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
      * by the existing deck.
      */
     private static void support(List<BoardBridge.Facet> faces, List<Vector3> ring, float bottom, float underside) {
+        support(faces, ring, bottom, underside, null);
+    }
+
+    static void support(List<BoardBridge.Facet> faces, List<Vector3> ring, float bottom, float underside, BoardBridge.Finish finish) {
         var top = ring.stream().map(p -> new Vector3(p).add(0, 0, underside)).toList();
-        for (int i = 0; i < top.size(); i++) { side(faces, top.get(i), top.get((i + 1) % top.size()), bottom); }
+        for (int i = 0; i < top.size(); i++) { side(faces, top.get(i), top.get((i + 1) % top.size()), bottom, finish); }
     }
 
     /** One face of a support's side from p to q (its outside on the right), down to {@code bottom}; see {@link #support}. */
-    private static void side(List<BoardBridge.Facet> faces, Vector3 p, Vector3 q, float bottom) {
+    private static void side(List<BoardBridge.Facet> faces, Vector3 p, Vector3 q, float bottom, BoardBridge.Finish finish) {
         quad(faces, p, new Vector3(p.x, p.y, Math.min(bottom, p.z)), new Vector3(q.x, q.y, Math.min(bottom, q.z)), q,
-              BoardBridge.Part.STRUCTURE);
+              BoardBridge.Part.SIDE, finish);
     }
 
     private static void prism(List<BoardBridge.Facet> faces, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
           float low, float high, BoardBridge.Part top) {
+        prism(faces, a, b, c, d, low, high, top, null);
+    }
+
+    /** The block over abcd; null for {@code top}: something else already covers it. */
+    static void prism(List<BoardBridge.Facet> faces, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+          float low, float high, BoardBridge.Part top, BoardBridge.Finish finish) {
         var lower = new Vector3[4];
         var upper = new Vector3[4];
         var corners = List.of(a, b, c, d);
@@ -1108,16 +1182,21 @@ record BoardBridgeFooting(BoardBridge.Shape shape, List<Float> lengths, int bare
             lower[i] = new Vector3(corners.get(i)).add(0, 0, low);
             upper[i] = new Vector3(corners.get(i)).add(0, 0, high);
         }
-        quad(faces, upper[0], upper[1], upper[2], upper[3], top);
-        quad(faces, lower[3], lower[2], lower[1], lower[0], BoardBridge.Part.STRUCTURE);
+        if (top != null) { quad(faces, upper[0], upper[1], upper[2], upper[3], top, finish); }
+        quad(faces, lower[3], lower[2], lower[1], lower[0], BoardBridge.Part.STRUCTURE, finish);
         for (int i = 0; i < 4; i++) {
             int n = (i + 1) % 4;
-            quad(faces, upper[i], lower[i], lower[n], upper[n], BoardBridge.Part.STRUCTURE);
+            quad(faces, upper[i], lower[i], lower[n], upper[n], BoardBridge.Part.STRUCTURE, finish);
         }
     }
 
     private static void quad(List<BoardBridge.Facet> faces, Vector3 a, Vector3 b, Vector3 c, Vector3 d, BoardBridge.Part part) {
-        BoardBridge.triangle(faces, a, b, c, part);
-        BoardBridge.triangle(faces, a, c, d, part);
+        quad(faces, a, b, c, d, part, null);
+    }
+
+    static void quad(List<BoardBridge.Facet> faces, Vector3 a, Vector3 b, Vector3 c, Vector3 d, BoardBridge.Part part,
+          BoardBridge.Finish finish) {
+        BoardBridge.triangle(faces, a, b, c, part, finish);
+        BoardBridge.triangle(faces, a, c, d, part, finish);
     }
 }

@@ -2,15 +2,15 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import jakarta.annotation.Nullable;
-import megamek.client.ui.gdx.UiKit;
-import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.toolkit.UiKit;
+import megamek.client.ui.toolkit.UiTheme;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
-import megamek.client.ui.widgets.Vector2;
+import org.megamek.render.math.Vector2;
 
 /**
  * A unit's changed starting setup on an amber tag. Collapsed, it names the changes in short ("MASC OFF · +1"); while

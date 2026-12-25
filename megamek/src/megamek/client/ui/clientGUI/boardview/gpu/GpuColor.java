@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.Color;
+import org.megamek.render.math.Color;
 
 /** Exact sRGB input/output boundaries; matches color-space.glsl. Alpha and material data are never transformed. */
 final class GpuColor {
@@ -25,16 +25,6 @@ final class GpuColor {
     static Color linear(Color display) {
         Color result = linear(display.r, display.g, display.b);
         result.a = display.a;
-        return result;
-    }
-
-    /** A HUD colour as the board's renderers take it. */
-    static Color gdx(megamek.client.ui.widgets.Color hud) {
-        Color result = new Color();
-        result.r = hud.r;
-        result.g = hud.g;
-        result.b = hud.b;
-        result.a = hud.a;
         return result;
     }
 

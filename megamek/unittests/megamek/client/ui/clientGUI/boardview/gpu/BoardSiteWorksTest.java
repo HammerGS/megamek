@@ -77,13 +77,13 @@ class BoardSiteWorksTest {
         assertTrue(parts.get(BoardElevator.Part.PIT).stream().anyMatch(face -> face.a().z < ground - BoardRelief.metres(1)),
               "The pit is sunk below the ground beside it");
         assertTrue(machine.wear(machine.joints().getFirst())
-              > machine.wear(new com.badlogic.gdx.math.Vector3(BoardGeometry.center(CENTER, 0)).add(0, 0, top)),
+              > machine.wear(new org.megamek.render.math.Vector3(BoardGeometry.center(CENTER, 0)).add(0, 0, top)),
               "Wear gathers at the lift's joints, not on its clean paint");
         var unraised = BoardElevator.build(scene, CENTER, top, List.of()).parts();
         assertTrue(unraised.entrySet().stream().allMatch(part -> part.getValue().isEmpty()
                     == (part.getKey() != BoardElevator.Part.PLATE && part.getKey() != BoardElevator.Part.HAZARD)),
               "A platform with no walls below it shows its top alone: diamond plate inside a striped band");
-        // A moving platform's lift is built from its raised walls at each height it passes (GpuTerrain#present).
+        // A moving platform's lift is built from its raised walls at each height it passes.
         float rising = ground + BoardRelief.metres(.3f);
         var low = BoardElevator.build(scene, CENTER, rising, walls).parts();
         assertFalse(low.get(BoardElevator.Part.STEEL).isEmpty(), "Barely risen, it already stands on its deck");

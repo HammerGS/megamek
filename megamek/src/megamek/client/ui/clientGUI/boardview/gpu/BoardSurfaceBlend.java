@@ -7,14 +7,15 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
+import org.megamek.render.math.Vector3;
 
 /** Surface cover at a world position. Rendering and grass placement query the same immutable board snapshot. */
 public final class BoardSurfaceBlend {
     static final float WIDTH_METRES = 7f;
+    private static final float SAND_DEPTH_METRES = 1.2f;
     /** The farthest the receiving ground reaches up a column above its foot; its tongues reach a fifth of it to all. */
     static final float FOOT_METRES = 2.7f;
     /** How far lava, molten or crusted, melts snow and burns turf beside it. */
@@ -155,7 +156,7 @@ public final class BoardSurfaceBlend {
     private static Cover cover(BoardScene.Tile tile, float z) {
         Cover top = cover(tile);
         if (top.sand() == 0 || tile.surface() == BoardScene.Surface.SAND || tile.liquid().present()) { return top; }
-        float exposed = BoardRelief.smooth((BoardGeometry.groundZ(tile) - z) / BoardRelief.metres(1.2f));
+        float exposed = BoardRelief.smooth((BoardGeometry.groundZ(tile) - z) / BoardRelief.metres(SAND_DEPTH_METRES));
         if (exposed <= 0) { return top; }
         if (exposed == 1 && top.interpolation() == 0 && top.sand() + top.weight(tile.surface()) == 1) {
             return solid(tile.surface());
@@ -182,17 +183,15 @@ public final class BoardSurfaceBlend {
     }
 
     static boolean natural(BoardScene.Tile tile) {
-        return naturalBank(tile) && !tile.slab();
+        return naturalBank(tile) && !tile.slab() && !tile.frozen();
     }
 
-    // A building occupies the top of its hex. Its exposed earthen sides keep their soil and turf.
+    // Buildings and land ice cover the top. The exposed bank keeps its underlying terrain layers.
     static boolean naturalBank(BoardScene.Tile tile) {
-        return tile != null && !tile.ultraSublevel() && !tile.backdrop().present()
-              && !tile.liquid().present() && !tile.liquid().volcanic() && !tile.frozen()
-              && (tile.roadExits() == 0 || BoardRoad.rendered(tile)) && tile.surface() != BoardScene.Surface.CONCRETE;
+        return blendable(tile) && !tile.liquid().volcanic() && tile.surface() != BoardScene.Surface.CONCRETE;
     }
 
-    /** Land ice is a coat over its ground (GpuIceShader), so that ground blends like any other. */
+    /** Land ice is a coat over its ground, so that ground blends like any other. */
     private static boolean blendable(BoardScene.Tile tile) {
         return tile != null && !tile.ultraSublevel() && !tile.backdrop().present()
               && (!tile.liquid().present() || tile.liquid().volcanic() && !tile.frozen())
@@ -234,7 +233,7 @@ public final class BoardSurfaceBlend {
 
     private static boolean contact(BoardScene.Tile a, BoardScene.Tile b) {
         if (!blendable(b)) { return false; }
-        if (a.liquid().present() && !a.liquid().volcanic()) {
+        if (aqueous(a)) {
             // The bank includes the submerged continuation of higher land, including tall cliffs.
             return natural(b) && (b.elevation() >= a.elevation()
                   || BoardGeometry.tuning().stepsBetweenTops() && a.elevation() - b.elevation() == 1);
@@ -259,12 +258,9 @@ public final class BoardSurfaceBlend {
         return new Sampler(scene, owner).sample(x, y, z);
     }
 
-    private static boolean aqueous(BoardScene.Tile tile) {
+    /** Both open and frozen pools have exposed banks and a bed beneath their surface. */
+    static boolean aqueous(BoardScene.Tile tile) {
         return tile != null && tile.liquid().present() && !tile.liquid().volcanic();
-    }
-
-    private static boolean water(BoardScene.Tile tile) {
-        return aqueous(tile) && !tile.frozen();
     }
 
     /**
@@ -273,11 +269,11 @@ public final class BoardSurfaceBlend {
      * returns its earlier answer. Every result equals the single static query.
      */
     static final class Sampler {
-        private record Position(float x, float y, float z) { }
+        private record Position(float x, float y, float z, float coverZ) { }
 
         /** Point-independent facts about one tile; the arrays keep the query order: itself, then directions 0-5. */
         private record Contacts(boolean blendable, boolean water, boolean ownerContact, BoardScene.Tile[] touching,
-              int bedFamily, BoardScene.Tile[] pools, BoardScene.Tile[] lava) { }
+              int bedFamily, boolean descending, BoardScene.Tile[] pools, BoardScene.Tile[] lava) { }
 
         private final BoardScene scene;
         private final BoardScene.Tile owner;
@@ -293,49 +289,76 @@ public final class BoardSurfaceBlend {
             this.owner = owner;
             coast = BoardConcrete.of(scene);
             blendableOwner = blendable(owner);
-            waterOwner = water(owner);
+            waterOwner = aqueous(owner);
             spans = spans(scene, owner);
         }
 
         Cover sample(float x, float y, float z) {
-            Position key = new Position(x, y, z);
+            Position key = new Position(x, y, z, z);
             Cover cover = ground.get(key);
             if (cover == null) {
-                cover = scorched(onto(sampleGround(x, y, z).cut(), x, y, z), x, y, z);
+                cover = cutGround(x, y, z, z);
                 ground.put(key, cover);
             }
             return cover;
         }
 
+        private Cover cutGround(float x, float y, float z, float coverZ) {
+            return scorched(onto(sampleGround(x, y, z, coverZ).cut(), x, y, z), x, y, z);
+        }
+
+        // On a dry face the UVs give metres above the foot and below the rim. Sand follows a bank
+        // down from its crest, thinning at the foot and on exposed rock. Both sides of a hex edge
+        // must query the same layer, even when only one side has sand.
+        private static float sandHeight(TerrainVertex v) {
+            float z = v.position.z;
+            if (v.color.b <= .375f || v.color.b > .5f) { return z; }
+            float cover = (1 - v.color.g) * v.uv.y * BoardRelief.smooth(v.uv.x / SAND_DEPTH_METRES);
+            return z + BoardRelief.metres(cover);
+        }
+
+        Cover sample(TerrainVertex v) {
+            return sample(v.position.x, v.position.y, v.position.z);
+        }
+
+        Cover sampleCliff(TerrainVertex v) {
+            var p = v.position;
+            return sampleCliff(new Position(p.x, p.y, p.z, sandHeight(v)));
+        }
+
         /** sampleCliff before the ground below is cut back by height, with that ground's share (Footing). */
-        Footing sampleFoot(float x, float y, float z) {
+        Footing sampleFoot(TerrainVertex v) {
+            float x = v.position.x, y = v.position.y, z = v.position.z;
             var at = blendableOwner ? BoardGeometry.tile(scene, x, y) : null;
             if (at == null || at.liquid().present() && !at.liquid().volcanic()) {
                 return new Footing(sampleCliff(x, y, z), NO_FOOT, NO_FOOT);
             }
             // A dry column takes the ground's query, as sampleColumn does.
-            var sampled = sampleGround(x, y, z);
+            var sampled = sampleGround(x, y, z, sandHeight(v));
             return new Footing(scorched(onto(sampled.uncut(), x, y, z), x, y, z), scorched(sampled.foot(), x, y, z),
                   scorched(sampled.kept(), x, y, z));
         }
 
         Cover sampleCliff(float x, float y, float z) {
-            Position key = new Position(x, y, z);
+            return sampleCliff(new Position(x, y, z, z));
+        }
+
+        private Cover sampleCliff(Position key) {
             Cover cover = cliffs.get(key);
             if (cover == null) {
                 // A dry column takes the ground's query (#sample), which lava's heat has already reached.
-                cover = sampleColumn(x, y, z);
+                cover = sampleColumn(key.x, key.y, key.z, key.coverZ);
                 cliffs.put(key, cover);
             }
             return cover;
         }
 
-        private Sampled sampleGround(float x, float y, float z) {
+        private Sampled sampleGround(float x, float y, float z, float coverZ) {
             if (!blendableOwner && !waterOwner) { return Sampled.of(cover(owner, z)); }
             var at = BoardGeometry.tile(scene, x, y);
             if (at == null) { return Sampled.of(cover(owner, z)); }
             Contacts around = contacts(at);
-            if (!around.blendable() && (!at.liquid().present() || at.frozen())) { return Sampled.of(cover(owner, z)); }
+            if (!around.blendable() && !around.water()) { return Sampled.of(cover(owner, z)); }
             // A raised bank can project just outside the pool's hex. Continue its surface to the
             // displaced rim instead of exposing the water tile's nominal cover over the valley.
             if (waterOwner && natural(at) && at.elevation() < owner.elevation() && z > BoardGeometry.groundZ(at)) {
@@ -346,7 +369,7 @@ public final class BoardSurfaceBlend {
                 return Sampled.of(cover(owner, z));
             }
             if (around.water()) { return Sampled.of(sampleWater(at, around, x, y, z)); }
-            return sampleAt(at, around, cover(owner, z), x, y, z, false);
+            return sampleAt(at, around, cover(owner, coverZ), x, y, z, coverZ, false);
         }
 
         /**
@@ -373,11 +396,13 @@ public final class BoardSurfaceBlend {
             return cover;
         }
 
-        private Cover sampleColumn(float x, float y, float z) {
+        private Cover sampleColumn(float x, float y, float z, float coverZ) {
             if (!blendableOwner) { return scorched(cover(owner, z), x, y, z); }
             var at = BoardGeometry.tile(scene, x, y);
             if (at == null) { return cover(owner, z); }
-            if (!at.liquid().present() || at.liquid().volcanic()) { return sample(x, y, z); }
+            if (!at.liquid().present() || at.liquid().volcanic()) {
+                return coverZ == z ? sample(x, y, z) : cutGround(x, y, z, coverZ);
+            }
             BoardScene.Tile column = null;
             float nearest = Float.POSITIVE_INFINITY;
             for (int direction = -1; direction < 6; direction++) {
@@ -387,7 +412,7 @@ public final class BoardSurfaceBlend {
                 if (distance < nearest) { column = candidate; nearest = distance; }
             }
             return scorched(column == null ? cover(owner, z)
-                  : sampleAt(column, contacts(column), cover(column, z), x, y, z, true).cut(), x, y, z);
+                  : sampleAt(column, contacts(column), cover(column, z), x, y, z, z, true).cut(), x, y, z);
         }
 
         /**
@@ -484,9 +509,9 @@ public final class BoardSurfaceBlend {
         }
 
         private Contacts derive(BoardScene.Tile at) {
-            boolean water = water(at);
+            boolean water = aqueous(at);
             List<BoardScene.Tile> touching = new ArrayList<>(7), pools = new ArrayList<>(7), lava = new ArrayList<>(0);
-            boolean highBank = false;
+            boolean highBank = false, descending = false;
             for (int direction = -1; direction < 6; direction++) {
                 BoardScene.Tile tile = direction < 0 ? at : scene.neighbor(at, direction);
                 if (contact(at, tile)) {
@@ -494,8 +519,9 @@ public final class BoardSurfaceBlend {
                     if (water && tile.elevation() >= at.elevation()) { highBank = true; }
                 }
                 // A graded stream shares a continuous bed just as level pools do. Keep cliffs and falls separate.
-                if (water && water(tile) && (tile.elevation() == at.elevation() || BoardSurface.waterSlope(at, tile))) {
+                if (water && aqueous(tile) && (tile.elevation() == at.elevation() || BoardSurface.waterSlope(at, tile))) {
                     pools.add(tile);
+                    descending |= tile.elevation() < at.elevation();
                 }
                 if (tile != null && tile.liquid().volcanic()) { lava.add(tile); }
             }
@@ -514,7 +540,7 @@ public final class BoardSurfaceBlend {
                 }
             }
             return new Contacts(blendable(at), water, contact(owner, at), touching.toArray(BoardScene.Tile[]::new),
-                  bedFamily, pools.toArray(BoardScene.Tile[]::new), lava.toArray(BoardScene.Tile[]::new));
+                  bedFamily, descending, pools.toArray(BoardScene.Tile[]::new), lava.toArray(BoardScene.Tile[]::new));
         }
 
         /** Water hexes share their bank/bed fields across their boundaries, independently of triangle ownership. */
@@ -525,7 +551,7 @@ public final class BoardSurfaceBlend {
             for (BoardScene.Tile tile : around.pools()) {
                 float amount = 1 - BoardRelief.smooth((distance(tile.coords(), x, y) + width) / (2 * width));
                 if (amount <= .0001f) { continue; }
-                var cover = sampleAt(tile, contacts(tile), cover(tile, z), x, y, z, false).cut();
+                var cover = sampleAt(tile, contacts(tile), cover(tile, z), x, y, z, z, false).cut();
                 for (int family = 0; family < FAMILIES; family++) { weights[family] += amount * cover.weight(family); }
                 interpolation += amount * cover.interpolation();
                 total += amount;
@@ -538,7 +564,8 @@ public final class BoardSurfaceBlend {
             static Sampled of(Cover cover) { return new Sampled(cover, cover, NO_FOOT, NO_FOOT); }
         }
 
-        private Sampled sampleAt(BoardScene.Tile at, Contacts around, Cover fallback, float x, float y, float z, boolean cliff) {
+        private Sampled sampleAt(BoardScene.Tile at, Contacts around, Cover fallback, float x, float y, float z,
+              float coverZ, boolean cliff) {
             float[] weights = new float[FAMILIES];
             float total = 0;
             float interpolation = 0;
@@ -548,7 +575,7 @@ public final class BoardSurfaceBlend {
             float offset = 0;
             float bed = 0;
             int bedFamily = 0;
-            boolean water = at.liquid().present() && !at.liquid().volcanic();
+            boolean water = around.water();
             if (water) {
                 // Extend the neighbouring cover fields to the curved bank. Absolute hex distance would end the blend
                 // before the waterline at a recessed corner, leaving the two banks with a hard radial seam.
@@ -558,6 +585,10 @@ public final class BoardSurfaceBlend {
                     nearest = Math.min(nearest, distance(land.coords(), x, y));
                 }
                 offset = Math.max(0, nearest);
+                // A descending bank can expose the ground under a dune well below the upstream pool.
+                // Match the dry cut at the join and recover the pool's sediment towards the bed.
+                float pool = Math.max(z, at.elevation() * level);
+                coverZ = around.descending() ? BoardRelief.lerp(z, pool, BoardRelief.smooth(offset / width)) : pool;
                 bedFamily = around.bedFamily();
                 float radius = (float) Math.hypot(x - BoardGeometry.centerX(at.coords()), y - BoardGeometry.centerY(at.coords()));
                 float radial = radius / (BoardGeometry.height() * .5f);
@@ -602,9 +633,7 @@ public final class BoardSurfaceBlend {
                     weight *= 1 - BoardRelief.smooth((dz - .35f) / .65f);
                 }
                 if (weight < .0001f) { continue; }
-                // A raised dune exposes its substrate at the foot. Match the column there instead of
-                // projecting its cap onto the bank. A level beach keeps its sand across the recessed bed.
-                Cover cover = cover(tile, water ? Math.max(z, at.elevation() * level) : z);
+                Cover cover = cover(tile, coverZ);
                 float above = water ? 0 : (z - BoardGeometry.groundZ(tile)) / metre;
                 if (above > 0) {
                     lower[receivers] = cover;
