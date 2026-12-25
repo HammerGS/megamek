@@ -151,6 +151,8 @@ final class GpuBoardSource implements BoardSource {
     private final GpuFirePreview preview;
     private final GpuChat chat;
     private final GpuToasts toasts = new GpuToasts(this);
+    /** Published at END_OF_GAME, before the first victory frame. */
+    volatile GpuBattleResults.Model results;
     private final GpuLosResult los = new GpuLosResult(this);
     private final GpuPlayers players = new GpuPlayers(this);
     private final GpuBots bots = new GpuBots(this);
@@ -3215,6 +3217,7 @@ final class GpuBoardSource implements BoardSource {
         }
         if (closed) { return; }
         closed = true;
+        results = null;
         // A closing window always releases the EDT: every pending ask returns the cancelled answer.
         if (detachDialogs != null) {
             detachDialogs.run();

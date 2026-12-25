@@ -1421,6 +1421,17 @@ public final class GpuBoardWindow {
         return tools != null;
     }
 
+    /** EDT: offer both exports without making the player leave the final report or acknowledge victory. */
+    public static boolean showBattleResults(ClientGUI gui, Supplier<CompletableFuture<File>> units,
+          @Nullable Supplier<CompletableFuture<File>> gif, boolean always) {
+        GpuBoardSource source = sourceFor(gui);
+        if (source == null) {
+            return false;
+        }
+        source.results = GpuBattleResults.capture(gui.getClient(), units, gif, always);
+        return true;
+    }
+
     /** EDT: shows the local player's settings natively over this client's battle window; false as above. */
     public static boolean showPlayerSettings(ClientGUI gui) {
         GpuBattleTools tools = battleTools(gui);

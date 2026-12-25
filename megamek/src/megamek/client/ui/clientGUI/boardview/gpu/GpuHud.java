@@ -1403,6 +1403,7 @@ final class GpuHud implements GpuBoardHud {
         boolean initiative = GpuInitiativeCard.showing(shownStatus);
         unitSlot.setVisible(!covered && !staging);
         otherUnitSlot.setVisible(!covered && !staging);
+        phaseSlot.setActor(dock.phaseHeading(phaseHeader.actor()));
         phaseSlot.setVisible(!initiative);
         conditionsSlot.setVisible(!initiative);
         // In deployment the dock carries Deploy, Clear and the placed unit's height, with the same pair over the
