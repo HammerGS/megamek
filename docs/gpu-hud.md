@@ -364,6 +364,12 @@ whether the nameplate key shows every nameplate, the log's open state and the pl
   identities immediately, and chat and notifications remain live.
 - **Log.** A closed log opens for the report phases after the initiative phase and closes again with the next phase
   that is not a report. A log the player opened stays open.
+- **Battle results.** At game end the outcome briefly replaces the phase header. The command dock keeps the result,
+  winner and exports available while the player reviews the board and battle report. Save Units writes the final MUL,
+  including salvage. Export Summary GIF draws the recorded phases on demand. Always opens the GIF chooser once;
+  Never keeps no history. Each button shows progress and the result; hover for the saved path or error.
+  Return to Lobby acknowledges victory when no save is pending. A repeated Done key does not end the review.
+  While other players finish, the exports remain available until the server resets the game.
 - **Playback history.** `GpuBattleView` owns one `GpuPlaybackHistory` over its `UnitPlayback` and hands it to the
   HUD. The board feeds it; the dock's transport, the utility row's speeds, the log's cards and Replay, the playback keys and the
   board's pop-ups all act on it. A review presents a retained shot again and never applies an event, so damage, heat

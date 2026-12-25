@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI;
 
-import java.awt.Component;
 import java.io.File;
 import java.util.Locale;
 import javax.swing.JFileChooser;
@@ -20,18 +19,18 @@ public final class SummaryGifFile {
 
     private SummaryGifFile() { }
 
-    /** Asks the player where to save the GIF; null when they cancel. Swing thread. */
-    public static @Nullable File choose(@Nullable Component parent) {
+    /** Asks the player where to save the GIF; {@code null} when they cancel. Swing thread. */
+    public static @Nullable File choose(ClientGUI gui) {
         GUIPreferences preferences = GUIPreferences.getInstance();
         JFileChooser chooser = new JFileChooser(resolveStartDirectory(preferences.getGifGameSummarySaveDirectory()));
         chooser.setDialogTitle(Messages.getString("ClientGUI.saveGameSummaryGifFileDialog.title"));
-        chooser.setFileFilter(new FileNameExtensionFilter(Messages.getString("ClientGUI.descriptionGIFFiles"),
-              EXTENSION.substring(1)));
-        chooser.setSelectedFile(new File(StringUtil.addDateTimeStamp("combat_summary_") + EXTENSION));
-        if (chooser.showSaveDialog(parent) != JFileChooser.APPROVE_OPTION || chooser.getSelectedFile() == null) {
+        FileNameExtensionFilter filter = new FileNameExtensionFilter(Messages.getString("ClientGUI.descriptionGIFFiles"),
+              EXTENSION.substring(1));
+        chooser.setFileFilter(filter);
+        File file = gui.chooseFile(chooser, filter, true, StringUtil.addDateTimeStamp("combat_summary_") + EXTENSION);
+        if (file == null) {
             return null;
         }
-        File file = chooser.getSelectedFile();
         if (!file.getName().toLowerCase(Locale.ROOT).endsWith(EXTENSION)) {
             file = new File(file.getPath() + EXTENSION);
         }

@@ -43,12 +43,15 @@ import java.util.ServiceLoader;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import megamek.client.Client;
-import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.ClientGUI;
+import megamek.client.ui.clientGUI.GifRecordingMode;
+import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.util.MegaMekController;
@@ -64,6 +67,7 @@ import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.event.player.GamePlayerChatEvent;
 import megamek.common.game.GameTurn;
+import megamek.common.net.enums.PacketCommand;
 import megamek.common.net.packets.Packet;
 import megamek.common.units.Entity;
 import org.lwjgl.glfw.Callbacks;
@@ -93,6 +97,8 @@ final class VulkanClientCheck {
     private Pose pose;
     private float turnRate, scrolled;
     private boolean wireframe;
+    private boolean victoryReady;
+    private Path gif, mul;
     private final boolean show = Boolean.getBoolean("showWindow");
 
     /** The board camera's view, compared between presented frames. */
@@ -134,10 +140,11 @@ final class VulkanClientCheck {
             // A cold software Vulkan run can spend over two minutes preparing the client and map.
             complete.orTimeout(5, TimeUnit.MINUTES);
             int installed = complete.join();
-            if (installed != 1 || check.step != 14) { throw new AssertionError("Client stopped at " + check.step); }
+            if (installed != 1 || check.step != 21) { throw new AssertionError("Client stopped at " + check.step); }
             System.out.println("Verified Vulkan host, viewport, EID to tactical, unit display, selection, stale and modal guards, "
-                  + "Next, phase keys, shared HUD prompt, window gestures, movement, deployment, firing and report phases");
+                  + "Next, phase keys, shared HUD prompt, window gestures, movement, deployment, firing and battle exports");
         } finally {
+            SystemFileDialog.fake(null);
             VulkanUiCheck.onSwing(check::close);
         }
     }
@@ -284,6 +291,9 @@ final class VulkanClientCheck {
         var client = new Client("Local", "localhost", 0) {
             @Override
             protected void send(Packet packet) {
+                if (packet.command() == PacketCommand.PLAYER_READY && getGame().getPhase().isVictory()) {
+                    victoryReady = true;
+                }
                 movement.sent(packet);
                 deployment.sent(packet);
                 firing.sent(packet);
@@ -300,6 +310,7 @@ final class VulkanClientCheck {
         new MegaMekGUI().createController();
         keys = MegaMekGUI.getKeyDispatcher();
         gui = new VulkanTestClientGUI(client, keys);
+        GUIPreferences.getInstance().setGifGameSummaryRecording(GifRecordingMode.ASK);
         keys.clientGUI = gui;
         gui.initialize();
         game.receiveBoard(0, game.getBoard());
@@ -491,16 +502,67 @@ final class VulkanClientCheck {
             } else if (step == 12 && firing.presented(session, frame)) {
                 step++;
             } else if (step == 13) {
+                // Let the firing tutorial finish before capturing the final report.
+                Group toasts = battle.stage().getRoot().findActor("toast-stack");
+                if (report == REPORTS.size() && !toasts.getChildren().isEmpty()) { return; }
                 // The report phases draw on the board as well. One per frame, no Swing window of the client shows.
                 int phase = report++;
                 VulkanUiCheck.onSwing(() -> {
                     verifyHidden();
-                    if (phase < REPORTS.size()) { gui.getClient().changePhase(REPORTS.get(phase)); }
+                    if (phase < REPORTS.size()) {
+                        gui.getClient().changePhase(REPORTS.get(phase));
+                    } else {
+                        var client = gui.getClient();
+                        client.getGame().end(client.getLocalPlayer().getId(), Player.TEAM_NONE);
+                        client.changePhase(GamePhase.VICTORY);
+                    }
                 });
-                if (phase == REPORTS.size()) {
-                    VulkanUiCheck.onSwing(() -> GpuBoardWindow.closeFor(gui));
-                    step++;
+                if (phase == REPORTS.size()) { step++; }
+            } else if (step == 14) {
+                if (visibleButton(session, "results-gif") == null) { return; }
+                if (battle.hud.isModal()) { throw new AssertionError("Victory blocked the board"); }
+                capture(session, "battle-results");
+                gif = Files.createTempFile("battle-results", ".gif");
+                mul = Files.createTempFile("battle-results", ".mul");
+                gif.toFile().deleteOnExit();
+                mul.toFile().deleteOnExit();
+                SystemFileDialog.fake((request, answer) ->
+                      answer.accept(request.filter().accept(gif.toFile()) ? gif.toFile() : mul.toFile()));
+                button(session, "log-close");
+                step++;
+            } else if (step == 15) {
+                button(session, "results-gif");
+                step++;
+            } else if (step == 16) {
+                button(session, "utility-log");
+                step++;
+            } else if (step == 17) {
+                button(session, "results-units");
+                step++;
+            } else if (step == 18 && visibleButton(session, "dock-main") != null) {
+                VulkanUiCheck.onSwing(VulkanClientCheck::verifyHidden);
+                if (!Files.readString(mul).contains("<survivors>") || ImageIO.read(gif.toFile()) == null) {
+                    throw new AssertionError("The results did not export the player's units and animated map");
                 }
+                VulkanUiCheck.onSwing(() -> {
+                    if (victoryReady || !gui.getClient().getGame().getPhase().isVictory()) {
+                        throw new AssertionError("Review or export acknowledged Victory");
+                    }
+                });
+                capture(session, "battle-results-saved");
+                step++;
+            } else if (step == 19) {
+                Actor announcement = battle.stage().getRoot().findActor("results-announcement");
+                if (announcement.getColor().a > 0) { return; }
+                capture(session, "battle-results-review");
+                button(session, "dock-main");
+                step++;
+            } else if (step == 20) {
+                VulkanUiCheck.onSwing(() -> {
+                    if (!victoryReady) { throw new AssertionError("Return to Lobby did not acknowledge Victory"); }
+                });
+                VulkanUiCheck.onSwing(() -> GpuBoardWindow.closeFor(gui));
+                step++;
             }
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);

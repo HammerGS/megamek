@@ -40,8 +40,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
+import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Enumeration;
@@ -829,9 +831,20 @@ public class EntityListFile {
             return;
         }
 
-        // Open up the file. Produce UTF-8 output.
-        Writer output = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8));
+        try (Writer output = Files.newBufferedWriter(file.toPath())) {
+            writeRecord(output, client, localPlayer, teamAsLiving);
+        }
+    }
 
+    /** Capture the local player's complete MUL before a save dialog can let the game reset. */
+    public static String victoryRecord(Client client) throws IOException {
+        StringWriter output = new StringWriter();
+        writeRecord(output, client, client.getLocalPlayer(), false);
+        return output.toString();
+    }
+
+    private static void writeRecord(Writer output, Client client, Player localPlayer, boolean teamAsLiving)
+          throws IOException {
         // Output the doctype and header stuff.
         output.write("<?xml " + MULParser.VERSION + "=\"1.0\" encoding=\"UTF-8\"?>\n\n");
         output.write('<' + MULParser.ELE_RECORD + ' ' + MULParser.VERSION + "=\"" + MMConstants.VERSION + "\" >");
@@ -945,8 +958,6 @@ public class EntityListFile {
 
         // Finish writing.
         output.write("</" + MULParser.ELE_RECORD + ">\n");
-        output.flush();
-        output.close();
     }
 
     /**

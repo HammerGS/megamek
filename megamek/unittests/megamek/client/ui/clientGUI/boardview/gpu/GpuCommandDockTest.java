@@ -19,16 +19,20 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import megamek.client.lobby.AutoResolveRun.Outcome;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
@@ -134,6 +138,76 @@ class GpuCommandDockTest {
         when(source.physical()).thenReturn(physical);
         when(source.toasts()).thenReturn(toasts);
         when(source.players()).thenReturn(players);
+    }
+
+    @Test
+    void victoryKeepsExportsThroughReviewAndOnlyTheLobbyButtonAcknowledgesIt() {
+        GpuHudTestStage.run(hud -> {
+            var saves = new ArrayList<CompletableFuture<File>>();
+            source.results = new GpuBattleResults.Model(Outcome.VICTORY, "Team 1 won.",
+                  () -> CompletableFuture.completedFuture(new File("team.mul")), () -> {
+                      var save = new CompletableFuture<File>();
+                      saves.add(save);
+                      return save;
+                  }, true);
+            Case victory = playback(GamePhase.VICTORY, round(), (history, round) -> { });
+            Dock dock = dock(hud, victory);
+            for (int[] size : SIZES) {
+                hud.size(size[0], size[1]);
+                show(hud, dock, victory);
+            }
+            assertEquals(1, saves.size());
+            assertTrue(button(dock, "results-gif").isDisabled());
+            assertTrue(button(dock, "dock-main").isDisabled());
+            saves.getFirst().complete(null);
+            show(hud, dock, victory);
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.gif")), caption(dock, "results-gif"));
+            press(hud, dock, victory, "results-gif");
+            saves.getLast().completeExceptionally(new IOException("No space"));
+            show(hud, dock, victory);
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.retryGif")), caption(dock, "results-gif"));
+            press(hud, dock, victory, "results-gif", "results-units");
+            saves.getLast().complete(new File("summary.gif"));
+            show(hud, dock, victory);
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.gifSaved")), caption(dock, "results-gif"));
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.mulSaved")), caption(dock, "results-units"));
+            hud.stage.act(3.1f);
+            for (int[] size : SIZES) {
+                hud.size(size[0], size[1]);
+                show(hud, dock, victory);
+                show(hud, dock, victory);
+                for (String id : List.of("results-gif", "results-units")) {
+                    Label label = button(dock, id).getLabel();
+                    assertTrue(label.getWidth() >= label.getPrefWidth() - .5f, id + " clipped at " + size[0]);
+                }
+            }
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.gif")), caption(dock, "results-gif"));
+            dock.dock().main();
+            assertTrue(ran.isEmpty());
+            press(hud, dock, victory, "dock-main");
+            assertEquals(List.of(DONE), ran);
+        });
+    }
+
+    @Test
+    void waitingForOtherPlayersStillAllowsSavingUnitsWithoutRecordedHistory() {
+        GpuHudTestStage.run(hud -> {
+            source.results = new GpuBattleResults.Model(Outcome.DRAW, "Draw",
+                  () -> CompletableFuture.completedFuture(new File("team.mul")), null, false);
+            var local = new GpuPlayers.PlayerRow(1, "Local", 1, 0, true, true, false, false, false, false,
+                  false, false, false);
+            var base = playback(GamePhase.VICTORY, round(), (history, round) -> { });
+            var p = base.panels();
+            var waiting = new Case(base.status(), new GpuHudData(p.phase(), p.move(), p.fire(), p.physical(),
+                  p.record(), p.preview(), p.chat(), p.toasts(), p.los(), new GpuPlayers.Snapshot(List.of(local))),
+                  base.commands());
+            Dock dock = dock(hud, waiting);
+            show(hud, dock, waiting);
+            assertTrue(button(dock, "results-gif").isDisabled());
+            assertFalse(button(dock, "results-units").isDisabled());
+            assertTrue(button(dock, "dock-main").isDisabled());
+            assertEquals(UiTheme.upper(Messages.getString("ClientGUI.results.waiting")), caption(dock, "dock-main"));
+        });
     }
 
     @Test

@@ -72,7 +72,7 @@ final class GpuCommandDock implements GpuHud.Component {
      */
     private enum Variant {
         INITIATIVE, ENTRY, PLAN, FLIGHT, WAITING, FIRE, PHYSICAL, NO_PHYSICAL, PLAYBACK, GENERIC, STATUS, BOT_ORDERS,
-        GAME
+        GAME, RESULTS
     }
 
     /** The action awaiting an explicit choice beside its triggering button. */
@@ -525,6 +525,7 @@ final class GpuCommandDock implements GpuHud.Component {
     private GamePhase confirmPhase;
     private GpuHud.Inputs inputs;
     private Variant variant = Variant.GENERIC;
+    private GpuBattleResults results;
     private Shape shown;
 
     /**
@@ -1099,6 +1100,12 @@ final class GpuCommandDock implements GpuHud.Component {
             drawer.close();
         }
         this.inputs = inputs;
+        if (results == null && inputs.frame().status().phase().isVictory() && source != null) {
+            var model = source.results;
+            if (model != null) {
+                results = new GpuBattleResults(ui, model);
+            }
+        }
         variant = variant();
         forget();
         GpuHudData panels = inputs.frame().panels();
@@ -1133,7 +1140,7 @@ final class GpuCommandDock implements GpuHud.Component {
               || (phase.isFiring() || phase.isTargeting()) && panels.fire().autoDeclareRemaining() > 0;
         // The movement plan and walk-on step 1 keep their More in place, disabled while nothing in it can be used, so
         // their row never moves.
-        More content = variant == Variant.STATUS || variant == Variant.GAME ? null : more();
+        More content = variant == Variant.STATUS || variant == Variant.GAME || variant == Variant.RESULTS ? null : more();
         boolean planned = variant == Variant.PLAN || variant == Variant.FLIGHT;
         boolean entry = variant == Variant.ENTRY;
         GpuDeploySetup.Choice setup = variant == Variant.GENERIC || entry ? setupChoice() : null;
@@ -1187,6 +1194,12 @@ final class GpuCommandDock implements GpuHud.Component {
             case NO_PHYSICAL -> showNoPhysical();
             case PLAYBACK -> showPlayback();
             case GENERIC -> showGeneric();
+            case RESULTS -> {
+                results.update(root.getWidth() - root.getPadX());
+                boolean waiting = panels.players().players().stream().anyMatch(player -> player.local() && player.done());
+                main(text(waiting ? "ClientGUI.results.waiting" : "GpuBoard.hud.menu.lobby"),
+                      !waiting && enabled(done()) && !results.saving());
+            }
             case STATUS -> showStatus();
             case BOT_ORDERS -> showBotOrders();
             case GAME -> showGame();
@@ -1212,16 +1225,21 @@ final class GpuCommandDock implements GpuHud.Component {
         if (root.getWidth() > 0) {
             root.validate();
         }
-        if (variant == Variant.STATUS || variant == Variant.GAME) { drawer.close(); }
+        if (variant == Variant.STATUS || variant == Variant.GAME || variant == Variant.RESULTS) { drawer.close(); }
         drawer.update(!drawer.isOpen() ? null : drawer.form() == landingForm ? landings()
               : drawer.form() == mineForm ? mining()
               : drawer.form() != null ? launching() : drawer.isPicking() ? maneuvers() : more());
         more.pressed(drawer.isOpen() && drawer.isMenu());
     }
 
+    Actor phaseHeading(Actor normal) {
+        return variant == Variant.RESULTS ? results.announcement : normal;
+    }
+
     /** The variant of the phase and turn (plan C.2). */
     private Variant variant() {
         GpuBattleStatus.Snapshot status = inputs.frame().status();
+        if (status.phase().isVictory() && results != null) { return Variant.RESULTS; }
         GpuHudData panels = inputs.frame().panels();
         GamePhase phase = playbackPhase();
         // Orders for an allied bot go out at once, outside the local turn too, but not while a move plays.
@@ -1483,6 +1501,10 @@ final class GpuCommandDock implements GpuHud.Component {
                 row1.add(counter).minWidth(0).height(PLAIN).padLeft(GAP + 6).padRight(6);
                 row2.add(replay).minWidth(0);
             }
+            case RESULTS -> {
+                headCell.setActor(results.heading).padBottom(10);
+                row1.add(results.exports).growX().minWidth(0);
+            }
             case WAITING, STATUS -> row2.add(waiting).growX().minWidth(0);
             case BOT_ORDERS -> {
                 // The bot's actions; they go out at once. Move to and Add waypoint start a pick on the board.
@@ -1576,7 +1598,7 @@ final class GpuCommandDock implements GpuHud.Component {
               .padTop(travelRow.getCells().isEmpty() ? 0 : GAP);
 
         foot.clearChildren();
-        boolean hasFoot = !shape.space() || shape.steps();
+        boolean hasFoot = shape.variant() != Variant.RESULTS && (!shape.space() || shape.steps());
         footCell.setActor(hasFoot ? foot : null).minHeight(hasFoot ? 26 : 0);
         foot.add(shape.legend() ? legend : footLine).growX().minWidth(0);
         if (shape.variant() == Variant.PLAN && !shape.attack()) {
@@ -3624,7 +3646,12 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /** The main button: BOT_ORDERS starts Move to's pick, which the DONE key does not. */
     private void mainButton() {
-        if (variant == Variant.BOT_ORDERS) {
+        if (variant == Variant.RESULTS) {
+            // A repeated Done key from the previous report must not dismiss the final results.
+            if (!main.isDisabled() && !results.saving()) {
+                run(done());
+            }
+        } else if (variant == Variant.BOT_ORDERS) {
             GpuBotDock.Target target = botTarget();
             if (target != null && source != null && GpuBotDock.routeLocked(target).isEmpty()) {
                 GpuBotDock.moveTo(target, source.botOrders(), state);
