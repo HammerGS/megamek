@@ -35,7 +35,8 @@ final class GpuBoardFacing {
      * the route's ghost when the press is on it: that turns it, though a flight's ghost hangs above another hex.
      */
     boolean begin(Coords at, Coords ghost, Coords preview, int modifiers) {
-        if (frame == null || hud.isModal() || hud.picking() || GpuFacingRing.covers(frame)
+        if (frame == null || hud.isModal() || hud.picking()
+              || GpuFacingRing.covers(frame) && frame.panels().move().traits().flight() == null
               || GpuBoardSource.isMeasurement(GpuBoardClicks.clickModifiers(frame, modifiers))) {
             return false;
         }

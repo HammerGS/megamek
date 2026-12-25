@@ -555,6 +555,8 @@ final class GpuMovePlan implements AutoCloseable {
     private record FlightKey(int entityId, PathKey plan, int velocity, int walk, int run, int fuel, int si,
           @Nullable Coords driftEnd, boolean placing) { }
 
+    private record FlightFacingKey(FlightKey flight, int facing, boolean left, boolean right) { }
+
     /**
      * What a carrier's passengers depend on: its path, the reach its rings may lie in, the hex pick open, and where
      * the game's units stand and ride ({@code units}, a fingerprint, as others move and board during the phase).
@@ -606,6 +608,8 @@ final class GpuMovePlan implements AutoCloseable {
     private int unloading = Entity.NONE;
     private FlightKey flightKey;
     private GpuFlight cachedFlight;
+    private FlightFacingKey pricedFlight;
+    private List<Integer> flightCosts = List.of();
     private final Deque<FlightEdit> flightHistory = new ArrayDeque<>();
     // The nameplates and the hex picker share one search from the actual flight, not the hovered approach.
     private MovePath ramFrom;
@@ -835,7 +839,8 @@ final class GpuMovePlan implements AutoCloseable {
               attacks.shown() == null && facingMatters(entity), reach, mounts,
               held, !planner && (draft.length() > 0 || md.getGear() != MovementDisplay.GEAR_LAND
               || md.isSelectingHex()), placesWalkOn(path), traits, rolls, asks(entity), attacks,
-              planner && facingMatters(entity) && attacks.shown() == null && unloading == Entity.NONE
+              flight != null ? flightFacingCosts(md, path, flight)
+                    : planner && facingMatters(entity) && attacks.shown() == null && unloading == Entity.NONE
                     && !(entity instanceof megamek.common.units.MobileStructure) && !entity.getGame().isOnSpaceMap(entity)
                     ? facingCosts(md, path, key, mode) : List.of());
         if (!next.equals(published)) {
@@ -1080,6 +1085,81 @@ final class GpuMovePlan implements AutoCloseable {
         });
     }
 
+    /** A ring choice rotates at the projected endpoint. Undo takes back all its turns together. */
+    void faceFlightAt(int actor, Coords at, int board, int wanted) {
+        flight(md -> {
+            MovePath path = md.getPlannedMovement();
+            if (actor != entityId || board != path.getFinalBoardId() || !at.equals(path.getFinalCoords())
+                  || wanted == path.getFinalFacing() || wanted < 0 || wanted >= 6) {
+                return;
+            }
+            GpuFlight current = flight(path.getEntity(), path, key(md), false);
+            List<Integer> costs = flightFacingCosts(md, path, current);
+            if (costs.isEmpty() || costs.get(wanted) < 0) {
+                return;
+            }
+            if (!faceManeuver(md, wanted)) {
+                MovePath turned = rotatedFlight(path, wanted);
+                if (turned != null) {
+                    md.plotPath(turned);
+                    recordFlight(md, path, false);
+                }
+            }
+        });
+    }
+
+    /** Price whole headings, not multiples of one turn: a turn can consume a free turn or the last turn in a hex. */
+    private List<Integer> flightFacingCosts(MovementDisplay md, MovePath path, @Nullable GpuFlight flight) {
+        if (flight == null || !path.getEntity().isDeployed() || md.isSettingUpEntry() || md.isSelectingHex()
+              || path.getFinalCoords() == null || ramShown != null || held(md) != null) {
+            return List.of();
+        }
+        boolean standard = !flight.vector() && (available(md, MoveCommand.MOVE_TURN) || flight.spheroid() != null
+              || flight.actions().facing() != ManeuverType.MAN_NONE);
+        boolean left = flight.turnLeft().able()
+              && (flight.vector() ? available(md, MoveCommand.MOVE_TURN_LEFT) : standard);
+        boolean right = flight.turnRight().able()
+              && (flight.vector() ? available(md, MoveCommand.MOVE_TURN_RIGHT) : standard);
+        if (!left && !right) {
+            return List.of();
+        }
+        int facing = path.getFinalFacing();
+        FlightFacingKey key = new FlightFacingKey(flightKey, facing, left, right);
+        if (key.equals(pricedFlight)) {
+            return flightCosts;
+        }
+        List<Integer> costs = new ArrayList<>(6);
+        for (int side = 0; side < 6; side++) {
+            if (side == facing) {
+                costs.add(path.getMpUsed());
+                continue;
+            }
+            boolean allowed = MovePath.getDirection(facing, side) == MoveStepType.TURN_LEFT ? left : right;
+            MovePath turned = allowed ? rotatedFlight(path, side) : null;
+            costs.add(turned == null ? -1 : turned.getMpUsed());
+        }
+        flightCosts = List.copyOf(costs);
+        pricedFlight = key;
+        return flightCosts;
+    }
+
+    private @Nullable MovePath rotatedFlight(MovePath path, int wanted) {
+        MovePath turned = path.clone();
+        int maneuver = GpuFlightActions.facing(path);
+        if (maneuver != ManeuverType.MAN_NONE) {
+            // MegaMek removes a maneuver whole. Replay it before choosing its free exit facing.
+            turned.removeLastStep();
+            Board board = source.currentView().game.getBoard(path.getEntity());
+            turned = maneuvered(turned, maneuver, board != null && board.isGround());
+            if (turned == null) {
+                return null;
+            }
+        }
+        turned.rotatePathfinder(wanted, maneuver != ManeuverType.MAN_NONE, maneuver);
+        // Standard flight can still owe hexes after a legal turn, so the whole move need not be ready to submit.
+        return turned.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL ? null : turned;
+    }
+
     /**
      * EDT: turns the path's end to {@code wanted} as MegaMek's Turn does. A spheroid in atmosphere turns free in place
      * (MoveStep charges it nothing), but MegaMek's display disables its Turn command
@@ -1093,16 +1173,14 @@ final class GpuMovePlan implements AutoCloseable {
             md.faceToward(path.getFinalCoords().translated(wanted), path.getFinalBoardId());
             return;
         }
-        MovePath turned = path.clone();
-        turned.rotatePathfinder(wanted, false, ManeuverType.MAN_NONE);
-        if (vector && turned.length() > path.length()) {
-            boolean left = turned.getStepVector().get(path.length()).getType() == MoveStepType.TURN_LEFT;
+        if (vector) {
+            boolean left = MovePath.getDirection(path.getFinalFacing(), wanted) == MoveStepType.TURN_LEFT;
             if (!available(md, left ? MoveCommand.MOVE_TURN_LEFT : MoveCommand.MOVE_TURN_RIGHT)) {
                 return;
             }
         }
-        if ((turned.length() > path.length())
-              && (turned.getLastStepMovementType() != EntityMovementType.MOVE_ILLEGAL)) {
+        MovePath turned = rotatedFlight(path, wanted);
+        if (turned != null && turned.length() > path.length()) {
             md.plotPath(turned);
         }
     }
@@ -1119,16 +1197,8 @@ final class GpuMovePlan implements AutoCloseable {
             return false;
         }
         FlightEdit maneuver = lastFlightEdit(md);
-        // MegaMek removes a maneuver whole, so it is plotted again and turned (MovementDisplay.addManeuver)
-        MovePath facing = path.clone();
-        facing.removeLastStep();
-        Board board = source.currentView().game.getBoard(path.getEntity());
-        facing = maneuvered(facing, type, (board != null) && board.isGround());
+        MovePath facing = rotatedFlight(path, wanted);
         if (facing == null) {
-            return true;
-        }
-        facing.rotatePathfinder(wanted, true, type);
-        if (facing.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
             return true;
         }
         md.plotPath(facing);
@@ -3023,6 +3093,7 @@ final class GpuMovePlan implements AutoCloseable {
         lastKey = null;
         factsKey = null;
         facingKey = null;
+        pricedFlight = null;
         pricedEnvelope = null;
         envelopeKey = null;
         envelope = MovementDisplay.Envelope.NONE;

@@ -70,6 +70,21 @@ class GpuMoveRouteTest {
     }
 
     @Test
+    void aimingBeforeTheFirstVectorStepKeepsTheCoastingGhostAndItsEndpoint() {
+        var end = new Coords(0, 2);
+        var space = new GpuFlight.Space(end, false, "2 S", null, null, false, null, null);
+        var flight = GpuHudFixtures.with(new GpuFlight(2, 2, 0, 0, 6, 9, 0), Map.of("space", space));
+        var traits = new GpuMovePlan.Traits(false, false, false, 0, false, flight);
+        var move = GpuHudFixtures.with(plan(List.of(), List.of(), List.of(), 0),
+              Map.of("planner", false, "traits", traits));
+        var preview = new GpuFacingRing.Preview(mover.id(), end, 5, false, true);
+        var route = GpuMoveRoute.build(scene, surfaces, move, mover, Entity.NONE, preview);
+        assertEquals(end, route.ghost().arrival().coords());
+        assertEquals(5, route.ghost().arrival().facing());
+        assertNull(route.arrow());
+    }
+
+    @Test
     void aTurnOnAnUpperFloorKeepsBothVerticalLegsAndThePinnedFloor() {
         var here = mover.location().coords();
         var up = new GpuMovePlan.Step(here, 0, 5, 0, GpuMovePlan.Band.WALK, false);
