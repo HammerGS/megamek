@@ -432,6 +432,11 @@ it damages (decals, route markers and building models stay).
 
 ### 2.1 Mouse
 
+On a 3D ground map, hollow white markers show the hexes under airborne movement. For an aerospace fighter they
+include the straight continuation of its remaining velocity; for a VTOL or WiGE they follow only the movement
+preview or plan. Hover a marked hex to connect it to the raised line, then click the ground as usual. The markers
+do not indicate legal stopping points, change turn costs or capture clicks. They fade as the two positions overlap.
+
 1. The HUD's stage gets every press first. A panel takes presses on its whole area; the slots that span the window
    (board labels, target cards, popovers, the Tuning panel) take presses on their widgets only. While a dialog is
    pending, the scrim takes every press.

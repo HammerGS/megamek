@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,6 +33,73 @@ class GpuMoveRouteTest {
         return new GpuMovePlan.Snapshot(true, true, false, mover.id(), GpuMovePlan.Mode.AUTO, false, "", route, hover,
               pins, route.isEmpty() ? null : route.getLast().coords(), facing, 2, 5, EntityMovementType.MOVE_WALK,
               "", true, 0, 0, true, List.of(), true, true, true, Map.of(), Set.of(), 0, false);
+    }
+
+    @Test
+    void groundFlightProjectsBothBeforeAndAfterATurnGateButNotOntoAnotherBoard() {
+        var first = new Coords(0, 1);
+        var gate = new Coords(0, 2);
+        var owed = List.of(new GpuFlight.Owed(first, 0, 3, GpuFlight.Mark.NONE),
+              new GpuFlight.Owed(gate, 0, 3, GpuFlight.Mark.FREE),
+              new GpuFlight.Owed(first, 1, 3, GpuFlight.Mark.FREE));
+        var flight = GpuHudFixtures.with(new GpuFlight(1, 1, 1, 0, 6, 9, 16), Map.of("owed", owed));
+        var traits = new GpuMovePlan.Traits(false, false, false, 0, false, flight);
+        var move = GpuHudFixtures.with(plan(List.of(), List.of(), List.of(), 0),
+              Map.of("planner", false, "traits", traits));
+        var fighter = GpuHudFixtures.with(mover, Map.of("airborne", true, "location",
+              new BoardScene.Waypoint(mover.location().coords(), 5, 3)));
+        var track = BoardFlightGeometry.track(scene, surfaces, move, fighter, null);
+        assertEquals(List.of(first, gate), track.stream().map(BoardFlightGeometry.Projection::hex).toList());
+        var camera = new BoardCamera();
+        camera.resize(1024, 768);
+        camera.reset(scene);
+        var connections = new ArrayList<Float>();
+        GpuBoardMarks.Triangle sink = (a, b, c, color, opacity) -> {
+            if (Math.abs(a.z - c.z) > BoardGeometry.level()) { connections.add(a.y); }
+        };
+        BoardFlightGeometry.guide(scene, surfaces, track, gate, camera.camera, sink);
+        assertFalse(connections.isEmpty());
+        for (float y : connections) {
+            assertEquals(BoardGeometry.centerY(gate), y, BoardGeometry.width() * .05f);
+        }
+        connections.clear();
+        BoardFlightGeometry.guide(scene, surfaces, track, null, camera.camera, sink);
+        assertTrue(connections.isEmpty());
+        camera.setIsometric(false);
+        BoardFlightGeometry.guide(scene, surfaces, track, gate, camera.camera, sink);
+        assertTrue(connections.isEmpty());
+        var low = GpuHudFixtures.with(flight, Map.of("scale", 1));
+        var highMap = GpuHudFixtures.with(move, Map.of("traits", GpuHudFixtures.with(traits, Map.of("flight", low))));
+        assertTrue(BoardFlightGeometry.track(scene, surfaces, highMap, fighter, null).isEmpty());
+    }
+
+    @Test
+    void vtolUsesOnlyDrawnAirborneStepsAndTheLastHeightOverEachHex() {
+        var at = new Coords(0, 1);
+        var level = new GpuMovePlan.Step(at, 0, 2, 3, GpuMovePlan.Band.WALK, true);
+        var climb = new GpuMovePlan.Step(at, 0, 4, 3, GpuMovePlan.Band.WALK, true);
+        var land = new GpuMovePlan.Step(new Coords(0, 2), 0, 0, 3, GpuMovePlan.Band.WALK, false);
+        var move = GpuHudFixtures.with(plan(List.of(), List.of(level, climb, land), List.of(), 3),
+              Map.of("traits", new GpuMovePlan.Traits(true, false, true, 2, false)));
+        var drawn = GpuMoveRoute.build(scene, surfaces, move, mover, Entity.NONE);
+        var track = BoardFlightGeometry.track(scene, surfaces, move, mover, drawn);
+        assertEquals(1, track.size());
+        assertEquals(at, track.getFirst().hex());
+        assertEquals(drawn.legs().get(1).to(), track.getFirst().air());
+        assertTrue(BoardFlightGeometry.track(scene, surfaces, move, mover, null).isEmpty());
+
+        var camera = new BoardCamera();
+        camera.resize(1024, 768);
+        camera.reset(scene);
+        var ground = track.getFirst().ground();
+        BoardFlightGeometry.guide(scene, surfaces, track, at, camera.camera, (a, b, c, color, opacity) -> {
+            for (var point : List.of(a, b, c)) {
+                if (point.z <= ground.z + BoardGeometry.level()) {
+                    assertTrue(point.dst(ground) < BoardGeometry.width() / 4,
+                          "Only the board hover should outline the ground hex");
+                }
+            }
+        });
     }
 
     @Test
