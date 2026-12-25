@@ -10,6 +10,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuMoveRoute.onGround;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -29,6 +30,79 @@ final class BoardFlightGeometry {
     static final Color AMBER = new Color(1, .72f, .30f, 1);
 
     private BoardFlightGeometry() { }
+
+    record Projection(Coords hex, Vector3 ground, Vector3 air) { }
+
+    /** Project only movement the board draws, never the movement envelope or a guessed continuation for a VTOL. */
+    static List<Projection> track(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
+          BoardScene.Unit moving, GpuMoveRoute drawn) {
+        GpuFlight flight = move.traits().flight();
+        if (flight != null && (flight.scale() <= 1 || flight.space() != null || flight.actions().run() != null
+              || flight.actions().landing().shown() != null)) {
+            return List.of();
+        }
+        if (flight == null && (drawn == null || !move.traits().elevates())) { return List.of(); }
+
+        // Turns and changes of elevation can repeat a hex. Keep one marker, at the last height there.
+        var levels = new LinkedHashMap<Coords, Float>();
+        if (drawn != null) {
+            for (var step : move.route().isEmpty() ? move.hover() : move.route()) {
+                if (step.boardId() != scene.boardId()) { continue; }
+                if (step.airborne() && step.band() != GpuMovePlan.Band.JUMP) {
+                    levels.put(step.coords(), step.level());
+                } else {
+                    levels.remove(step.coords());
+                }
+            }
+        }
+        if (flight != null) {
+            var from = origin(scene, moving, move.route());
+            if (scene.tile(from.coords()) != null) {
+                for (var hex : flight.owed()) {
+                    if (hex.boardId() != scene.boardId() || scene.tile(hex.coords()) == null) { break; }
+                    levels.put(hex.coords(), from.elevation());
+                }
+            }
+        }
+        levels.remove(moving.location().coords());
+        List<Projection> track = new ArrayList<>();
+        levels.forEach((hex, level) -> {
+            var tile = scene.tile(hex);
+            if (tile == null || level <= tile.elevation()) { return; }
+            var ground = GpuMoveRoute.on(scene, surfaces, tile, BoardGeometry.center(hex, 0), GpuMoveRoute.LIFT);
+            var air = BoardGeometry.center(hex, level).add(0, 0, GpuMoveRoute.LIFT * BoardGeometry.width() / 2);
+            if (air.z > ground.z) { track.add(new Projection(hex, ground, air)); }
+        });
+        return track;
+    }
+
+    /** Neutral hollow pips are references, not turn gates or legal destination outlines. */
+    static void guide(BoardScene scene, BoardSurface.Cache surfaces, List<Projection> track, Coords hover,
+          Camera camera, Triangle sink) {
+        float radius = BoardGeometry.width() / 2;
+        for (var point : track) {
+            var lower = BoardCamera.project(camera, point.ground());
+            var upper = BoardCamera.project(camera, point.air());
+            if (lower == null || upper == null) { continue; }
+            float pixel = BoardCamera.worldUnitsPerPixel(camera, point.ground()) / radius;
+            // Fade as the two positions coincide, including in perspective away from the orbit pivot.
+            float opacity = Math.clamp((lower.dst(upper) * pixel - .12f) / .45f, 0f, 1f);
+            if (opacity == 0) { continue; }
+            var tile = scene.tile(point.hex());
+            float width = Math.clamp(1.6f * pixel, .028f, .09f);
+            if (point.hex().equals(hover)) {
+                Color white = alpha(Color.WHITE, .95f * opacity);
+                segment(sink, point.ground(), point.air(), width * .45f, alpha(Color.WHITE, .7f * opacity));
+                ring(scene, surfaces, sink, tile, width, .72f, 0, white, point.air().z);
+                disc(sink, point.ground(), .09f, 12, white);
+            } else {
+                ring(scene, surfaces, sink, tile, width * 2, .81f - width / 2, 0,
+                      alpha(Color.BLACK, .42f * opacity), point.ground().z);
+                ring(scene, surfaces, sink, tile, width, .81f, 0,
+                      alpha(Color.WHITE, .72f * opacity), point.ground().z);
+            }
+        }
+    }
 
     /** Nothing without a flight. {@code markers} take what lies over the line in {@code sink}. */
     static void draw(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move, boolean tactical,
@@ -141,6 +215,12 @@ final class BoardFlightGeometry {
         }
     }
 
+    private static BoardScene.Waypoint origin(BoardScene scene, BoardScene.Unit moving, List<GpuMovePlan.Step> route) {
+        return route.isEmpty() || route.getLast().boardId() != scene.boardId()
+              ? moving.location()
+              : new BoardScene.Waypoint(route.getLast().coords(), route.getLast().level(), route.getLast().facing());
+    }
+
     /**
      * A flight's owed hexes: the hexes straight ahead its velocity still carries it, from the route's end (or the
      * unit) at its level. Hexes where it may not turn yet are a dotted line; where it may turn every hex, a thin solid
@@ -149,9 +229,7 @@ final class BoardFlightGeometry {
      */
     private static void owed(BoardScene scene, BoardSurface.Cache surfaces, Triangle sink, Triangle markers,
           BoardScene.Unit moving, List<GpuMovePlan.Step> route, GpuFlight flight, boolean tactical) {
-        BoardScene.Waypoint from = route.isEmpty() || route.getLast().boardId() != scene.boardId()
-              ? moving.location()
-              : new BoardScene.Waypoint(route.getLast().coords(), route.getLast().level(), route.getLast().facing());
+        BoardScene.Waypoint from = origin(scene, moving, route);
         if (scene.tile(from.coords()) == null) {
             return;
         }
